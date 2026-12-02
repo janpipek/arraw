@@ -91,7 +91,7 @@ struct Spot {
   - **Heal:** `out = lerp(dest, src + (meanRing(dest) - meanRing(src)), w)` per channel in the
     stage's encoding, which is linear (camera RGB for a RAW, Rec.2020 otherwise; the input is
     converted to float when Lens collapsed), where `meanRing` is the mean over an annulus just outside the radius
-    (a box-filtered ring, so cost is O(radius) per spot). Low frequency only: texture comes from
+    (summed directly over the ring, not box-filtered, so cost is O(radius²) per spot). Low frequency only: texture comes from
     the source, tone and colour from the destination's surroundings.
 - Pixels are scaled with the render: the pass works in normalised coordinates, so a quarter-size
   preview and the export clone the same content. Ring and radius are in long-edge units, never in
@@ -99,8 +99,8 @@ struct Spot {
 - Regions (ADR 025): verified, a region is cut after Geometry, so the pass always has the whole
   frame and a region is the crop of the whole render. The reach for a future footprint-restricted
   render is stated in ADR 058 §5 (not a margin).
-- Spots whose source falls outside the frame are clamped at placement and dragging, and refused
-  by `validate`.
+- Spots whose source disc falls outside the frame are kept inside by the app at placement and
+  dragging; `validate` refuses only centres outside [0, 1] (ADR 058, step-4 amendment).
 
 Open: the GPU backend. ADR 015 lets a checkpoint live on a device, ADR 045 gives one `case` per
 backend. The user chose CPU first, so on a GPU render the Spots stage reads the rung back, runs
@@ -116,13 +116,13 @@ corrected ↔ sensor conversions already exist and are tested for mirrored and r
   source handle; drag the circle body to move both; selected spot drawn brighter.
 - **Radius:** a slider and `[` / `]`, as the brush. **Feather:** slider.
   **Mode:** Clone / Heal selector. Per spot, so a list row shows the mode.
-- Auto-source: 10 % of the long edge to the right, to the left if that leaves the frame. Smarter
+- Auto-source: 10 % of the long edge, trying right, left, below and above in turn and preferring a disc inside the crop. Smarter
   suggestions (a nearby patch of similar tone) are a later step.
 - Spots tab in the develop dock (ADR 048 reserves it) with the list, the three controls and
   Delete. `Q` selects it, as in `old`, and the overlay shows while that tab is selected; the
   tab-follows-mode rule stays for Masks only (ADR 048).
 - Edits use the mask protocol (`editStarted` / `stateEdited` / `editFinished` / `editCancelled`)
-  so one drag is one history step, labelled "Add spot", "Move spot", "Delete spot", and undo,
+  so one drag is one history step, labelled "Add Spot N", "Move Spot N", "Remove Spot N", and undo,
   redo and snapshots come free. Live drags re-render from the Lens rung.
 - Checked: `MaskOverlay::wheelEvent` always hands the wheel to the view (zoom). Decided in step 5:
   the wheel zooms and never resizes a spot; `[` / `]` resize (ADR 058, GUI amendment).

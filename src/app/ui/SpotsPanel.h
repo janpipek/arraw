@@ -120,24 +120,38 @@ private:
     /// @brief Reports a new style, as the user's hand made it.
     void changeStyle(const SpotStyle& style);
 
+    /// State the panel shows.
     DevelopState shown_;
+    /// Selected spot, if any.
     std::optional<SpotId> selected_;
+    /// Style of the next spot placed.
     SpotStyle style_;
+    /// Function that gives a spot another radius, as the overlay does.
     SpotResizer resizer_;
     /// Selected spot as it was when the row's edit began.
     Spot editSpot_;
     /// Whether the row's edit under way edits the selected spot.
     bool editing_ = false;
 
+    /// List's model.
     SpotsModel* model_ = nullptr;
+    /// List of the spots.
     QListView* list_ = nullptr;
+    /// Hint shown with an empty list.
     QLabel* hint_ = nullptr;
+    /// Count of spots against the limit.
     QLabel* count_ = nullptr;
+    /// Button of the Clone mode.
     QToolButton* clone_ = nullptr;
+    /// Button of the Heal mode.
     QToolButton* heal_ = nullptr;
+    /// Button that shows or hides the marks.
     QToolButton* overlay_ = nullptr;
+    /// Button that deletes the selected spot.
     QToolButton* remove_ = nullptr;
+    /// Slider of the radius.
     SettingSlider* radius_ = nullptr;
+    /// Slider of the feather.
     SettingSlider* feather_ = nullptr;
     /// Whether the list's selection is being set by the panel, not the user.
     bool showing_ = false;

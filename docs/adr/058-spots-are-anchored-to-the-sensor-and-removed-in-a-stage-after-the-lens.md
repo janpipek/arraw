@@ -482,7 +482,8 @@ more. `arraw info` prints a spot count, as `old` did, and not the geometry. Pyth
    panels, ADR 047, and does not hide mask handles either, so there was nothing to join). `O`
    already means "overlay" in the crop and mask modes. The marks are shown again on every entry to
    the mode, and a press while they are hidden only shows them, so no one edits what they cannot
-   see.
+   see. The same holds for Delete, Backspace and `[` / `]` with a spot selected: the first press
+   shows the marks and edits nothing.
 3. **The wheel always zooms** and never resizes a spot; `[` and `]` do. This matches the mask mode.
 4. **Mouse:** a click (within `maskClickDistance`) on the picture with no hit places a spot with the
    current style as one edit and selects it; a drag that starts on empty picture pans (placing on

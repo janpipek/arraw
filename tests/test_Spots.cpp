@@ -229,7 +229,7 @@ TEST_CASE("A look leaves the target's spots and counter alone", "[spots][look]")
     // A look taken from a photograph that has spots carries none of them.
     DevelopState sourceState = test::stateWithSpots();
     sourceState.settings = source;
-    const Look fromSpotted = lookOf(photo, sourceState.settings);
+    const Look fromSpotted = lookOf(Photo("p.dng", photo).with(sourceState));
     const AppliedLook onPlain = withLook(Photo("p.dng", photo), fromSpotted, sections);
     CHECK(onPlain.state.spots.empty());
     CHECK(onPlain.state.nextSpotId == SpotId{1});

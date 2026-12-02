@@ -1820,8 +1820,8 @@ void updateSidecar(const std::filesystem::path& photo, bool activeWrite,
     if (activeWrite) {
         setProperty(descriptions, document.home, arrawProperty("activeStatePresent"), "True"_L1);
     } else if (before.version < 2) {
-        // An upgrade, or a new file: keep what the old rule said. A version 2 file keeps its
-        // marker as it is, a damaged one included (ADR 056).
+        // An upgrade, or a new file: keep what the old rule said. A file of version 2 or later
+        // keeps its marker as it is, a damaged one included (ADR 056).
         setProperty(descriptions, document.home, arrawProperty("activeStatePresent"),
                     before.present ? "True"_L1 : "False"_L1);
     }

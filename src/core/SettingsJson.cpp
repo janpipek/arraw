@@ -545,6 +545,16 @@ std::string arraw::spotsToJson(const DevelopState& state) {
     return spotsJson(state, false);
 }
 
+std::string arraw::spotsDigestJson(const DevelopState& state) {
+    DevelopState spotted = state;
+    std::uint32_t next = 1;
+    for (const Spot& spot : spotted.spots) {
+        next = std::max(next, spot.id.value + 1);
+    }
+    spotted.nextSpotId = SpotId{next};
+    return spotsToJson(spotted);
+}
+
 std::string arraw::localAdjustmentsToJson(const DevelopState& state, StrokeDetail detail) {
     validate(state);
     return listJson(state, false, detail);

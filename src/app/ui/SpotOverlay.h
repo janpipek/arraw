@@ -43,7 +43,7 @@ class PhotoView;
 ///
 /// Keys: Esc cancels a gesture, else deselects the spot, else asks to leave the mode; O shows or
 /// hides the marks; Delete and Backspace delete the selected spot; Space held turns a drag into a
-/// pan.
+/// pan. While the marks are hidden, Delete, Backspace and the radius steps only show them again.
 ///
 /// A gesture is cancelled when the pointer is lost: the window being deactivated, the overlay
 /// hidden or losing the focus, and a move without the button held, all count as lost.
@@ -113,10 +113,13 @@ public:
     void toggleMarks();
 
     /// @brief Deletes the selected spot as one edit, if there is one.
+    ///
+    /// With the marks hidden it shows them instead and edits nothing.
     void deleteSelected();
 
     /// @brief Gives the selected spot another radius by a number of steps, as one edit.
     /// @param steps Steps of ::arraw::app::steppedSpotRadius; negative to shrink.
+    /// With the marks hidden it shows them instead and edits nothing.
     /// @return Whether anything changed; false at a limit, with nothing emitted.
     bool resizeSelected(int steps);
 
@@ -163,7 +166,7 @@ protected:
     void focusOutEvent(QFocusEvent* event) override;
 
 private:
-    /// What a gesture is.
+    /// @brief Kinds of gesture.
     enum class Gesture { None, Handle, Pan };
 
     /// @brief Reports the dragged spot's result for a pointer position.
@@ -178,29 +181,38 @@ private:
 
     /// Photo view this covers.
     PhotoView* view_;
+    /// State the spots are drawn from; also the base of the next edit.
     DevelopState state_;
+    /// Shape of the full photograph; nothing without one.
     std::optional<SourceShape> source_;
     /// Corrected frame in the developed one, for the state's geometry; nothing without a source.
     std::optional<DevelopedFrameMap> frame_;
     /// Lens corrections of the render shown; null for none.
     std::shared_ptr<const LensCorrection> lens_;
+    /// Selected spot, if any.
     std::optional<SpotId> selection_;
+    /// Style of the next spot placed.
     SpotStyle style_;
+    /// Whether the marks are drawn and take presses.
     bool marksShown_ = true;
+    /// Whether Space is held, which turns a drag into a pan.
     bool spaceHeld_ = false;
 
+    /// Gesture under way.
     Gesture gesture_ = Gesture::None;
     /// State when the gesture began: what each result is built from.
     DevelopState baseline_;
     /// Spot as it was at the press.
     Spot atPress_;
+    /// Part of the spot the drag moves.
     SpotHandle handle_ = SpotHandle::None;
-    /// Spot the drag works on, kept from the press.
-    SpotId dragged_;
+    /// Pointer position at the press.
     QPointF press_;
+    /// Latest pointer position.
     QPointF last_;
     /// Pointer position the last result was worked out for.
     std::optional<QPointF> lastReported_;
+    /// Whether the pointer has moved since the press.
     bool moved_ = false;
 };
 

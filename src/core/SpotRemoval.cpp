@@ -64,12 +64,14 @@ struct RowSums {
     std::uint64_t count = 0;             ///< Offsets counted.
 };
 
+/// @brief Throws unless a spot's number is finite.
 void requireFinite(float value, const char* field) {
     if (!std::isfinite(value)) {
         throw std::invalid_argument(std::string("spot ") + field + " is not finite");
     }
 }
 
+/// @brief Throws unless a resolved spot can be applied.
 void validate(const ResolvedSpot& spot) {
     requireFinite(spot.destination.u, "destination.u");
     requireFinite(spot.destination.v, "destination.v");
@@ -88,6 +90,7 @@ void validate(const ResolvedSpot& spot) {
     }
 }
 
+/// @brief Gives the box a distance around a spot's centre covers, clipped to the frame.
 [[nodiscard]] Box boxAround(const PixelSpot& spot, double reach, int width, int height) {
     const auto low = [](double centre, double r, int size) {
         return static_cast<int>(std::clamp(std::floor(centre - r), 0.0, static_cast<double>(size)));
@@ -106,10 +109,12 @@ constexpr double spotLoopOverhead = 5000.0; ///< Nanoseconds per loop.
 constexpr double spotDiscCost = 29.0;       ///< Nanoseconds per pixel of the disc's box.
 constexpr double spotRingCost = 11.0;       ///< Nanoseconds per pixel of the ring's box.
 
+/// @brief Gives the box of a spot's disc, clipped to the frame.
 [[nodiscard]] Box discBox(const PixelSpot& spot, const Frame& frame) {
     return boxAround(spot, spot.radius, frame.width, frame.height);
 }
 
+/// @brief Gives the box of a spot's heal ring, clipped to the frame.
 [[nodiscard]] Box ringBox(const PixelSpot& spot, const Frame& frame) {
     return boxAround(spot, spot.radius * (1.0 + spotRingWidth), frame.width, frame.height);
 }
@@ -147,6 +152,7 @@ constexpr double spotRingCost = 11.0;       ///< Nanoseconds per pixel of the ri
     return weights;
 }
 
+/// @brief Reads the frame at a fractional position, bilinear and clamped to the edge.
 void sampleBilinear(const Frame& frame, double fx, double fy, float out[4]) {
     fx = std::clamp(fx, -1.0, static_cast<double>(frame.width));
     fy = std::clamp(fy, -1.0, static_cast<double>(frame.height));
@@ -169,6 +175,7 @@ void sampleBilinear(const Frame& frame, double fx, double fy, float out[4]) {
     }
 }
 
+/// @brief Gives the distance of a pixel's centre from a spot's centre, in radii.
 [[nodiscard]] double distanceInRadii(const PixelSpot& spot, int x, int y) {
     const double dx = x + 0.5 - spot.cx;
     const double dy = y + 0.5 - spot.cy;
@@ -228,6 +235,7 @@ void sampleBilinear(const Frame& frame, double fx, double fy, float out[4]) {
     return offset;
 }
 
+/// @brief Paints one spot into the frame.
 void applySpot(Frame& frame, const PixelSpot& spot, std::vector<float>& scratch) {
     const Box box = discBox(spot, frame);
     if (box.empty()) {

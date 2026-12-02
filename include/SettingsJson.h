@@ -89,6 +89,15 @@ enum class StrokeDetail {
 /// @throws std::invalid_argument if @p state fails ::arraw::validate.
 [[nodiscard]] std::string spotsToJson(const DevelopState& state);
 
+/// @brief Writes a state's spots as `spotsToJson` does, with the id counter at its smallest.
+///
+/// The counter does not change the picture, so the smallest valid one (above every spot's id)
+/// stands for it. What the thumbnail keys list.
+/// @param state State whose spots to write; it has at least one.
+/// @return The object, as `spotsToJson` gives it for the state with that counter.
+/// @throws std::invalid_argument if the state fails ::arraw::validate.
+[[nodiscard]] std::string spotsDigestJson(const DevelopState& state);
+
 /// @brief Applies a state document onto a base.
 ///
 /// The settings by ::arraw::applySettingsJson, with its warnings and errors. When

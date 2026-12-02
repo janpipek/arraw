@@ -468,3 +468,36 @@ TEST_CASE("The overlay draws the spot, brighter when selected", "[app][spots][ov
     }
     CHECK(dark);
 }
+
+TEST_CASE("With the marks hidden, Delete and the radius steps only show them",
+          "[app][spots][overlay]") {
+    Fixture f;
+    f.add(middleSpot());
+    f.overlay.setSelection(f.spot().id);
+    const float radius = f.spot().radius;
+
+    QTest::keyClick(&f.overlay, Qt::Key_O);
+    REQUIRE_FALSE(f.overlay.marksShown());
+    QTest::keyClick(&f.overlay, Qt::Key_Delete);
+    CHECK(f.overlay.marksShown());
+    CHECK(f.started == 0);
+    CHECK(f.state.spots.size() == 1);
+
+    QTest::keyClick(&f.overlay, Qt::Key_O);
+    QTest::keyClick(&f.overlay, Qt::Key_Backspace);
+    CHECK(f.overlay.marksShown());
+    CHECK(f.started == 0);
+    CHECK(f.state.spots.size() == 1);
+
+    QTest::keyClick(&f.overlay, Qt::Key_O);
+    CHECK_FALSE(f.overlay.resizeSelected(1));
+    CHECK(f.overlay.marksShown());
+    CHECK(f.started == 0);
+    CHECK(f.spot().radius == Approx(radius));
+
+    // Shown again, the same keys edit.
+    CHECK(f.overlay.resizeSelected(1));
+    CHECK(f.started == 1);
+    QTest::keyClick(&f.overlay, Qt::Key_Delete);
+    CHECK(f.state.spots.empty());
+}

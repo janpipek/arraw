@@ -80,14 +80,7 @@ std::optional<std::string> arraw::snapshotThumbnailKey(const fs::path& file,
     }
     if (!state.spots.empty()) {
         // Only when there are spots, so the keys of spot-free snapshots stay what they were.
-        // The counter does not change the picture, so it is replaced by the smallest valid one.
-        DevelopState spotted = state;
-        std::uint32_t nextSpot = 1;
-        for (const Spot& spot : spotted.spots) {
-            nextSpot = std::max(nextSpot, spot.id.value + 1);
-        }
-        spotted.nextSpotId = SpotId{nextSpot};
-        ingredients += spotsToJson(spotted);
+        ingredients += spotsDigestJson(state);
     }
     ingredients += negativeToJson(negative);
 

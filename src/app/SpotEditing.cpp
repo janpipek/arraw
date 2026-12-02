@@ -30,22 +30,24 @@ float storedFloat(QSettings& store, const QString& key, float fallback, float lo
         std::clamp(value, static_cast<double>(low), static_cast<double>(high)));
 }
 
+/// @brief Converts a sensor point to long-edge units.
 QPointF longEdgeOfSensor(const MaskViewMapping& m, SensorPoint p) {
     const LongEdgePoint at = m.frame().longEdgeFrom(m.correctedFromSensor(p));
     return {at.x, at.y};
 }
 
+/// @brief Converts a point in long-edge units to a sensor point.
 SensorPoint sensorOfLongEdge(const MaskViewMapping& m, QPointF q) {
     return m.sensorFrom(m.frame().correctedFromLongEdge({q.x(), q.y()}));
 }
 
-/// The corrected frame's width and height in long-edge units.
+/// @brief Gives the corrected frame's width and height in long-edge units.
 QPointF extentOf(const MaskViewMapping& m) {
     const LongEdgePoint at = m.frame().longEdgeFrom(CorrectedPosition{1.0, 1.0});
     return {at.x, at.y};
 }
 
-/// The range a disc's centre may take along an axis of the given extent.
+/// @brief Gives the range a disc's centre may take along an axis of the given extent.
 std::pair<double, double> discRange(double extent, double r) {
     if (extent < 2.0 * r) {
         return {extent / 2.0, extent / 2.0};
@@ -53,18 +55,19 @@ std::pair<double, double> discRange(double extent, double r) {
     return {r, extent - r};
 }
 
-/// Clamps a target into a range, except that an end already outside may stay or move inward.
+/// @brief Clamps a target into a range, except that an end already outside may stay or move inward.
 double kept(double target, double at, double lo, double hi) {
     return std::clamp(target, std::min(lo, at), std::max(hi, at));
 }
 
+/// @brief Clamps a disc's centre so the disc lies inside the frame.
 QPointF clampedDisc(QPointF c, double r, QPointF extent) {
     const auto [loX, hiX] = discRange(extent.x(), r);
     const auto [loY, hiY] = discRange(extent.y(), r);
     return {std::clamp(c.x(), loX, hiX), std::clamp(c.y(), loY, hiY)};
 }
 
-/// One widget pixel along the screen's x or y axis, in the long-edge metric, normalised.
+/// @brief Gives one widget pixel along a screen axis in normalised long-edge units.
 QPointF screenUnit(const MaskViewMapping& m, QPointF at, bool horizontal) {
     const QPointF step = horizontal ? QPointF{1.0, 0.0} : QPointF{0.0, 1.0};
     const QPointF d = m.longEdgeFromWidget(at + step) - m.longEdgeFromWidget(at);
@@ -72,6 +75,7 @@ QPointF screenUnit(const MaskViewMapping& m, QPointF at, bool horizontal) {
     return length > 0.0 ? d / length : QPointF{horizontal ? 1.0 : 0.0, horizontal ? 0.0 : 1.0};
 }
 
+/// @brief Gives a spot if it is valid, else the fallback.
 Spot checkedSpot(const Spot& s, const Spot& fallback) {
     try {
         return normalised(s);
@@ -80,21 +84,25 @@ Spot checkedSpot(const Spot& s, const Spot& fallback) {
     }
 }
 
+/// @brief Gives how far from a spot's dot a press still hits it, in long-edge units.
 double dotReach(const Spot& s, const MaskViewMapping& m, double reach) {
     return std::min(reach, std::max(spotHandleFloor, 0.5 * s.radius * m.scale()));
 }
 
+/// @brief Gives the distance between two points.
 double distanceOf(QPointF a, QPointF b) {
     return std::hypot(a.x() - b.x(), a.y() - b.y());
 }
 
-/// The interval of deltas an end may move by along an axis, from its position and range.
+/// @brief Gives the interval of deltas an end may move by along an axis, from its position and
+/// range.
 std::pair<double, double> deltaRange(double p, double lo, double hi) {
     return {std::min(lo - p, 0.0), std::max(hi - p, 0.0)};
 }
 
 } // namespace
 
+/// @brief Gives the marks of a spot in widget coordinates.
 SpotMarks spotMarks(const Spot& spot, const MaskViewMapping& mapping) {
     SpotMarks marks;
     marks.destination = mapping.widgetFrom(mapping.correctedFromSensor(spot.destination));

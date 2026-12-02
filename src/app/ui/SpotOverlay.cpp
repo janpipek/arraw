@@ -191,6 +191,11 @@ void SpotOverlay::deleteSelected() {
     if (!selection_ || gesture_ != Gesture::None) {
         return;
     }
+    if (!marksShown_) {
+        // No one edits what they cannot see: the press only shows the marks.
+        toggleMarks();
+        return;
+    }
     DevelopState next;
     try {
         next = withSpotRemoved(state_, *selection_);
@@ -204,6 +209,11 @@ void SpotOverlay::deleteSelected() {
 
 bool SpotOverlay::resizeSelected(int steps) {
     if (!selection_ || gesture_ != Gesture::None) {
+        return false;
+    }
+    if (!marksShown_) {
+        // No one edits what they cannot see: the press only shows the marks.
+        toggleMarks();
         return false;
     }
     const std::optional<MaskViewMapping> map = mapping();
@@ -296,7 +306,6 @@ void SpotOverlay::mousePressEvent(QMouseEvent* event) {
     if (const std::optional<SpotHit> hit = spotAt(state_, *map, at, selection_)) {
         atPress_ = *findSpot(state_, hit->spot);
         handle_ = hit->handle;
-        dragged_ = hit->spot;
         gesture_ = Gesture::Handle;
         if (selection_ != hit->spot) {
             selection_ = hit->spot;
