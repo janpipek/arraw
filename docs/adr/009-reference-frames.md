@@ -176,3 +176,10 @@ crop stays in the upright frame, after that stage. Linear and radial masks stay
 in the corrected frame. Brush strokes stay in the sensor frame and are drawn by
 mapping each dab centre forward through the distortion table (a Newton inverse),
 radii unchanged; `sensorFrom` is no longer the identity.
+
+## Amendment, 2026-12-02: the spot pass runs after the lens
+
+[ADR 058](058-spots-are-anchored-to-the-sensor-and-removed-in-a-stage-after-the-lens.md): spots stay in the sensor frame, normalised, radius in long-edge units. They are removed by a
+stage of their own after Lens and before the chain, in the corrected frame: each destination and
+source is mapped forward as a brush dab is (`correctedFrom` with `brushFrameOf`), radii unchanged.
+The consequence above that "the chain runs whole-frame until the crop" holds for this pass too.

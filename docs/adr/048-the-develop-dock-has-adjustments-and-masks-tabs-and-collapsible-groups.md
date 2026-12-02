@@ -54,3 +54,6 @@ so a title row would only hide the tab's content. It stays a `QGroupBox`.
   section above the tab widget (`developSections/histogram/open`). The tab-follows-mode rule is
   unchanged.
 - This supersedes ADR 044's placement of the Masks group in the develop dock below Crop.
+- Amended 2026-12-02 by [ADR 058](058-spots-are-anchored-to-the-sensor-and-removed-in-a-stage-after-the-lens.md): the Spots tab joins the tab widget with the spot list,
+  radius, feather and mode, and Delete. `Q` selects it, and the spot overlay shows while it is
+  selected. The tab-follows-mode rule stays for Masks only.
