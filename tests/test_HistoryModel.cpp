@@ -5,6 +5,7 @@
 #include <DevelopState.h>
 #include <EditSession.h>
 #include <LocalAdjustmentEdits.h>
+#include <SpotEdits.h>
 
 #include <QCoreApplication>
 #include <QRegularExpression>
@@ -496,4 +497,88 @@ TEST_CASE("The saved marker compares the base too", "[app][history]") {
     model.setHistory(steps, 1, state, {}, std::nullopt);
     CHECK(model.data(model.index(model.rowOfIndex(0)), HistoryModel::SavedRole).toBool());
     CHECK_FALSE(model.data(model.index(model.rowOfIndex(1)), HistoryModel::SavedRole).toBool());
+}
+
+namespace {
+
+/// Spots of a state, the second one in a different place from the first.
+DevelopState withTwoSpots() {
+    DevelopState state;
+    state = withSpotAdded(state, Spot{.destination = {0.2F, 0.2F}, .source = {0.4F, 0.2F}});
+    state = withSpotAdded(state, Spot{.destination = {0.6F, 0.6F}, .source = {0.8F, 0.6F}});
+    return state;
+}
+
+/// How the history words the step from one state to another.
+QString wordOf(const DevelopState& before, const DevelopState& after) {
+    return wordEdit(HistoryStep{before, EditOrigin::Edit, {}, {}},
+                    HistoryStep{after, EditOrigin::Edit, {}, {}});
+}
+
+} // namespace
+
+TEST_CASE("Spot edits are named for the spot and the change", "[app][history][spots]") {
+    const DevelopState two = withTwoSpots();
+    const DevelopState one = withSpotRemoved(two, two.spots[1].id);
+
+    CHECK(wordOf(DevelopState{}, one) == "Add Spot 1");
+    CHECK(wordOf(one, two) == "Add Spot 2");
+    CHECK(wordOf(two, one) == "Remove Spot 2");
+
+    const SpotId first = two.spots[0].id;
+    Spot spot = two.spots[0];
+    SECTION("moves") {
+        Spot moved = spot;
+        moved.destination = {0.3F, 0.3F};
+        CHECK(wordOf(two, withSpotReplaced(two, moved)) == "Move Spot 1");
+        moved = spot;
+        moved.source = {0.5F, 0.3F};
+        CHECK(wordOf(two, withSpotReplaced(two, moved)) == "Move Spot 1");
+        moved.destination = {0.3F, 0.3F};
+        CHECK(wordOf(two, withSpotReplaced(two, moved)) == "Move Spot 1");
+    }
+    SECTION("a resize that also pulls the source") {
+        spot.radius = 0.05F;
+        spot.source = {0.45F, 0.2F};
+        CHECK(wordOf(two, withSpotReplaced(two, spot)) == "Resize Spot 1");
+    }
+    SECTION("feather and mode") {
+        Spot feathered = spot;
+        feathered.feather = 0.4F;
+        CHECK(wordOf(two, withSpotReplaced(two, feathered)) == "Spot 1: Feather 40%");
+        Spot cloned = spot;
+        cloned.mode = SpotMode::Clone;
+        CHECK(wordOf(two, withSpotReplaced(two, cloned)) == "Spot 1: Clone");
+        cloned.radius = 0.05F;
+        CHECK(wordOf(two, withSpotReplaced(two, cloned)) == "Edit Spot 1");
+    }
+    SECTION("several spots") {
+        DevelopState both = two;
+        both.spots[0].mode = SpotMode::Clone;
+        both.spots[1].mode = SpotMode::Clone;
+        CHECK(wordOf(two, both) == "2 spot changes");
+    }
+    SECTION("a spot with a mask or a setting") {
+        DevelopState mixed = withSpotRemoved(two, first);
+        mixed = withLocalAdjustmentAdded(mixed, Mask{LinearMask{}});
+        CHECK(wordOf(two, mixed) == "2 changes");
+        DevelopState setting = withSpotRemoved(two, first);
+        setting.settings.tone.exposure = 1.0F;
+        CHECK(wordOf(two, setting) == "2 changes");
+    }
+    SECTION("the counter alone") {
+        DevelopState counted = two;
+        counted.nextSpotId = SpotId{counted.nextSpotId.value + 5};
+        CHECK(wordOf(two, counted) == "Edit");
+    }
+}
+
+TEST_CASE("Reset All still reads Reset All with spots in the step", "[app][history][spots]") {
+    const DevelopState two = withTwoSpots();
+    HistoryModel model;
+    std::vector<HistoryStep> steps{
+        HistoryStep{two, EditOrigin::Opened, {}, {}},
+        HistoryStep{DevelopState{}, EditOrigin::Reset, std::string(resetAllDetail), {}}};
+    model.setHistory(steps, 1, DevelopState{}, {}, std::nullopt);
+    CHECK(textAt(model, 1) == "Reset All");
 }

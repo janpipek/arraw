@@ -239,14 +239,16 @@ def test_describe_change_names_the_negative(session):
 
 
 def test_the_lens_stage_sits_between_denoise_and_pointwise():
-    # ADR 050: a stage of its own, so the values after DENOISE moved by one.
+    # ADR 050 and ADR 058: stages of their own, so the values after DENOISE moved.
     order = [
         arraw.Stage.DENOISE,
         arraw.Stage.LENS,
+        arraw.Stage.SPOTS,
         arraw.Stage.POINTWISE,
         arraw.Stage.GEOMETRY,
         arraw.Stage.RESIZE,
         arraw.Stage.EFFECTS,
     ]
-    assert [stage.value for stage in order] == list(range(6))
+    assert [stage.value for stage in order] == list(range(7))
     assert arraw.Stage.LENS.name == "LENS"
+    assert arraw.Stage.SPOTS.name == "SPOTS"

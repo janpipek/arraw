@@ -8,6 +8,7 @@
 #include <PresenceSettings.h>
 #include <SettingDescriptors.h>
 #include <SettingsJson.h>
+#include <Spots.h>
 #include <ToneCurveSettings.h>
 
 #include <cctype>
@@ -277,6 +278,7 @@ void bindSettings(nb::module_& m) {
     nb::enum_<Stage>(m, "Stage", "Pass boundary of the render pipeline.")
         .value("DENOISE", Stage::Denoise)
         .value("LENS", Stage::Lens)
+        .value("SPOTS", Stage::Spots)
         .value("POINTWISE", Stage::Pointwise)
         .value("GEOMETRY", Stage::Geometry)
         .value("RESIZE", Stage::Resize)
@@ -438,6 +440,26 @@ void bindSettings(nb::module_& m) {
         field("enabled", &LocalAdjustment::enabled), field("opacity", &LocalAdjustment::opacity),
         field("invert", &LocalAdjustment::invert), field("shape", &LocalAdjustment::shape),
         field("deltas", &LocalAdjustment::deltas));
+
+    nb::enum_<SpotMode>(m, "SpotMode", "How a spot fills its disc.")
+        .value("CLONE", SpotMode::Clone, "Copies the source as it is.")
+        .value("HEAL", SpotMode::Heal,
+               "Copies the source's texture, matched to the tone around the destination.");
+    auto spot = bindFrozen<Spot>(
+        m, "Spot",
+        "One spot (ADR 058): the disc at `destination` is replaced from the disc at `source`, "
+        "both (u, v) points normalised to the sensor frame (the photograph as decoded, before "
+        "orientation, crop and lens corrections), so a spot stays on its dust through every "
+        "later edit. `radius` is in long-edge units (0.001 to 0.1), `feather` is the soft edge's "
+        "share of the radius (0 hard to 1), `mode` is SpotMode.HEAL or SpotMode.CLONE. `id` is "
+        "the photograph's own identity for it, unique in its state and never reused; a value "
+        "built here carries 0 and gets its id from Photo.add_spot. Spots are applied in list "
+        "order, each over what the ones before it left; up to 64 per photograph.",
+        field("id", &Spot::id), field("destination", &Spot::destination),
+        field("source", &Spot::source), field("radius", &Spot::radius),
+        field("feather", &Spot::feather), field("mode", &Spot::mode));
+    spot.def_prop_ro("radius", [](const Spot& s) { return shortestDouble(s.radius); });
+    spot.def_prop_ro("feather", [](const Spot& s) { return shortestDouble(s.feather); });
 
     m.def(
         "choose_grain_seed",

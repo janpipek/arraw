@@ -24,6 +24,7 @@
 #include <LocalAdjustments.h>
 #include <SettingDescriptors.h>
 #include <ShortestDecimal.h>
+#include <Spots.h>
 #include <ToneCurveSettings.h>
 
 #include <cstdint>
@@ -170,6 +171,36 @@ template <> struct nanobind::detail::type_caster<arraw::LocalAdjustmentId> {
 
     /// @brief Makes an int.
     static handle from_cpp(const arraw::LocalAdjustmentId& id, rv_policy, cleanup_list*) noexcept {
+        return PyLong_FromUnsignedLong(id.value);
+    }
+};
+
+/// @brief Caster of a spot's id to and from a Python `int`.
+///
+/// Reading takes an int that fits 32 bits and is no bool.
+template <> struct nanobind::detail::type_caster<arraw::SpotId> {
+    NB_TYPE_CASTER(arraw::SpotId, const_name("int"))
+
+    /// @brief Reads an int in the range of a 32-bit unsigned number.
+    bool from_python(nanobind::handle source, uint8_t, cleanup_list*) noexcept {
+        PyObject* object = source.ptr();
+        if (PyLong_Check(object) == 0 || PyBool_Check(object) != 0) {
+            return false;
+        }
+        const unsigned long long number = PyLong_AsUnsignedLongLong(object);
+        if (number == static_cast<unsigned long long>(-1) && PyErr_Occurred() != nullptr) {
+            PyErr_Clear();
+            return false;
+        }
+        if (number > 0xFFFFFFFFULL) {
+            return false;
+        }
+        value = arraw::SpotId{static_cast<std::uint32_t>(number)};
+        return true;
+    }
+
+    /// @brief Makes an int.
+    static handle from_cpp(const arraw::SpotId& id, rv_policy, cleanup_list*) noexcept {
         return PyLong_FromUnsignedLong(id.value);
     }
 };
@@ -371,9 +402,12 @@ template <class M>
 using ConstructorParam =
     std::conditional_t<std::is_class_v<M> && !IsOptional<M>::value, std::optional<M>, M>;
 
-/// @brief Default of a constructor parameter: the C++ default, or None for class types.
+/// @brief Default of a constructor parameter: the C++ default (a float as its shortest decimal),
+/// or None for class types.
 template <class M> nb::object constructorDefault(const M& value) {
-    if constexpr (std::is_same_v<ConstructorParam<M>, M>) {
+    if constexpr (std::is_same_v<M, float>) {
+        return nb::cast(arraw::shortestDouble(value));
+    } else if constexpr (std::is_same_v<ConstructorParam<M>, M>) {
         return nb::cast(value);
     } else {
         return nb::none();
@@ -455,9 +489,14 @@ inline void canonicalise(arraw::ToneCurve& curve) {
     arraw::normaliseCurvePoints(curve.points);
 }
 
-/// @brief Keeps a state's id counter above the ids of its adjustments, so that a state built in
-/// Python adds the next one under an id that is free.
+/// @brief Keeps a state's id counters above the ids of its adjustments and its spots, so that a
+/// state built in Python adds the next one under an id that is free.
 inline void canonicalise(arraw::DevelopState& state) {
+    for (const arraw::Spot& spot : state.spots) {
+        if (spot.id.value >= state.nextSpotId.value && spot.id.value != 0xFFFFFFFFU) {
+            state.nextSpotId.value = spot.id.value + 1;
+        }
+    }
     for (const arraw::LocalAdjustment& adjustment : state.localAdjustments) {
         if (adjustment.id.value >= state.nextLocalAdjustmentId.value &&
             adjustment.id.value != 0xFFFFFFFFU) {

@@ -111,6 +111,16 @@ std::string arraw::describe(const Diagnostic& diagnostic) {
         }
         return who + ": " + valueAt(diagnostic, 2);
     }
+    case Notice::SpotDropped: {
+        std::string who = "spot " + valueAt(diagnostic, 0);
+        if (!valueAt(diagnostic, 1).empty()) {
+            who += " (id " + valueAt(diagnostic, 1) + ")";
+        }
+        return who + " was dropped: " + valueAt(diagnostic, 2);
+    }
+    case Notice::SpotFieldIgnored:
+        return "spot " + valueAt(diagnostic, 0) + " (id " + valueAt(diagnostic, 1) + ") has '" +
+               valueAt(diagnostic, 2) + "', which is not a field of a spot, so it was ignored";
     case Notice::SidecarUnreadable:
         return valueAt(diagnostic, 0) + "; opened with default settings and no marks";
     case Notice::ExifUnreadable:

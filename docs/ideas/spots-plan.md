@@ -1,6 +1,6 @@
 # Spot removal — plan
 
-Status: decided in [ADR 058](../adr/058-spots-are-anchored-to-the-sensor-and-removed-in-a-stage-after-the-lens.md) (step 0 done, 2026-12-02). Not implemented. Branch `spots`. Where this
+Status: decided in [ADR 058](../adr/058-spots-are-anchored-to-the-sensor-and-removed-in-a-stage-after-the-lens.md); steps 0 to 6 done (2026-12-02), step 7 (hand check) open. Branch `spots`. Where this
 plan and the ADR differ, the ADR holds.
 
 `origin/old` had a clone-based spot tool (ADR 0017 there) whose on-image interaction worked well.
@@ -71,8 +71,8 @@ struct Spot {
   its spots. (Corrected by ADR 058; this line said the JSON document does not carry spots.)
 - Thumbnail keys (`ThumbnailCache`, `SnapshotThumbnails`) gain the spots' JSON when not empty.
 - Sidecar: an `arraw:spots` sequence and `arraw:nextSpotId` beside `arraw:localAdjustments`;
-  `readUnknownKeys` learns them. Version: open, default no bump (ADR 058 §8 has both sides);
-  decide in step 1.
+  `readUnknownKeys` learns them. Version: raised to 3 (decided in step 1, ADR 058's
+  amendment).
 
 ### Render (`Stage::Spots`)
 
@@ -124,14 +124,16 @@ corrected ↔ sensor conversions already exist and are tested for mirrored and r
 - Edits use the mask protocol (`editStarted` / `stateEdited` / `editFinished` / `editCancelled`)
   so one drag is one history step, labelled "Add spot", "Move spot", "Delete spot", and undo,
   redo and snapshots come free. Live drags re-render from the Lens rung.
-- Checked: `MaskOverlay::wheelEvent` always hands the wheel to the view (zoom). Resizing a spot
-  with the wheel is open (ADR 058, "Open"); `[` / `]` is the default.
+- Checked: `MaskOverlay::wheelEvent` always hands the wheel to the view (zoom). Decided in step 5:
+  the wheel zooms and never resizes a spot; `[` / `]` resize (ADR 058, GUI amendment).
 
 ### CLI, Python, export
 
 - Export, thumbnails, the CLI and Python render the state through the same driver, so spots apply
   with no further work. `arraw info` reports a spot count, as `old` did; geometry is not reported.
 - No CLI verb to author spots in v1.
+- Done in step 6: `info` prints `spots: N` and JSON `spotCount`; Python binds `Spot`, `SpotMode`,
+  `add_spot`, `with_spot`, `without_spot` (ADR 058, step-6 amendment).
 
 ## Steps
 
@@ -163,7 +165,7 @@ Sonnet (medium) implements, Opus (medium) reviews.
    crop and a lens on.
 5. **GUI.** `SpotOverlay`, the Spots tab, the mode / radius / feather controls, `Q`, history
    labels, keybindings.md. Offscreen widget tests as for the masks.
-6. **Surface.** `arraw info` count, Python, `desired-features.md`, `todo.md` (the Spots tab item).
+6. **Surface.** `arraw info` count, Python, `desired-features.md`, `todo.md` (the Spots tab item). Done (2026-12-02).
    There is no ADR index in `docs/adr` to update.
 7. **Hand check** on real dusty Canon 80D samples, with and without lens correction, at preview
    and export size, clone and heal. Compare against `old` for the interaction.
@@ -174,5 +176,5 @@ Sonnet (medium) implements, Opus (medium) reviews.
   stage's input (order-independent, but a patch can never cover a patch).
 - No per-spot opacity in v1; feather is the only softness control.
 - Spots are not rotated or scaled when cloning (a pure translation), as in `old`.
-- Spots in the overlay are hidden together with mask overlays by the existing hide-chrome toggle,
-  to be confirmed.
+- Decided in step 5: the spot marks are hidden by `O` and the Overlay button, not by F12 (hide
+  panels); the marks are shown again on every entry to the mode.

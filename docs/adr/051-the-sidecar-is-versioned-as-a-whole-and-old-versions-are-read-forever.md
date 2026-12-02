@@ -67,3 +67,10 @@ only for v1 files. The version-2 writer determines presence using the pre-write 
 Every Arraw sidecar write also takes the sibling `<sidecar>.lock` (`QLockFile`, 2000 ms), rereads
 the file, patches only its own fields and replaces it through `QSaveFile`. Frozen version 2
 fixtures live in `tests/fixtures/sidecars/v2/`; the version 1 fixtures are unchanged.
+
+## Amendment: version 3 for spots (2026-12-02)
+
+ADR 058 raises the sidecar to version 3 with `arraw:spots` and `arraw:nextSpotId`. The reason is
+that spots are part of the develop state that snapshots and Reset all write whole, so an older
+writer would silently lose them or bring them back. The reasoning is in ADR 058's amendment. Every
+write stamps 3. Frozen version 3 fixtures live in `tests/fixtures/sidecars/v3/`.

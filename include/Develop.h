@@ -187,6 +187,9 @@ struct RenderRequest {
 /// ::arraw::lensCorrectionFor; a caller with pixels alone passes an empty
 /// ::arraw::LensCorrection, which costs nothing and changes no bit.
 ///
+/// The state's spots (ADR 058) run after the lens corrections and before the chain, mapped into
+/// the corrected frame through the distortion; with none they cost nothing.
+///
 /// @param source Decoded photograph, in the working or a camera encoding.
 /// @param state How the photograph is developed.
 /// @param lens Lens corrections to apply; empty for none.
@@ -219,6 +222,7 @@ struct RenderRequest {
 /// pending orientation (the source as it stands when noise reduction is off);
 /// ::arraw::Stage::Lens the same after the lens corrections (equal to Denoise's when none is
 /// on, and in the corrected frame, ADR 009, when one is);
+/// ::arraw::Stage::Spots the same with the spots removed (equal to Lens's when there are none);
 /// ::arraw::Stage::Pointwise a result of the source's size with no geometry
 /// applied, ::arraw::Stage::Geometry one with no resize, ::arraw::Stage::Resize
 /// one with no effects, and ::arraw::Stage::Effects what ::arraw::develop gives.
@@ -226,7 +230,7 @@ struct RenderRequest {
 /// @param progress Channel for progress and cancellation, or null; progress is
 /// measured against the whole render, so it ends at @p stopAfter's share.
 /// @return A host checkpoint; in the working encoding, with no pending
-/// orientation, at every boundary after ::arraw::Stage::Lens.
+/// orientation, at every boundary after ::arraw::Stage::Spots.
 /// @throws std::invalid_argument as ::arraw::develop, and if @p stopAfter is not
 /// a boundary.
 /// @throws ::arraw::Cancelled if @p progress was cancelled before the render finished.

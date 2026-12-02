@@ -2,6 +2,7 @@
 #include "ThumbnailCache.h"
 #include "ThumbnailWorker.h"
 #include "support/Fixtures.h"
+#include "support/SpotStates.h"
 #include "support/TempDir.h"
 
 #include <DevelopState.h>
@@ -232,6 +233,22 @@ TEST_CASE("The render key follows the recipe and the file, and nothing machine-s
     }
     SECTION("changes with the state") {
         CHECK(snapshotThumbnailKey(rig.photo, exposed(1.5F), {}) != key);
+    }
+    SECTION("follows the spots, and not their counter") {
+        DevelopState counted = state;
+        counted.nextSpotId = SpotId{7};
+        CHECK(snapshotThumbnailKey(rig.photo, counted, {}) == key);
+
+        DevelopState spotted = test::stateWithSpots();
+        spotted.settings = state.settings;
+        const auto withSpots = snapshotThumbnailKey(rig.photo, spotted, {});
+        CHECK(withSpots != key);
+        DevelopState later = spotted;
+        later.nextSpotId = SpotId{9};
+        CHECK(snapshotThumbnailKey(rig.photo, later, {}) == withSpots);
+        DevelopState swapped = spotted;
+        std::swap(swapped.spots[0], swapped.spots[1]);
+        CHECK(snapshotThumbnailKey(rig.photo, swapped, {}) != withSpots);
     }
     SECTION("changes with the negative settings") {
         NegativeSettings negative;

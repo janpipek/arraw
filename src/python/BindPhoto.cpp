@@ -18,6 +18,8 @@
 #include <PhotoMarks.h>
 #include <Sidecar.h>
 #include <Snapshots.h>
+#include <SpotEdits.h>
+#include <Spots.h>
 
 #include <nanobind/ndarray.h>
 
@@ -214,6 +216,35 @@ Photo withLocalChanged(const Photo& photo, LocalAdjustmentId id, const nb::kwarg
     return photo.with(std::move(state));
 }
 
+/// @brief Changes one spot of a photograph by the keywords, in the order given, as a new
+/// photograph.
+/// @throws nb::type_error for an unknown keyword or a value of the wrong type.
+/// @throws std::invalid_argument (a ValueError) for an unknown id or a number that is not finite.
+Photo withSpotChanged(const Photo& photo, SpotId id, const nb::kwargs& keywords) {
+    const Spot* found = findSpot(photo.state(), id);
+    if (found == nullptr) {
+        throw std::invalid_argument("no spot with id " + std::to_string(id.value));
+    }
+    Spot spot = *found;
+    for (auto [key, value] : keywords) {
+        const std::string name = nb::cast<std::string>(key);
+        if (name == "destination") {
+            spot.destination = convertValue<SensorPoint>(value, name);
+        } else if (name == "source") {
+            spot.source = convertValue<SensorPoint>(value, name);
+        } else if (name == "radius") {
+            spot.radius = convertValue<float>(value, name);
+        } else if (name == "feather") {
+            spot.feather = convertValue<float>(value, name);
+        } else if (name == "mode") {
+            spot.mode = convertValue<SpotMode>(value, name);
+        } else {
+            throw nb::type_error(("unknown spot keyword '" + name + "'").c_str());
+        }
+    }
+    return photo.with(withSpotReplaced(photo.state(), spot));
+}
+
 /// @brief Reads one side of a requested size: a positive Python int that fits a 32-bit side.
 /// @throws nb::type_error if @p value is not an int, a bool included.
 /// @throws nb::value_error if it is not positive or is too large.
@@ -326,15 +357,23 @@ void bindPhoto(nb::module_& m) {
         m, "DevelopState",
         "Everything that says how one photograph is developed: its global settings, and its local "
         "adjustments (masks), a tuple of LocalAdjustment with ids, in the order they sum in. "
-        "`next_local_adjustment_id` is the id the next added mask takes; it never goes down.",
+        "`next_local_adjustment_id` is the id the next added mask takes; it never goes down. Its "
+        "spots are a tuple of Spot with ids, in the order they are applied; `next_spot_id` is the "
+        "id the next added spot takes and never goes down. Spots are the photograph's own: the "
+        "settings JSON, copy and paste never carry them.",
         field("settings", &DevelopState::settings),
         field("local_adjustments", &DevelopState::localAdjustments),
-        field("next_local_adjustment_id", &DevelopState::nextLocalAdjustmentId))
+        field("next_local_adjustment_id", &DevelopState::nextLocalAdjustmentId),
+        field("spots", &DevelopState::spots), field("next_spot_id", &DevelopState::nextSpotId))
         .def_prop_ro(
             "local_adjustments",
             [](const DevelopState& state) { return hashable(state.localAdjustments); },
             nb::sig("def local_adjustments(self) -> tuple[LocalAdjustment, ...]"),
-            "The masked adjustments, in the order they sum in: a tuple of LocalAdjustment.");
+            "The masked adjustments, in the order they sum in: a tuple of LocalAdjustment.")
+        .def_prop_ro(
+            "spots", [](const DevelopState& state) { return hashable(state.spots); },
+            nb::sig("def spots(self) -> tuple[Spot, ...]"),
+            "The spots, in the order they are applied: a tuple of Spot.");
 
     bindFrozen<SidecarContents>(
         m, "SidecarContents",
@@ -535,6 +574,49 @@ void bindPhoto(nb::module_& m) {
             "id"_a,
             "Return a photograph without the adjustment of that id; its id is not reused. "
             "ValueError for an unknown id.")
+        .def_prop_ro(
+            "spots", [](const Photo& photo) { return hashable(photo.state().spots); },
+            nb::sig("def spots(self) -> tuple[Spot, ...]"),
+            "The photograph's spots, ids included, in the order they are applied; the same as "
+            "`state.spots`.")
+        .def(
+            "add_spot",
+            [](const Photo& photo, const SensorPoint& destination, const SensorPoint& source,
+               const nb::object& radius, const nb::object& feather, const nb::object& mode) {
+                const Spot spot{.destination = destination,
+                                .source = source,
+                                .radius = convertValue<float>(radius, "radius"),
+                                .feather = convertValue<float>(feather, "feather"),
+                                .mode = convertValue<SpotMode>(mode, "mode")};
+                return photo.with(withSpotAdded(photo.state(), spot));
+            },
+            "destination"_a, "source"_a, nb::kw_only(),
+            "radius"_a = nb::float_(shortestDouble(defaultSpotRadius)),
+            "feather"_a = nb::float_(shortestDouble(defaultSpotFeather)), "mode"_a = SpotMode::Heal,
+            nb::sig("def add_spot(self, destination: tuple[float, float], source: tuple[float, "
+                    "float], *, radius: float = 0.02, feather: float = 0.5, mode: SpotMode = "
+                    "arraw._arraw.SpotMode.HEAL) -> Photo"),
+            "Return a photograph with a spot added last, so that it is `spots[-1]`, under the "
+            "next id. `destination` and `source` are (u, v) points normalised to the sensor "
+            "frame, `radius` is in long-edge units. Numbers out of range are clamped (positions "
+            "to 0 to 1, radius to 0.001 to 0.1, feather to 0 to 1). A number that is not finite "
+            "or a full list (64) is a ValueError, a wrong type a TypeError. The source is not "
+            "picked for you, and its disc is not kept inside the frame as the app keeps it; "
+            "where it leaves the frame the edge pixels are read.")
+        .def("with_spot", &withSpotChanged, "id"_a, "kwargs"_a,
+             nb::sig("def with_spot(self, id: int, **changes: typing.Any) -> Photo"),
+             "Return a photograph with the spot of that id changed. The keywords, applied in the "
+             "order given, are `destination`, `source`, `radius`, `feather` and `mode`; numbers "
+             "out of range are clamped. ValueError for an unknown id or a number that is not "
+             "finite, TypeError for an unknown keyword or a wrong type.")
+        .def(
+            "without_spot",
+            [](const Photo& photo, SpotId id) {
+                return photo.with(withSpotRemoved(photo.state(), id));
+            },
+            "id"_a,
+            "Return a photograph without the spot of that id; its id is not reused. ValueError "
+            "for an unknown id.")
         .def(
             "load",
             [](const Photo& photo) {

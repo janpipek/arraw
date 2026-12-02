@@ -81,6 +81,14 @@ public:
     /// that position, narrowed to float once.
     [[nodiscard]] SensorPoint sensorFrom(CorrectedPosition position) const noexcept;
 
+    /// @brief Gives the corrected position a sensor-frame point is shown at: where the render's
+    /// spots block puts it (ADR 058, section 3).
+    ///
+    /// The same numbers without a lens correction or without distortion; otherwise the lens's
+    /// forward map (::arraw::correctedFrom), and the point's own numbers where that map fails, as
+    /// ::arraw::spotsPlanFor does. Kept in double precision.
+    [[nodiscard]] CorrectedPosition correctedFromSensor(SensorPoint point) const noexcept;
+
     /// @brief Gives the widget position of a long-edge position.
     [[nodiscard]] QPointF widgetFromLongEdge(QPointF position) const;
 

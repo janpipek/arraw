@@ -4,6 +4,7 @@
 #include "RawImport.h"
 #include "SettingCodec.h"
 #include "SidecarLimits.h"
+#include "SpotCodec.h"
 
 #include <BrushStrokes.h>
 #include <NegativeSettings.h>
@@ -63,6 +64,9 @@ constexpr auto newSidecar = "<?xpacket begin=\"\xEF\xBB\xBF\" id=\"W5M0MpCehiHzr
                             " </rdf:RDF>\n"
                             "</x:xmpmeta>\n"
                             "<?xpacket end=\"w\"?>\n";
+
+/// @brief Spaces of indentation per nesting level in a serialized sidecar, as in `newSidecar`.
+constexpr int serializationIndent = 1;
 
 /// @brief Names a property by its namespace, the prefix a new one gets, and its local name.
 struct Property {
@@ -289,6 +293,23 @@ std::vector<Occurrence> occurrencesOf(const std::vector<QDomElement>& descriptio
         }
     }
     return found;
+}
+
+/// @brief Drops the whitespace-only text between the elements of a tree.
+///
+/// The file's own indentation is kept by the parser, and Qt indents again on writing, so left in
+/// place it grows by a line with every rewrite. Text beside no element is content and stays.
+void stripIndentation(QDomNode node) {
+    for (QDomNode child = node.firstChild(); !child.isNull();) {
+        const QDomNode next = child.nextSibling();
+        if (child.isText() && child.nodeValue().trimmed().isEmpty() &&
+            !node.firstChildElement().isNull()) {
+            node.removeChild(child);
+        } else if (child.isElement()) {
+            stripIndentation(child);
+        }
+        child = next;
+    }
 }
 
 /// @brief Removes one occurrence of a property from the document.
@@ -570,6 +591,11 @@ bool isLocalAdjustmentProperty(std::string_view key) {
            key == "nextLocalAdjustmentId";
 }
 
+/// @brief Whether a key is one of the version-3 properties of spots (ADR 058's amendment).
+bool isSpotProperty(std::string_view key) {
+    return key == "spots" || key == "nextSpotId";
+}
+
 /// @brief Whether a key is one of the version-2 properties of snapshots and of the presence of the
 /// active state (ADR 056).
 bool isSnapshotProperty(std::string_view key) {
@@ -659,23 +685,16 @@ void gatherStrokes(const QDomElement& property, MaskFields& into) {
     into.strokes = std::move(strokes);
 }
 
-/// @brief Gathers the fields of a mask from an element, in any of RDF's equivalent spellings:
-/// attributes of the element, child elements, and the same inside a nested `rdf:Description`.
-void gatherFields(const QDomElement& holder, const QString& arrawNs, MaskFields& into) {
-    const auto add = [&](const QString& local, FieldValue value) {
-        const std::string key = local.toStdString();
-        switch (partOfKey(key)) {
-        case FieldPart::Top:
-            into.top.emplace_back(key, std::move(value));
-            break;
-        case FieldPart::Geometry:
-            into.geometry.emplace_back(key, std::move(value));
-            break;
-        case FieldPart::Delta:
-            into.deltas.emplace_back(key, std::move(value));
-            break;
-        }
-    };
+/// @brief Gathers the fields of a mask or a spot from an element, in any of RDF's equivalent
+/// spellings: attributes of the element, child elements, and the same inside a nested
+/// `rdf:Description`.
+///
+/// @param add Takes each field by local name.
+/// @param strokes Where a mask's `arraw:strokes` goes; null for a spot, which has none, so that
+/// element is an ordinary field there.
+void gatherFields(const QDomElement& holder, const QString& arrawNs,
+                  const std::function<void(const QString& local, FieldValue value)>& add,
+                  MaskFields* strokes) {
     const QDomNamedNodeMap attributes = holder.attributes();
     QStringList names;
     for (int i = 0; i < attributes.size(); ++i) {
@@ -692,9 +711,9 @@ void gatherFields(const QDomElement& holder, const QString& arrawNs, MaskFields&
          child = child.nextSiblingElement()) {
         const Resolved name = resolved(child);
         if (name.ns == rdfNamespace && name.local == "Description"_L1) {
-            gatherFields(child, arrawNs, into);
-        } else if (name.ns == arrawNs && name.local == "strokes"_L1) {
-            gatherStrokes(child, into);
+            gatherFields(child, arrawNs, add, strokes);
+        } else if (strokes != nullptr && name.ns == arrawNs && name.local == "strokes"_L1) {
+            gatherStrokes(child, *strokes);
         } else if (name.ns == arrawNs) {
             if (child.firstChildElement().isNull()) {
                 add(name.local, fieldOfText(child.text()));
@@ -745,7 +764,21 @@ bool readLocalAdjustmentsIn(const std::vector<QDomElement>& descriptions, Develo
                  item = item.nextSiblingElement()) {
                 if (isNamed(item, rdfNamespace, "li"_L1)) {
                     MaskFields fields;
-                    gatherFields(item, arrawNs, fields);
+                    const auto add = [&](const QString& local, FieldValue value) {
+                        const std::string key = local.toStdString();
+                        switch (partOfKey(key)) {
+                        case FieldPart::Top:
+                            fields.top.emplace_back(key, std::move(value));
+                            break;
+                        case FieldPart::Geometry:
+                            fields.geometry.emplace_back(key, std::move(value));
+                            break;
+                        case FieldPart::Delta:
+                            fields.deltas.emplace_back(key, std::move(value));
+                            break;
+                        }
+                    };
+                    gatherFields(item, arrawNs, add, &fields);
                     entries.push_back(std::move(fields));
                 }
             }
@@ -754,6 +787,59 @@ bool readLocalAdjustmentsIn(const std::vector<QDomElement>& descriptions, Develo
     ReadLocalAdjustments read = readLocalAdjustments(entries, stored, log, subject);
     state.localAdjustments = std::move(read.adjustments);
     state.nextLocalAdjustmentId = read.next;
+    return true;
+}
+
+/// @brief Reads the spots and the counter a description holds.
+///
+/// @return Whether the sidecar holds either property.
+bool readSpotsIn(const std::vector<QDomElement>& descriptions, DevelopState& state,
+                 DiagnosticLog& log, const std::filesystem::path& subject) {
+    const auto lists = occurrencesOf(descriptions, arrawProperty("spots"));
+    const auto counters = occurrencesOf(descriptions, arrawProperty("nextSpotId"));
+    if (lists.empty() && counters.empty()) {
+        return false;
+    }
+    std::optional<double> stored;
+    if (!counters.empty()) {
+        stored = counters.back().simple ? numberIn(counters.back().text) : std::nullopt;
+        if (!stored) {
+            stored = std::numeric_limits<double>::quiet_NaN();
+        }
+    }
+    std::vector<SpotFields> entries;
+    if (!lists.empty()) {
+        const QString arrawNs = arrawProperty("").ns;
+        const QDomElement property = lists.back().element;
+        QDomElement sequence;
+        if (!property.isNull()) {
+            for (QDomElement child = property.firstChildElement(); !child.isNull();
+                 child = child.nextSiblingElement()) {
+                if (isNamed(child, rdfNamespace, "Seq"_L1)) {
+                    sequence = child;
+                    break;
+                }
+            }
+        }
+        if (sequence.isNull()) {
+            reportUnreadable("spots", "a sequence of spots", log, subject);
+        } else {
+            for (QDomElement item = sequence.firstChildElement(); !item.isNull();
+                 item = item.nextSiblingElement()) {
+                if (isNamed(item, rdfNamespace, "li"_L1)) {
+                    SpotFields into;
+                    const auto add = [&](const QString& key, FieldValue value) {
+                        into.fields.emplace_back(key.toStdString(), std::move(value));
+                    };
+                    gatherFields(item, arrawNs, add, nullptr);
+                    entries.push_back(std::move(into));
+                }
+            }
+        }
+    }
+    ReadSpots read = readSpots(entries, stored, log, subject);
+    state.spots = std::move(read.spots);
+    state.nextSpotId = read.next;
     return true;
 }
 
@@ -775,8 +861,8 @@ void readUnknownKeys(const std::vector<QDomElement>& descriptions, DiagnosticLog
         for (const Resolved& property : propertiesOf(description)) {
             const std::string key = property.local.toStdString();
             if (property.ns == ns && key != "version" && !isNegativeProperty(key) &&
-                !isLocalAdjustmentProperty(key) && !isSnapshotProperty(key) &&
-                findDescriptor(key) == nullptr) {
+                !isLocalAdjustmentProperty(key) && !isSpotProperty(key) &&
+                !isSnapshotProperty(key) && findDescriptor(key) == nullptr) {
                 log.record({.notice = Notice::SettingUnknown,
                             .severity = Severity::Warning,
                             .subject = subject,
@@ -1469,6 +1555,7 @@ std::optional<SidecarContents> arraw::readSidecar(const std::filesystem::path& p
         }
     }
     keys = readLocalAdjustmentsIn(descriptions, state, log, photo) || keys;
+    keys = readSpotsIn(descriptions, state, log, photo) || keys;
     bool recorded = declared || keys; // version 1: a version alone is an explicit state.
     if (version >= 2) {
         // Version 2 says whether the state is saved; damaged, only the active keys tell (ADR 056).
@@ -1568,6 +1655,40 @@ void setLocalAdjustments(const std::vector<QDomElement>& descriptions, QDomEleme
     home.appendChild(list);
 }
 
+/// @brief Writes the spots and their counter, or removes both.
+///
+/// As ::setLocalAdjustments: a state with no spots and a fresh counter leaves no trace, and the
+/// property is removed before it is appended, so a rewrite is byte-stable.
+void setSpots(const std::vector<QDomElement>& descriptions, QDomElement home,
+              const DevelopState& state) {
+    const bool needed = !state.spots.empty() || state.nextSpotId.value > 1;
+    const Property listProperty = arrawProperty("spots");
+    setProperty(descriptions, home, listProperty, std::nullopt);
+    setProperty(descriptions, home, arrawProperty("nextSpotId"),
+                needed ? std::optional{QString::number(state.nextSpotId.value)} : std::nullopt);
+    if (!needed) {
+        return;
+    }
+    QDomDocument document = home.ownerDocument();
+    const QString arrawPrefix = prefixOn(home, listProperty);
+    const QString rdfPrefix = prefixOn(home, {QString(rdfNamespace), "rdf"_L1, QString()});
+    QDomElement list = document.createElement(arrawPrefix + ":spots");
+    QDomElement sequence = document.createElement(rdfPrefix + ":Seq");
+    for (const Spot& spot : state.spots) {
+        QDomElement item = document.createElement(rdfPrefix + ":li");
+        item.setAttribute(rdfPrefix + ":parseType", "Resource"_L1);
+        for (const auto& [key, value] : writtenFields(spot)) {
+            QDomElement field =
+                document.createElement(arrawPrefix + ':' + QString::fromStdString(key));
+            field.appendChild(document.createTextNode(spellWritten(value)));
+            item.appendChild(field);
+        }
+        sequence.appendChild(item);
+    }
+    list.appendChild(sequence);
+    home.appendChild(list);
+}
+
 /// @brief A sidecar open for editing under its lock.
 struct Document {
     std::filesystem::path path;            ///< The sidecar file.
@@ -1589,7 +1710,9 @@ bool hasActiveKeys(const std::vector<QDomElement>& descriptions) {
             return !occurrencesOf(descriptions, arrawProperty(descriptor.key)).empty();
         });
     return setting || !occurrencesOf(descriptions, arrawProperty("localAdjustments")).empty() ||
-           !occurrencesOf(descriptions, arrawProperty("nextLocalAdjustmentId")).empty();
+           !occurrencesOf(descriptions, arrawProperty("nextLocalAdjustmentId")).empty() ||
+           !occurrencesOf(descriptions, arrawProperty("spots")).empty() ||
+           !occurrencesOf(descriptions, arrawProperty("nextSpotId")).empty();
 }
 
 /// @brief Tells whether the file records develop settings, by the rule of the version it declares.
@@ -1635,8 +1758,8 @@ private:
 
 /// @brief Edits or creates the sidecar of a photograph under its lock.
 ///
-/// Takes the lock, rereads the latest file, lets @p change patch it, stamps version 2 and the
-/// presence of the active state, and replaces the file atomically. When @p change returns false
+/// Takes the lock, rereads the latest file, lets @p change patch it, stamps the current version and
+/// the presence of the active state, and replaces the file atomically. When @p change returns false
 /// nothing is stamped or written.
 /// @param photo Path of the photograph.
 /// @param activeWrite Whether @p change writes the active develop settings.
@@ -1708,7 +1831,8 @@ void updateSidecar(const std::filesystem::path& photo, bool activeWrite,
         throw std::runtime_error("cannot write sidecar " + path.string() + ": " +
                                  file.errorString().toStdString());
     }
-    const QByteArray bytes = dom.toByteArray(-1);
+    stripIndentation(dom);
+    const QByteArray bytes = dom.toByteArray(serializationIndent);
     if (file.write(bytes) != bytes.size()) {
         throw std::runtime_error("cannot write sidecar " + path.string() + ": " +
                                  file.errorString().toStdString());
@@ -1731,6 +1855,7 @@ void patchActive(Document& document, const DevelopState* state, const NegativeSe
                         spell(encode(descriptor, state->settings)));
         }
         setLocalAdjustments(descriptions, home, *state);
+        setSpots(descriptions, home, *state);
     }
     // The negative follows the rule the marks follow, key by key: a key is written only when its
     // setting differs from what reading the file gives, so a token this arraw does not know
@@ -1855,12 +1980,13 @@ void setThumbnailFields(QDomElement holder, const std::optional<SnapshotThumbnai
     setField(holder, "thumbnailKey", QString::fromStdString(thumbnail->renderKey));
 }
 
-/// @brief Counts the bytes of the serialized snapshot list, as UTF-8.
+/// @brief Counts the bytes of the serialized snapshot list, as UTF-8, indented from the list
+/// itself (the file's nesting adds more).
 std::size_t serializedBytes(const QDomElement& element) {
     QByteArray bytes;
     QTextStream stream(&bytes);
     stream.setEncoding(QStringConverter::Utf8);
-    element.save(stream, -1);
+    element.save(stream, serializationIndent);
     stream.flush();
     return static_cast<std::size_t>(bytes.size());
 }

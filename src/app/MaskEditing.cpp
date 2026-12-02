@@ -307,6 +307,13 @@ SensorPoint MaskViewMapping::sensorFrom(CorrectedPosition position) const noexce
     return arraw::sensorFrom(*lens_, position);
 }
 
+CorrectedPosition MaskViewMapping::correctedFromSensor(SensorPoint point) const noexcept {
+    if (lens_ == nullptr) {
+        return {point.u, point.v};
+    }
+    return arraw::correctedFrom(*lens_, point).value_or(CorrectedPosition{point.u, point.v});
+}
+
 QPointF MaskViewMapping::widgetFromLongEdge(QPointF position) const {
     return widgetFrom(frame_.correctedFromLongEdge({position.x(), position.y()}));
 }

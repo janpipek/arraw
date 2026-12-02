@@ -121,6 +121,17 @@ std::optional<std::string> ThumbnailCache::developedKey(const fs::path& file,
         masked.nextLocalAdjustmentId = LocalAdjustmentId{next};
         ingredients += localAdjustmentsToJson(masked, StrokeDetail::Digest);
     }
+    if (!state.spots.empty()) {
+        // Only when there are spots, so the keys of spot-free photographs stay what they were.
+        // The counter does not change the picture, so it is replaced by the smallest valid one.
+        DevelopState spotted = state;
+        std::uint32_t nextSpot = 1;
+        for (const Spot& spot : spotted.spots) {
+            nextSpot = std::max(nextSpot, spot.id.value + 1);
+        }
+        spotted.nextSpotId = SpotId{nextSpot};
+        ingredients += spotsToJson(spotted);
+    }
     if (negative != NegativeSettings{}) {
         ingredients += negativeToJson(negative);
     }

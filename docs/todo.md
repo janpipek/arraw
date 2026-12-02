@@ -164,6 +164,33 @@ Open:
 - drag-to-adjust on the histogram (later idea), a log scale, the curve editor's scale left alone;
 - the soft cap (third tallest interior bin) wants tuning on real photographs.
 
+## Done: spot removal (branch `spots`, 2026-12-02)
+
+Steps 0 to 6 of `docs/ideas/spots-plan.md` (ADR 058, accepted), not committed or pushed:
+
+- The model: `Spot`s in the sensor frame on `DevelopState`, at most 64, radius 0.001 to 0.1, Heal by
+  default; the sidecar's `arraw:spots`, version 3; the state JSON, snapshots and undo carry them;
+  settings JSON, copy/paste and presets never do.
+- `Stage::Spots` after Lens, a CPU pass with a GPU read-back.
+- Editing rules (core `SpotEdits`, app `SpotEditing`).
+- The GUI: Spots tab, overlay, `Q`, `[` `]`, `O`, history words.
+- `arraw info` counts spots (`spotCount` in JSON); Python `Spot`, `SpotMode`, `Photo.add_spot`,
+  `with_spot`, `without_spot`.
+- One end-to-end test (`tests/test_SpotsEndToEnd.cpp`) holds export, thumbnails and the CLI to the
+  library's render.
+
+Open:
+
+- Step 7, the hand check on dusty Canon 80D samples: with and without lens correction, preview and
+  export size, clone and heal, and the interaction compared with `old`. The defaults (radius 0.02,
+  feather 0.5) may move.
+- The GPU round trip has not been measured on a hardware GPU (llvmpipe: about 0.4 s per pass at
+  24 MP). A GPU pass is the upgrade path.
+- Poisson heal and a content-aware source suggestion are recorded in ADR 058 as later options.
+- `spotsReach`, for when earlier stages render a region's footprint only.
+- No CLI verb to author spots.
+- The reviews are in `docs/reviews/` (untracked).
+
 ## Existing test failure: stroke repaint (found 2026-10-20)
 
 The widget test "While stroking only the ring and the new dabs repaint"
@@ -233,8 +260,8 @@ adjustments (user, 2026-10-08; `docs/ideas/local-adjustment-plan.md`):
 
 `old` is the reference (`src/MainWindow.cpp`, `src/ChromeHider.*`, ADR 0028 there).
 
-- **Spots and Info tabs** in the develop dock, as `old` had (Q switched to
-  Spots there).
+- **Info tab** in the develop dock, as `old` had. (The Spots tab is done: ADR 058, branch
+  `spots`.)
 
 Done (user, 2026-10-20): **export presets** (branch `export-presets`, ADR 054, plan
 `docs/ideas/export-presets-plan.md`, steps 1 to 9; not pushed):

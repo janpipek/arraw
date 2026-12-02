@@ -2,6 +2,7 @@
 
 #include "Fixtures.h"
 #include "LocalAdjustmentStates.h"
+#include "SpotStates.h"
 #include "TestImages.h"
 
 #include <BrushStrokes.h>
@@ -301,6 +302,8 @@ struct DigestRequest {
         return "denoise";
     case Stage::Lens:
         return "lens";
+    case Stage::Spots:
+        return "spots";
     case Stage::Pointwise:
         return "pointwise";
     case Stage::Geometry:
@@ -313,9 +316,27 @@ struct DigestRequest {
     return "unknown";
 }
 
-/// @brief Every boundary, in pipeline order.
+/// @brief The boundaries the first matrices stop at, unchanged since before spots so their lines
+/// stay a prefix; the spot states also stop at ::arraw::Stage::Spots
+/// (::arraw::test::digestSpotStages).
 inline constexpr std::array<Stage, 6> digestStages{Stage::Denoise,  Stage::Lens,   Stage::Pointwise,
                                                    Stage::Geometry, Stage::Resize, Stage::Effects};
+
+/// @brief Every boundary, in pipeline order, for the spot states.
+inline constexpr std::array<Stage, 7> digestSpotStages{
+    Stage::Denoise,  Stage::Lens,   Stage::Spots,  Stage::Pointwise,
+    Stage::Geometry, Stage::Resize, Stage::Effects};
+
+/// @brief States with spots, rendered after the masks so older digests stay a prefix.
+[[nodiscard]] inline std::vector<DigestState> digestSpotStates() {
+    std::vector<DigestState> states;
+    states.push_back({"spots-heal-clone", stateWithSpots()});
+    DevelopState mixed = stateWithSpots();
+    mixed.settings.tone.exposure = 0.5F;
+    mixed.settings.noiseReduction.color = 30.0F;
+    states.push_back({"spots-tone-denoise", mixed});
+    return states;
+}
 
 /// @brief Appends digest lines to the output file.
 class DigestWriter {

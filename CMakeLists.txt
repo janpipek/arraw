@@ -290,10 +290,18 @@ add_library(arraw STATIC
         src/core/Edits.cpp
         include/LocalAdjustments.h
         src/core/LocalAdjustments.cpp
+        include/Spots.h
+        src/core/Spots.cpp
         include/LocalAdjustmentEdits.h
         src/core/LocalAdjustmentEdits.cpp
+        include/SpotEdits.h
+        src/core/SpotEdits.cpp
         src/core/LocalAdjustmentCodec.h
         src/core/LocalAdjustmentCodec.cpp
+        src/core/SpotCodec.h
+        src/core/SpotCodec.cpp
+        src/core/SpotRemoval.h
+        src/core/SpotRemoval.cpp
         include/BrushStrokes.h
         src/core/BrushStrokes.cpp
         src/core/BrushRaster.h
@@ -587,6 +595,12 @@ add_library(arraw-app-core STATIC
         src/app/LensSupport.h
         src/app/MaskEditing.cpp
         src/app/MaskEditing.h
+        src/app/SpotEditing.cpp
+        src/app/SpotEditing.h
+        src/app/SpotPresentation.cpp
+        src/app/SpotPresentation.h
+        src/app/SpotsModel.cpp
+        src/app/SpotsModel.h
         src/app/MaskPresentation.cpp
         src/app/MaskPresentation.h
         src/app/MasksModel.cpp
@@ -652,6 +666,10 @@ add_library(arraw-app-ui STATIC
         src/app/ui/MaskOverlay.h
         src/app/ui/MasksPanel.cpp
         src/app/ui/MasksPanel.h
+        src/app/ui/SpotOverlay.cpp
+        src/app/ui/SpotOverlay.h
+        src/app/ui/SpotsPanel.cpp
+        src/app/ui/SpotsPanel.h
         src/app/ui/PhotoView.cpp
         src/app/ui/PhotoView.h
         src/app/ui/RenderProgressPie.cpp

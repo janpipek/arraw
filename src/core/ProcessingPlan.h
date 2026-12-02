@@ -7,6 +7,7 @@
 #include "GeometryPlan.h"
 #include "Lens.h"
 #include "PointwisePlan.h"
+#include "SpotRemoval.h"
 
 #include <ColorEncoding.h>
 #include <DecodeOptions.h>
@@ -160,6 +161,14 @@ struct ProcessingPlan {
     /// is decoded again. With every correction off it is the default, and the pass does not run.
     LensPlan lens{};
 
+    /// @brief The spots, resolved into the corrected frame (ADR 058).
+    ///
+    /// Its own pass after the lens corrections and before the chain, so the Presence context and
+    /// every mask read the spotted image. It holds normalised positions and long-edge radii and no
+    /// size, so every pyramid level shares it, and a spot edit changes this block alone: the Lens
+    /// rung survives. With no spots it is the default, and the pass does not run.
+    SpotsPlan spots{};
+
     /// @brief White balance, tone, Presence, curves, shoulder and colour controls, resolved.
     ///
     /// The fused per-pixel chain (ADR 011), as one block.
@@ -185,7 +194,7 @@ struct ProcessingPlan {
 /// @brief Groups the plan's blocks by the pass that consumes them.
 ///
 /// ADR 011's partition, with the passes that exist today: one block per
-/// ::arraw::Stage, so this is a flat `std::tie` and a pass that arrives (spots) adds a block
+/// ::arraw::Stage, so this is a flat `std::tie` and a pass that arrives adds a block
 /// and a line. The grouping is what the prefix
 /// comparison folds over, so there is no per-stage line to forget, only this
 /// list to keep honest. ::arraw::ProcessingPlan::decode is the one member outside it: it
@@ -193,7 +202,7 @@ struct ProcessingPlan {
 /// @param plan Plan to view by stage.
 /// @return One tuple element per ::arraw::Stage, in pipeline order.
 [[nodiscard]] inline auto stagesOf(const ProcessingPlan& plan) {
-    return std::tie(plan.denoise, plan.lens, plan.pointwise, plan.geometry, plan.resize,
+    return std::tie(plan.denoise, plan.lens, plan.spots, plan.pointwise, plan.geometry, plan.resize,
                     plan.effects);
 }
 
@@ -272,7 +281,8 @@ static_assert(std::tuple_size_v<decltype(stagesOf(std::declval<const ProcessingP
 ///
 /// Resolves only noise reduction, colour and tone; buffer and Photo overloads
 /// also resolve geometry, and Texture, Clarity and Dehaze, whose radius needs
-/// the source's size: here they stay off. This overload carries no source
+/// the source's size: here they stay off, and so do the lens and the spots (it has
+/// no lens). This overload carries no source
 /// identity and must not be used as a cache key.
 /// @param encoding Encoding the decoded pixels are in.
 /// @param state State to resolve.
@@ -332,8 +342,8 @@ static_assert(std::tuple_size_v<decltype(stagesOf(std::declval<const ProcessingP
 ///
 /// What tells a caller that a sample, or a histogram of one, is still current
 /// after an edit: dragging a curve changes the plan but not the curve input,
-/// so a curve widget need not sample again (ADR 035). Compares the denoise
-/// and lens blocks, which run before the chain, the fields the chain reads up to
+/// so a curve widget need not sample again (ADR 035). Compares the denoise,
+/// lens and spots blocks, which run before the chain, the fields the chain reads up to
 /// @p tap, then geometry and the resize, which a sample runs through as a
 /// render does. Exact float equality, for the reasons
 /// ::arraw::prefixMatches gives. The source is not part of a plan, so the
@@ -346,7 +356,8 @@ static_assert(std::tuple_size_v<decltype(stagesOf(std::declval<const ProcessingP
 [[nodiscard]] inline bool sameAtTap(const ProcessingPlan& first, const ProcessingPlan& second,
                                     Tap tap) {
     const bool sameFrame = first.denoise == second.denoise && first.lens == second.lens &&
-                           first.geometry == second.geometry && first.resize == second.resize;
+                           first.spots == second.spots && first.geometry == second.geometry &&
+                           first.resize == second.resize;
     switch (tap) {
     case Tap::CurveInput:
         return sameFrame &&

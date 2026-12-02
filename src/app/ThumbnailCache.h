@@ -56,8 +56,8 @@ public:
     ///
     /// The embedded key's ingredients plus everything in the saved state that changes the
     /// picture: the settings as ::arraw::settingsToJson writes them, and, when there are any, the
-    /// local adjustments (without their id counter). Whatever else joins ::arraw::DevelopState
-    /// later (spots) is added here and nowhere else.
+    /// local adjustments and the spots (without their id counters). Whatever else joins
+    /// ::arraw::DevelopState later is added here and nowhere else.
     /// @param file Photograph.
     /// @param state Saved develop state of the photograph.
     /// @param negative Saved negative settings; part of the key only when not the default, so

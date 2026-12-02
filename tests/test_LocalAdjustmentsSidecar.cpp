@@ -580,7 +580,8 @@ TEST_CASE("A newer sidecar's list is read, and then the sidecar is not written b
           "[local][sidecar]") {
     Workbench bench;
     const std::string newer =
-        sidecarWith(R"(arraw:version="3")", item(linearFields(1, field("futureThing", "1"))));
+        sidecarWith("arraw:version=\"" + std::to_string(sidecarVersion + 1) + "\"",
+                    item(linearFields(1, field("futureThing", "1"))));
     spit(bench.sidecar, newer);
     CollectedDiagnostics log;
     const DevelopState state = bench.read(log);
@@ -735,7 +736,7 @@ TEST_CASE("A brush is a rasteriser and one base64 string per stroke", "[local][s
     }
     CHECK(strokes == 5);
     // An empty brush writes an empty sequence.
-    CHECK_THAT(text, ContainsSubstring("<arraw:strokes><rdf:Seq/></arraw:strokes>"));
+    CHECK_THAT(text, ContainsSubstring("<arraw:strokes>\n") && ContainsSubstring("<rdf:Seq/>"));
     // Writing again says each thing once.
     bench.write(state);
     CHECK(occurrences(slurp(bench.sidecar), "<arraw:strokes>") == 4);

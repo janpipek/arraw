@@ -59,6 +59,11 @@ enum class StrokeDetail {
 /// a radial one's `{"centre": [x, y], "radius": [rx, ry], "angle": a, "feather": f}`, a brush's
 /// `{"rasteriser": 1, "strokes": [{"radius", "hardness", "flow", "erase", "points": [[u, v],
 /// ...]}]}`.
+///
+/// Then `"spots": {"nextId": 4, "spots": [...]}` (ADR 058), always written too, one spot a line:
+/// `{"id", "mode", "destination": [u, v], "source": [u, v], "radius", "feather"}`, the mode being
+/// `"clone"` or `"heal"`. ::arraw::settingsToJson never carries spots, and the document's version
+/// stays 1: a reader ignores a top-level key it does not know.
 /// @param state State to write.
 /// @return The document.
 /// @throws std::invalid_argument if @p state fails ::arraw::validate.
@@ -76,6 +81,14 @@ enum class StrokeDetail {
 [[nodiscard]] std::string localAdjustmentsToJson(const DevelopState& state,
                                                  StrokeDetail detail = StrokeDetail::Points);
 
+/// @brief Writes a state's spots as the JSON object `stateToJson` holds under `spots`, on one line.
+///
+/// What a thumbnail key and, later, `info --json` list.
+/// @param state State whose spots to write.
+/// @return The object, `{"nextId": n, "spots": [...]}`.
+/// @throws std::invalid_argument if @p state fails ::arraw::validate.
+[[nodiscard]] std::string spotsToJson(const DevelopState& state);
+
 /// @brief Applies a state document onto a base.
 ///
 /// The settings by ::arraw::applySettingsJson, with its warnings and errors. When
@@ -92,6 +105,14 @@ enum class StrokeDetail {
 /// is the stored one raised above every id kept. A `localAdjustments` that is not an object, or
 /// whose `masks` is not a list, is reported (::arraw::Notice::SettingMalformed) and leaves the
 /// base's list as it was.
+///
+/// `spots` is read the same way (ADR 058, see ::arraw::readSpots): present, it replaces the base's
+/// spots and counter whole; absent, they stay. A spot with an unknown or missing mode, a missing
+/// or bad id, a missing or non-finite number, a `destination` or `source` that is not a pair, a
+/// duplicate id (the later one), or past the sixty-fourth is dropped
+/// (::arraw::Notice::SpotDropped); an unknown field is ignored
+/// (::arraw::Notice::SpotFieldIgnored); a position, radius or feather out of range is clamped
+/// (::arraw::Notice::SettingClamped). Each list is read whatever the other held.
 /// @param json The document.
 /// @param base State the document is applied onto.
 /// @param log Where the warnings go.

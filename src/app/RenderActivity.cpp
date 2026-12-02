@@ -91,6 +91,8 @@ QString renderStepText(ProgressStep step) {
         return text("Reducing noise…");
     case ProgressStep::Lens:
         return text("Correcting the lens…");
+    case ProgressStep::Spots:
+        return text("Removing spots…");
     case ProgressStep::Context:
         return text("Analysing local contrast…");
     case ProgressStep::Coverage:

@@ -155,6 +155,8 @@ void configure(QCommandLineParser& parser) {
         "defaults, one per line as key: value, in the order of the settings table,\n"
         "spelled by the same codec as the sidecar and the JSON settings document.\n"
         "Defaults, a rating of 0 and no label are not listed; --all lists every setting.\n"
+        "The masks follow the settings, one per line, and then the number of spots\n"
+        "(their places are not shown); --json gives \"localAdjustments\" and \"spotCount\".\n"
         "A RAW also shows its camera colour encoding. Settings a render would not\n"
         "read (a temperature without Custom white balance, any on a non-RAW) are\n"
         "not listed. The camera, lens, exposure, time and place of the capture are\n"
@@ -520,6 +522,14 @@ std::vector<ListedSetting> listedSettings(const DevelopSettings& settings, bool 
     return listed;
 }
 
+/// @brief Writes the number of spots of a state (ADR 058, not their places); nothing when it has
+/// none.
+void writeSpots(std::ostream& out, const DevelopState& state) {
+    if (!state.spots.empty()) {
+        out << "  spots: " << state.spots.size() << '\n';
+    }
+}
+
 /// @brief Writes the local adjustments of a state, one line each; nothing when it has none.
 void writeMasks(std::ostream& out, const DevelopState& state) {
     if (state.localAdjustments.empty()) {
@@ -821,6 +831,7 @@ void writeText(std::ostream& out, const FileReport& report, bool all) {
         }
     }
     writeMasks(out, photo.state());
+    writeSpots(out, photo.state());
 }
 
 /// @brief Spells one file as a JSON object.
@@ -865,7 +876,8 @@ std::string jsonOfReport(const FileReport& report, bool all) {
     }
     return text + "}, \"negative\": " + negativeToJson(photo.negative()) +
            ", \"lensCorrection\": " + lensJson(report.lens) +
-           ", \"localAdjustments\": " + localAdjustmentsToJson(photo.state()) + "}";
+           ", \"localAdjustments\": " + localAdjustmentsToJson(photo.state()) +
+           ", \"spotCount\": " + std::to_string(photo.state().spots.size()) + "}";
 }
 
 /// @brief Finds the sidecar beside a photograph, if it is a regular file.

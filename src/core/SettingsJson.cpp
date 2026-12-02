@@ -2,6 +2,7 @@
 
 #include "LocalAdjustmentCodec.h"
 #include "SettingCodec.h"
+#include "SpotCodec.h"
 
 #include <BrushStrokes.h>
 #include <ShortestDecimal.h>
@@ -256,6 +257,33 @@ std::string listJson(const DevelopState& state, bool lines, StrokeDetail detail)
     return text + "]}";
 }
 
+/// @brief Spells one spot as a one-line JSON object.
+std::string spotJson(const Spot& spot) {
+    const WrittenFields written = writtenFields(spot);
+    const auto pair = [&](std::string_view name, std::string_view key) {
+        return jsonString(name) + ": [" + fieldJson(written, std::string(key) + "X") + ", " +
+               fieldJson(written, std::string(key) + "Y") + "]";
+    };
+    return "{\"id\": " + fieldJson(written, "id") + ", \"mode\": " + fieldJson(written, "mode") +
+           ", " + pair("destination", "destination") + ", " + pair("source", "source") +
+           ", \"radius\": " + fieldJson(written, "radius") +
+           ", \"feather\": " + fieldJson(written, "feather") + "}";
+}
+
+/// @brief Spells the spots object; one spot a line, indented, or all on one line.
+std::string spotsJson(const DevelopState& state, bool lines) {
+    std::string text = "{\"nextId\": " + std::to_string(state.nextSpotId.value) + ", \"spots\": [";
+    for (std::size_t i = 0; i < state.spots.size(); ++i) {
+        text += lines ? "\n    " : (i > 0 ? ", " : "");
+        text += spotJson(state.spots[i]);
+        text += lines && i + 1 < state.spots.size() ? "," : "";
+    }
+    if (lines && !state.spots.empty()) {
+        text += "\n  ";
+    }
+    return text + "]}";
+}
+
 /// @brief Reads a JSON scalar as a field value.
 FieldValue fieldOf(const QJsonValue& value) {
     FieldValue field;
@@ -410,11 +438,93 @@ MaskFields maskFieldsOf(const QJsonValue& value) {
     return fields;
 }
 
+/// @brief Reads one spot of the document as fields.
+SpotFields spotFieldsOf(const QJsonValue& value) {
+    SpotFields fields;
+    if (!value.isObject()) {
+        fields.problem = "it is not an object";
+        return fields;
+    }
+    const QJsonObject object = value.toObject();
+    for (auto it = object.begin(); it != object.end(); ++it) {
+        const std::string key = it.key().toStdString();
+        if (key == "destination" || key == "source") {
+            if (const auto pair = pairOf(it.value())) {
+                fields.fields.emplace_back(key + "X", numberField(pair->first));
+                fields.fields.emplace_back(key + "Y", numberField(pair->second));
+            } else {
+                fields.problem = "'" + key + "' is not a pair of numbers";
+            }
+        } else {
+            fields.fields.emplace_back(key, fieldOf(it.value()));
+        }
+    }
+    return fields;
+}
+
 /// @brief Reports a part of the list document that cannot be read.
 void reportMalformedList(std::string_view key, std::string expected, DiagnosticLog& log) {
     log.record({.notice = Notice::SettingMalformed,
                 .severity = Severity::Warning,
                 .values = {std::string(key), std::move(expected)}});
+}
+
+/// @brief Reads the stored counter of a list object, a non-number becoming NaN.
+std::optional<double> storedCounter(const QJsonObject& list) {
+    if (!list.contains("nextId")) {
+        return std::nullopt;
+    }
+    const QJsonValue next = list.value("nextId");
+    return next.isDouble() ? next.toDouble() : std::numeric_limits<double>::quiet_NaN();
+}
+
+/// @brief Applies the document's local adjustments onto the base, when it has any.
+void applyLocalAdjustmentsJson(const QJsonObject& root, DevelopState& base, DiagnosticLog& log) {
+    if (!root.contains("localAdjustments")) {
+        return;
+    }
+    const QJsonValue listValue = root.value("localAdjustments");
+    if (!listValue.isObject()) {
+        reportMalformedList("localAdjustments", "an object", log);
+        return;
+    }
+    const QJsonObject list = listValue.toObject();
+    if (!list.value("masks").isArray()) {
+        reportMalformedList("localAdjustments.masks", "a list", log);
+        return;
+    }
+    std::vector<MaskFields> entries;
+    for (const QJsonValue& entry : list.value("masks").toArray()) {
+        entries.push_back(maskFieldsOf(entry));
+    }
+    ReadLocalAdjustments read =
+        readLocalAdjustments(entries, storedCounter(list), log, std::nullopt);
+    base.localAdjustments = std::move(read.adjustments);
+    base.nextLocalAdjustmentId = read.next;
+}
+
+/// @brief Applies the document's spots onto the base, when it has any.
+void applySpotsJson(const QJsonObject& root, DevelopState& base, DiagnosticLog& log) {
+    if (!root.contains("spots")) {
+        return;
+    }
+    const QJsonValue listValue = root.value("spots");
+    if (!listValue.isObject()) {
+        reportMalformedList("spots", "an object", log);
+        return;
+    }
+    const QJsonObject list = listValue.toObject();
+    if (!list.value("spots").isArray()) {
+        reportMalformedList("spots.spots", "a list", log);
+        return;
+    }
+    std::vector<SpotFields> entries;
+    for (const QJsonValue& entry : list.value("spots").toArray()) {
+        entries.push_back(spotFieldsOf(entry));
+    }
+    ReadSpots read = readSpots(entries, storedCounter(list), log, std::nullopt);
+    base.spots = std::move(read.spots);
+    base.nextSpotId = read.next;
 }
 
 } // namespace
@@ -426,7 +536,13 @@ std::string arraw::settingsToJson(const DevelopSettings& settings) {
 std::string arraw::stateToJson(const DevelopState& state) {
     validate(state);
     return settingsDocumentHead(state.settings) +
-           ",\n  \"localAdjustments\": " + listJson(state, true, StrokeDetail::Points) + "\n}\n";
+           ",\n  \"localAdjustments\": " + listJson(state, true, StrokeDetail::Points) +
+           ",\n  \"spots\": " + spotsJson(state, true) + "\n}\n";
+}
+
+std::string arraw::spotsToJson(const DevelopState& state) {
+    validate(state);
+    return spotsJson(state, false);
 }
 
 std::string arraw::localAdjustmentsToJson(const DevelopState& state, StrokeDetail detail) {
@@ -441,31 +557,8 @@ DevelopState arraw::applyStateJson(std::string_view json, DevelopState base, Dia
         QJsonDocument::fromJson(
             QByteArray::fromRawData(json.data(), static_cast<qsizetype>(json.size())))
             .object();
-    if (!root.contains("localAdjustments")) {
-        return base;
-    }
-    const QJsonValue listValue = root.value("localAdjustments");
-    if (!listValue.isObject()) {
-        reportMalformedList("localAdjustments", "an object", log);
-        return base;
-    }
-    const QJsonObject list = listValue.toObject();
-    if (!list.value("masks").isArray()) {
-        reportMalformedList("localAdjustments.masks", "a list", log);
-        return base;
-    }
-    std::vector<MaskFields> entries;
-    for (const QJsonValue& entry : list.value("masks").toArray()) {
-        entries.push_back(maskFieldsOf(entry));
-    }
-    std::optional<double> stored;
-    if (list.contains("nextId")) {
-        const QJsonValue next = list.value("nextId");
-        stored = next.isDouble() ? next.toDouble() : std::numeric_limits<double>::quiet_NaN();
-    }
-    ReadLocalAdjustments read = readLocalAdjustments(entries, stored, log, std::nullopt);
-    base.localAdjustments = std::move(read.adjustments);
-    base.nextLocalAdjustmentId = read.next;
+    applyLocalAdjustmentsJson(root, base, log);
+    applySpotsJson(root, base, log);
     validate(base);
     return base;
 }

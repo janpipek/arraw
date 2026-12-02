@@ -20,6 +20,7 @@ namespace arraw::app {
 
 class CropOverlay;
 class MaskOverlay;
+class SpotOverlay;
 
 /// @brief Widget that shows a part of the developed photograph, zoomed and panned.
 ///
@@ -35,8 +36,8 @@ class MaskOverlay;
 ///
 /// In the crop mode a CropOverlay covers it and takes the mouse, the wheel and
 /// the keys (ADR 040); the view beneath keeps its zoom for when the mode ends. In the mask mode
-/// a MaskOverlay covers it instead, leaving the wheel and the pans to the view beneath; the two
-/// overlays are never shown together.
+/// a MaskOverlay covers it instead, and in the spot mode a SpotOverlay, both leaving the wheel and
+/// the pans to the view beneath; the three overlays are never shown together.
 class PhotoView : public QWidget {
     Q_OBJECT
     Q_DISABLE_COPY_MOVE(PhotoView)
@@ -133,6 +134,19 @@ public:
         return *mask_;
     }
 
+    /// @brief Shows or hides the spot overlay over the view, giving it the focus when shown.
+    ///
+    /// Showing it hides the other overlays. While shown it is the view's focus proxy.
+    void setSpotMode(bool spotting);
+
+    /// @brief Tells whether the spot overlay is shown.
+    [[nodiscard]] bool isSpotMode() const;
+
+    /// @brief Gives the spot overlay, a child that covers the view.
+    [[nodiscard]] SpotOverlay& spotOverlay() const noexcept {
+        return *spot_;
+    }
+
     /// @brief Pans the view by a drag the mask overlay saw.
     /// @param delta How far the pointer moved, in logical pixels; the photograph follows it.
     void panBy(QPointF delta);
@@ -193,8 +207,8 @@ private:
     /// @param user Whether the user did it, so that a render is due.
     void adopt(const ViewTransform& next, bool fit, bool user);
 
-    /// @brief Shows one overlay and hides the other, moving the focus with the mode.
-    void showOverlay(QWidget* shown, QWidget* hidden);
+    /// @brief Shows one overlay and hides the others, moving the focus with the mode.
+    void showOverlay(QWidget* shown);
 
     /// @brief Makes the cursor suit the mode and the drag.
     void updateCursor();
@@ -203,6 +217,8 @@ private:
     CropOverlay* crop_ = nullptr;
     /// Mask mode's overlay; hidden outside the mode.
     MaskOverlay* mask_ = nullptr;
+    /// Spot mode's overlay; hidden outside the mode.
+    SpotOverlay* spot_ = nullptr;
     /// Full-resolution frame size; empty without a photograph.
     QSize frame_;
     /// Device pixels per photograph pixel.

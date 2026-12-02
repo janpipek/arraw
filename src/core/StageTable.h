@@ -40,6 +40,9 @@ inline constexpr std::array<StageRow, stageCount> stageTable{{
     {Stage::Lens, ProgressStep::Lens, ProgressStep::Lens,
      [](const ProcessingPlan& plan) { return plan.lens.active(); },
      [](const ProcessingPlan&, ImageSize source) { return source; }},
+    {Stage::Spots, ProgressStep::Spots, ProgressStep::Spots,
+     [](const ProcessingPlan& plan) { return plan.spots.active(); },
+     [](const ProcessingPlan&, ImageSize source) { return source; }},
     {Stage::Pointwise, ProgressStep::Context, ProgressStep::Pointwise,
      [](const ProcessingPlan&) { return true; },
      [](const ProcessingPlan&, ImageSize source) { return source; }},
@@ -84,7 +87,7 @@ static_assert(detail::stageTableInOrder(), "row i of the stage table must be Sta
 
 /// @brief Whether a render that passes a boundary before its last keeps a rung there.
 ///
-/// Every boundary but the last, except a collapsed Denoise or Lens, which would only
+/// Every boundary but the last, except a collapsed Denoise, Lens or Spots, which would only
 /// copy what the boundary before keeps anyway. A collapsed Geometry is kept: the
 /// preview resumes from it for a viewport change whether or not a geometry is
 /// set. The last boundary, Effects, is the render's result and is never kept.
@@ -94,6 +97,7 @@ static_assert(detail::stageTableInOrder(), "row i of the stage table must be Sta
     switch (boundary) {
     case Stage::Denoise:
     case Stage::Lens:
+    case Stage::Spots:
         return rowOf(boundary).runs(plan);
     case Stage::Pointwise:
     case Stage::Geometry:

@@ -7,6 +7,7 @@
 #include <SettingDescriptors.h>
 #include <SnapshotWrites.h>
 #include <Snapshots.h>
+#include <Spots.h>
 
 #include <cstddef>
 #include <optional>
@@ -113,6 +114,33 @@ struct LocalChange {
     friend bool operator==(const LocalChange&, const LocalChange&) = default;
 };
 
+/// @brief What changed in one spot that two develop states both hold.
+struct SpotChange {
+    SpotId id{};              ///< Id of the spot.
+    bool destination = false; ///< Whether the destination differs.
+    bool source = false;      ///< Whether the source differs.
+    bool radius = false;      ///< Whether the radius differs.
+    bool feather = false;     ///< Whether the feather differs.
+    bool mode = false;        ///< Whether the mode differs.
+
+    friend bool operator==(const SpotChange&, const SpotChange&) = default;
+};
+
+/// @brief Spots two develop states differ in, for naming a history step (ADR 058, section 7).
+struct SpotListChange {
+    std::vector<SpotId> added;       ///< Ids the second holds and the first does not, in its order.
+    std::vector<SpotId> removed;     ///< Ids the first holds and the second does not, in its order.
+    bool reordered = false;          ///< Whether the spots both hold are in another order.
+    std::vector<SpotChange> changed; ///< Spots both hold that differ, in the second's order.
+
+    /// @brief Tells whether the two lists are the same.
+    [[nodiscard]] bool empty() const noexcept {
+        return added.empty() && removed.empty() && !reordered && changed.empty();
+    }
+
+    friend bool operator==(const SpotListChange&, const SpotListChange&) = default;
+};
+
 /// @brief Settings and local adjustments two develop states differ in, for naming a history step.
 struct ChangeDescription {
     /// @brief Keys of ::arraw::developSettingDescriptors whose values differ, in table order.
@@ -129,6 +157,9 @@ struct ChangeDescription {
     /// @brief How the local adjustments differ; empty when they do not. The counter alone is not
     /// described.
     LocalChange local;
+
+    /// @brief How the spots differ; empty when they do not. The counter alone is not described.
+    SpotListChange spots;
 
     friend bool operator==(const ChangeDescription&, const ChangeDescription&) = default;
 };

@@ -1,7 +1,7 @@
 # Spots are anchored to the sensor and removed in a stage after the lens
 
-Status: accepted, 2026-12-02; not implemented. The plan is
-[spots-plan.md](../ideas/spots-plan.md).
+Status: accepted, 2026-12-02; implemented on branch `spots` (plan steps 1 to 6); the hand check
+(step 7) is open. The plan is [spots-plan.md](../ideas/spots-plan.md).
 
 A photographer wants to remove sensor dust and small distractions (`desired-features.md`). `origin/old`
 had a clone tool (its ADR 0017) whose on-image interaction worked well. This ADR keeps that
@@ -235,7 +235,8 @@ more. `arraw info` prints a spot count, as `old` did, and not the geometry. Pyth
 - **Memory.** One more float rung of source size when the list is not empty and level 0 is laddered:
   about 384 MB at 24 MP.
 - **Cost of a change.** A spot edit costs one Spots pass plus the chain. A lens toggle now also re-runs
-  Spots. On the GPU every render with spots pays a read-back and an upload (§6).
+  Spots. On the GPU a render that runs the pass pays a read-back and an upload (§6); see the
+  amendment of plan step 3 for which renders those are.
 - **A lens toggle keeps spots on their dust, and keeps their size.** The centres follow the content
   through the forward map. The radius is the same number in both frames, while the content is
   magnified by the fill scale and the local distortion, a few percent at most. The brush makes the
@@ -310,8 +311,225 @@ more. `arraw info` prints a spot count, as `old` did, and not the geometry. Pyth
 
 ## Open
 
-- The sidecar version (§8): no bump by default, decided in plan step 1.
-- The cost of the GPU read-back at 24 MP (§6), measured in plan step 3.
-- Whether the wheel should resize a spot under the pointer. The mask overlay never takes it today;
-  `[` / `]` is the default.
-- Whether the overlay hides with the mask overlays under the existing hide-chrome toggle.
+- The sidecar version (§8): decided in plan step 1, version 3 (see the amendment below).
+- The cost of the GPU read-back at 24 MP (§6): measured on llvmpipe in plan step 3 (see the
+  amendment below); still open on a hardware GPU.
+- ~~Whether the wheel should resize a spot under the pointer.~~ Decided in the step-5 amendment:
+  the wheel zooms; `[` / `]` resize.
+- ~~Whether the overlay hides with the mask overlays under the existing hide-chrome toggle.~~
+  Decided in the step-5 amendment: `O` and an Overlay button hide the marks; F12 does not.
+
+## Amendment: the sidecar goes to version 3, and the defaults (plan step 1, 2026-12-02)
+
+§8 left the version open with "no bump" as the default. Plan step 1 decides the other way:
+**`sidecarVersion` becomes 3** in the step that adds `arraw:spots`.
+
+- **Spots are a key an older build must not ignore** (ADR 051's own test). They join
+  `DevelopState`, so they travel wherever a state is written whole. The lens keys raised nothing
+  because they belong to the negative, which a write touches key by key, so an older build leaves
+  them alone. A version-2 build that keeps `arraw:spots` as an unknown key still gets three things
+  wrong, all silently. A snapshot it creates goes through its own `stateToJson`, so it has no spots,
+  and restoring that snapshot in a newer build removes them. Its Reset all (`resetState`) leaves
+  `arraw:spots` in the file, so the spots come back the next time the photograph opens. Its export
+  and thumbnail show the dust. It does report `spots` as an unknown key, but that report does not
+  stop it writing.
+- **"One build at a time" does not hold.** The RPM (ADR 046) installs a released build next to
+  the development build, and both open the same folders.
+- **What 3 gives instead.** A version-2 build still opens the photograph and renders what it
+  understands. It reports `NewerSettingsVersion`, which says why the dust is back, and refuses
+  every write, marks included, as ADR 056's amendment already arranged for version-1 builds. One
+  loud failure replaces three silent ones.
+- **Cost.** One constant, a frozen `tests/fixtures/sidecars/v3/` fixture, and the test literals
+  that name the current or a newer version.
+- **Every write stamps 3**, whether or not the photograph has spots, as every write stamps 2 under
+  ADR 056. The alternative was a per-feature version: stamp 3 only when there are spots, 2
+  otherwise. It was rejected because ADR 051 versions the file as a whole, and a minimal-version
+  writer would have to know which keys need which version, including the keys inside snapshot
+  states.
+- **The state JSON stays at `settingsJsonVersion` 1.** Its reader ignores a top-level key it does
+  not know. Inside a sidecar the sidecar's version governs the snapshot states, and copy, paste and
+  presets never carry spots.
+
+**Defaults** (§1 left them to this step):
+
+- `minimumSpotRadius` = 0.001 of the long edge: 6 px at 24 MP, 1.5 px on a 1500 px preview level.
+  Smaller dust is below what a preview can show being removed.
+- The default radius is 0.02 (120 px at 24 MP). `old`'s 3.3 % (200 px) is several times a typical
+  dust speck on APS-C at f/8 to f/16 (10 to 60 px across), and a larger disc makes a matching
+  source harder to find. The radius is now editable, so the default only sizes the first spot.
+  The hand check (step 7) may change it.
+- The default feather is 0.5, as `old`'s.
+- The default mode is **Heal**. Dust is the main use, and Heal matches tone across vignetting
+  residue and gradients, where a plain clone leaves a step (Lightroom defaults to Heal for the
+  same reason). Clone stays one click away.
+
+## Amendment: the pass's numbers and edge rules (plan step 2, 2026-12-02)
+
+§4 left the heal ring's width to this step. Measured on a NumPy prototype of the pass before the C++
+(gradients, a dust blob, a quarter-size level made by two `halved`):
+
+- **The heal ring is 0.5 radius wide**: pixel centres at a distance from 1 to 1.5 radii of the
+  destination (`spotRingWidth`). The deciding case is the smallest spot on a preview level:
+  `minimumSpotRadius` (0.001) is 1.5 px on a 1500 px level, where a ring 0.25 radius wide can hold
+  no pixel centre at all, depending on where the centre falls, and one 0.5 wide holds at least 7.
+  Noise does not decide it: a ring of 0.25 already averages over 60 pixels at 6 px radius. Width
+  costs little locality, since a linear tone across the spot is matched exactly at any width (next
+  point). The cost is the ring's area, 1.25 times the disc's.
+- **The two rings are paired.** The ring means of §4 are taken over the same set of offsets from
+  the two centres: an offset counts only when its destination pixel is in the frame and its source
+  position lies where bilinear sampling interpolates without clamping (centre-index 0 to size − 1 on
+  each axis). This refines "pixels of a ring outside the frame are left out": leaving out a pixel
+  of one ring leaves out its partner in the other. With the same offsets, the offset of means is
+  exactly the tone difference between the centres for any tone linear across the spot, so Heal
+  leaves no step on a gradient even where a ring is cut by the frame. When no offset counts (a
+  destination in a corner with its source in the opposite one), the offset is zero and Heal is a
+  clone.
+- **The ring means cost O(radius²)** per spot, the same order as the disc, not O(radius) as §4
+  said; the pass is still at most 64 discs and rings of 10 % radius.
+- **Edges.** Destination pixels outside the frame are skipped. A source position off the frame
+  reads the edge pixel (bilinear taps clamped), as the Lens pass does; the app keeps sources inside
+  (§7), but the forward map may push one out.
+- **Within one spot** every pixel reads the image as it was before that spot, so a source that
+  overlaps its own destination copies the original, not the spot's own output. Spots still read
+  the output of the spots before them (§4).
+- **Alpha** is sampled and blended with the colour, as the Lens pass resamples it; the heal offset
+  applies to colour only.
+- **Feather 0** is a hard edge (weight 1 inside the radius, 0 at and beyond it); `smoothstep` with
+  equal edges is not evaluated.
+- **No widening of small spots.** Unlike a brush dab (`minimumDrawnRadius`), a spot is not drawn
+  wider than its radius on a coarse level: its dust shrinks with the level, and a widened disc
+  would replace more than the dust and break the preview's agreement with the export. Below about
+  1 px of radius (thumbnails) a spot may cover no pixel centre and do nothing there.
+- **The defaults stand** (radius 0.02, feather 0.5, minimum radius 0.001): the scale test of the
+  prototype at feather 0.5 agrees to 0.006 at most against changes of 0.2 to 0.27, and the hand
+  check (step 7) is where they may move.
+
+## Amendment: the stage and the GPU round trip (plan step 3, 2026-12-02)
+
+- **The stage.** `Stage::Spots` is 2 (Denoise 0, Lens 1, Pointwise 3 and so on) and
+  `ProgressStep::Spots` follows `Lens`; Python binds `SPOTS`. It has a row in the stage table, a
+  group in `stagesOf` and a `keepsRung` case like Denoise and Lens: its rung is kept only when the
+  pass runs, so a spot edit resumes from the Lens rung (the Denoise rung with the lens off, the
+  source with neither) and a develop edit from the Spots rung.
+- **The block.** `spotsPlanFor` lives in `SpotRemoval.h`, beside the pass. It is resolved in the
+  pixel and the photograph overloads of `planFor`, and not in the encoding-only one, which has no
+  lens. `sameAtTap` compares the block, since the curve input and the histogram read the spotted
+  image.
+- **The CPU case takes its input.** The pass writes in place, so an owned buffer is handed over and
+  a borrowed rung is cloned: 95 ms at 24 MP, outside the step's share, as for Geometry.
+- **Progress weights.** One unit per loop: 5 µs per loop, plus 29 ns per pixel of the disc's box and
+  11 ns per pixel of the ring's box (release build, 12 threads, single-band boxes). Larger spots run
+  on several bands and are over-weighted, which skews the bar only inside this step.
+- **Measured** on llvmpipe (Mesa 26.0.8, LLVM 21), Vulkan, release build, 6000x4000 `RgbaF32`
+  (366 MiB), medians of 5: read-back 245 ms; upload 157 ms (about 0.40 s per pass); host pass: 10
+  Heal spots at r 0.02, 30 ms; 64 Heal spots at r 0.10, about 1.0 s. A later rerun of the hidden
+  bench on a busier machine gave 295 ms and 175 ms, so the order is a few tenths of a second.
+  **No hardware GPU was available**: `[.spotsbench]` (`tests/gpu/test_GpuSpots.cpp`) measures one.
+- **Correction to Consequences.** The round trip is paid only by renders that run the pass: fresh
+  renders (export, thumbnails, the first preview of a level), spot edits, lens edits and
+  noise-reduction edits. Develop edits resume from the resident Spots rung. `sampleOnGpu` renders
+  from the source and pays it at the sample's size.
+- **Decision.** Keep the read-back. The GPU pass remains the upgrade path if the hand check (step 7)
+  on a hardware GPU shows spot drags lagging.
+
+## Amendment: the editing rules (plan step 4, 2026-12-02)
+
+- **Core and app split.** `SpotEdits.h` (core) holds the list rules: add with the counter's id,
+  remove, replace, find and `canAddSpot`, normalising only the spot edited. `app::SpotEditing`
+  holds the geometry: hits, placement, drags, resizes and frame clamping. A state knows no aspect
+  ratio, so the core cannot keep a source disc inside the frame; `Spots.h` says so and points at
+  the app.
+- **The corrected frame, not the crop, clamps.** The Spots stage runs before Geometry, so content
+  outside the crop is legitimate source material, and a spot stays valid under any later crop, turn
+  or straighten edit. The crop is looked at only to accept a placing click and to prefer an
+  automatic source whose handle is visible.
+- **Destination centre, source disc.** The destination's centre is clamped to the frame (dust sits
+  at edges, and the pass skips destination pixels off the frame); the source's whole disc is kept
+  inside it.
+- **"Kept" never jumps.** A drag clamps with `clamp(target, min(lo, atPress), max(hi, atPress))`:
+  an end already outside its range (after a lens toggle, or from Python) stays or moves inward on a
+  small drag, never jumping to the range and never going further out. Placement and resize clamp
+  outright. Every drag is computed from the spot at the press, and an end that does not move is
+  copied bit for bit, never round-tripped through the lens.
+- **Automatic source.** 0.10 long-edge units from the destination, but at least 2.5 radii so the
+  discs never overlap at large radii. The directions are screen right, left, below, above, so a
+  turned or mirrored picture behaves as seen. The first whose disc fits inside the crop wins, else
+  the first inside the corrected frame, else the right one; then it is clamped to the frame. This
+  extends section 7's "right, else left, then clamp".
+- **Hit targets.** The destination disc away from its dot is Body (moves both ends); the source
+  disc, and its dot, grab the Source alone. This is a judgement the user can reverse in one line of
+  `spotAt`. The selected spot is looked at first, then the others from the last in the list (drawn
+  on top); dots before discs; any spot can be dragged without selecting it first.
+- **Dot reach.** `min(10, max(4, radiusPx / 2))` logical pixels, so the Body ring stays grabbable
+  on the default 0.02 spot at fit zoom (about 16 px); with the plain 10 px mask reach nearly the
+  whole disc would be the destination dot.
+- **Body drag.** Both ends get one delta, clamped per axis to the intersection of the two ends'
+  allowed intervals: the offset between them is kept and the spot slides along an edge.
+- **A click beside the picture places nothing.** `placedSpot` returns nothing for a press outside
+  the developed frame, instead of a spot clamped to an edge the user did not point at.
+- **`describeChange` gains spots.** A `SpotListChange` (added, removed, reordered, and per-field
+  changes) is described in core, Qt-free, so the history wording of plan step 5 only writes the
+  words. The counter alone is not described.
+
+## Amendment: the GUI (plan step 5, 2026-12-02)
+
+1. **The spot mode and the Spots tab are one**, as Masks are: the tab is selected exactly while
+   the mode is on and the overlay shown. `Q` toggles it, choosing the tab enters it, choosing
+   another leaves it, Esc with nothing to cancel or deselect leaves it, and C, M, picking,
+   switching photograph and closing leave it. An independent overlay would make a "Spots tab, no
+   overlay" state. At most one of the crop, mask and spot overlays is shown.
+2. **Hiding the overlay:** `O` and an Overlay button show or hide the marks; F12 does not (it hides
+   panels, ADR 047, and does not hide mask handles either, so there was nothing to join). `O`
+   already means "overlay" in the crop and mask modes. The marks are shown again on every entry to
+   the mode, and a press while they are hidden only shows them, so no one edits what they cannot
+   see.
+3. **The wheel always zooms** and never resizes a spot; `[` and `]` do. This matches the mask mode.
+4. **Mouse:** a click (within `maskClickDistance`) on the picture with no hit places a spot with the
+   current style as one edit and selects it; a drag that starts on empty picture pans (placing on
+   press would make every pan start with a spot); a click beside the picture clears the selection;
+   a press on any part of a spot selects it and starts a drag, which is one edit; middle drag, Alt
+   and Space with a left drag pan.
+5. **Controls act on the selected spot**, else on the style of the next spot (view state, not an
+   edit). Editing the selected spot also sets the style, so the next spot matches the last one
+   adjusted. The style is kept in `QSettings` under `spots/`, as the brush settings are under
+   `brush/`.
+6. **`[` and `]`** resize the selected spot by 1.25 as one history step per press (merging repeats
+   needs session machinery for little gain); with none selected they step the style's radius.
+   Ignored during a gesture.
+7. **History words:** "Add Spot N", "Remove Spot N" (not "Delete", to match "Remove Linear 1"),
+   "Move Spot N", "Resize Spot N" (also when the source was pulled inside), "Spot N: Feather 40%",
+   "Spot N: Heal", "Edit Spot N", "%n spot changes", "Reorder Spots", and "%n changes" for mixed
+   steps. N is the 1-based place in the list, as the list rows show.
+8. **Drawing:** unselected spots as `old` drew them (dashed link, solid destination circle, dashed
+   source circle, round dots); the selected one opaque over a dark rim with a dotted feather ring.
+   Dots are 5 px, shrunk on small discs, rather than `old`'s 8 px, which would fill the default
+   0.02 spot at fit zoom. Nothing is clipped to the picture: a source may lie outside the crop.
+9. **`SpotsPanel` is owned by `DevelopPanel`**, as `MasksPanel` is: one pending slider edit at a
+   time, one label column, one `finishPendingEdit()`.
+10. **Reset All's question counts spots**, since the reset removes them.
+11. **A full list (64):** a click places nothing and the status line says so; the panel's hint says
+    so too.
+12. **The snapshot panel rests in the spot mode**, as in the mask mode, because Esc and Delete
+    belong to the mode.
+
+## Amendment: the surface (plan step 6, 2026-12-02)
+
+1. **`info`** prints `  spots: N` after the local adjustments, only when there are spots: a count,
+   as section 9 says, without places or modes. `--json` gives `"spotCount": N`, always, 0 included
+   (also under `--no-sidecar`). The key is not `"spots"`, which stays free for the state document's
+   `{"nextId", "spots"}` object should a script ever need the geometry. The help says so.
+2. **Python** binds `SpotMode`, `Spot` (frozen, keyword-only; `radius` and `feather` read back as
+   their shortest decimal, as `Stroke`'s numbers do), `DevelopState.spots` and `next_spot_id` (the
+   counter kept above the ids, as for masks), and `Photo.spots`, `add_spot`, `with_spot` and
+   `without_spot` over `SpotEdits.h`.
+   - `add_spot` takes its source: the automatic source needs the corrected frame's aspect and the
+     crop, which are the app's (step-4 amendment).
+   - Python does not keep the source disc inside the frame; the pass reads edge pixels where it
+     leaves.
+   - `describe_change`'s spot part is not bound, as its mask part is not.
+   - A float field's constructor default is spelled as its shortest decimal.
+3. **One driver, tested end to end.** No caller needed a change: the CLI's export (also with lens
+   corrections, and `--snapshot`), the export queue (the window's job and a saved job), film-strip
+   thumbnails and snapshot thumbnails each equal the library's render of the state with spots
+   (`tests/test_SpotsEndToEnd.cpp`), and Python's render equals the CLI's bit for bit
+   (`tests/python/test_spots.py`).

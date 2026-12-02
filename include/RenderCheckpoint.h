@@ -11,7 +11,7 @@ namespace arraw {
 ///
 /// A pass boundary is a place where a buffer exists anyway (ADR 011), so this
 /// names the passes that exist rather than every stage that one day will. It
-/// grows as spatial stages arrive: decode and spots join it when each
+/// grows as spatial stages arrive: decode joins it when it
 /// becomes a pass with its parameters in the plan (ADR 012).
 enum class Stage {
     /// After noise reduction, on the source's pixels and in its encoding; equals the
@@ -21,6 +21,9 @@ enum class Stage {
     /// one pass, on the source's pixels as float in its encoding and still in the sensor's
     /// orientation; equals Denoise's pixels when none is on (ADR 050).
     Lens,
+    /// After spot removal (ADR 058), on the Lens boundary's pixels: the source's size, float in its
+    /// encoding, orientation as at Lens; equals Lens's pixels when there are no spots.
+    Spots,
     Pointwise, ///< After the fused pointwise chain, before any geometry.
     Geometry,  ///< After the resample into the upright, cropped frame.
     Resize,    ///< After the resize to a requested size; equals Geometry's pixels when none.
@@ -28,7 +31,7 @@ enum class Stage {
 };
 
 /// @brief Number of pass boundaries, for the prefix fold to iterate over.
-inline constexpr std::size_t stageCount = 6;
+inline constexpr std::size_t stageCount = 7;
 
 struct CheckpointState;
 

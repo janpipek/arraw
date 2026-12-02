@@ -180,6 +180,14 @@ enum class Notice {
     /// id (empty when unreadable), then why in words. The sidecar keeps what it holds until a
     /// snapshot edit, which refuses a list it cannot keep whole.
     SnapshotDamaged,
+
+    /// @brief A spot read from a document was dropped: its position in the list (from 1), its id
+    /// (empty when unreadable), then why.
+    SpotDropped,
+
+    /// @brief A field of a spot read from a document is not one arraw knows, and was ignored: the
+    /// spot's position (from 1), its id, then the key.
+    SpotFieldIgnored,
 };
 
 /// @brief One detail of a diagnostic, kept as a value rather than as prose.

@@ -111,3 +111,18 @@ TEST_CASE("A damaged snapshot notice names the entry and the reason", "[diagnost
     CHECK(describe(notice("7", "")) == "snapshot 7: its id is lost");
     CHECK(describe(notice("", "")) == "the snapshot list: its id is lost");
 }
+
+TEST_CASE("The spot notices name the spot, and the key or the reason", "[diagnostics][spots]") {
+    const auto dropped = [](std::string id) {
+        return Diagnostic{.notice = Notice::SpotDropped,
+                          .severity = Severity::Warning,
+                          .values = {2.0, std::move(id), "it has no mode"}};
+    };
+    CHECK(describe(dropped("3")) == "spot 2 (id 3) was dropped: it has no mode");
+    CHECK(describe(dropped("")) == "spot 2 was dropped: it has no mode");
+    const Diagnostic ignored{.notice = Notice::SpotFieldIgnored,
+                             .severity = Severity::Warning,
+                             .values = {2.0, "3", "blur"}};
+    CHECK(describe(ignored) ==
+          "spot 2 (id 3) has 'blur', which is not a field of a spot, so it was ignored");
+}
