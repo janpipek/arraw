@@ -1,6 +1,6 @@
 Name:           arraw
 # A snapshot is a post-release build: the caret sorts it above the release it follows.
-%global base_version 0.4.3
+%global base_version 0.5.0
 Version:        %{base_version}%{?snapshot:^%{snapshot}}
 Release:        1%{?dist}
 Summary:        RAW photo editor with a GPU preview
@@ -84,6 +84,12 @@ appstreamcli validate --no-net \
 %{_datadir}/icons/hicolor/scalable/apps/io.github.janpipek.arraw.svg
 
 %changelog
+* Tue Dec 08 2026 Jan Pipek <janpipek@users.noreply.github.com> - 0.5.0-1
+- Add spot removal: clone and heal, in a new Spots tab; arraw info and Python report the spots
+- Add Reset All Settings, in the Edit menu and above the develop tabs
+- Film strip: Copy and Paste Settings in the context menu
+- Sidecars are now version 3, which 0.4.3 and older do not write over
+
 * Tue Nov 10 2026 Jan Pipek <janpipek@users.noreply.github.com> - 0.4.3-1
 - Add snapshots: named per-photo looks with their own history, thumbnails and a context menu, in the window, the CLI and Python
 - Export 16-bit images at full precision: the output colour conversion is exact instead of Qt's coarse lookup table
