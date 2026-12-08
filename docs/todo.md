@@ -240,6 +240,21 @@ weights were remeasured, and the develop dock keeps every slider at least
 
 ## Next
 
+**The next step: the Base Look (user, 2026-12-08).** The default export is dark and flat because the
+default develop is a plain linear render; a Base Look (a baseline exposure and a base curve under the
+tone controls, sliders at 0) is meant to fix that. The study with all measurements, the prior art and 15
+open questions is `docs/ideas/base-look-study.md`; the architecture draft is ADR 060 (Proposed). Order:
+1. Settle the open points of the study (per-model baseline, "Match Camera", DNG `BaselineExposure`, the
+   target between the median and the camera) and amend ADR 060 (prior art, the joint-fit result, those
+   points); accept it.
+2. Rename `arraw::Look` to `CopiedSettings` (and `lookOf`, `withLook`, `AppliedLook`,
+   `SettingScope::Look`, Python's `with_look`), a mechanical change of about 190 occurrences before step 4
+   (decided 2026-12-08, not started).
+3. Fit "Standard" from the data (curve and per-model baselines; more RAWs wanted: other bodies, skin and
+   reds, ALO and DRO off), extending the fit to the top end with a raised-exposure render.
+4. Implement per ADR 060: sidecar version 4, the CLI's `--base-look`, Python's `base_look`, the panel; the
+   existing edits stay Linear, new photos get Standard, Reset moves an old Linear photo to Standard.
+
 The order and the decisions are in `docs/ideas/architecture-roadmap.md`;
 loose ideas are in `docs/ideas/parked-ideas.md`. Of step (a), planned in
 `docs/ideas/looks-and-history-plan.md`, one step remains, after local
