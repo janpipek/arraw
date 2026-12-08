@@ -21,8 +21,8 @@ const char* const demosaicMigratedKey = "copySettings/demosaicMigrated";
 /// As ::demosaicMigratedKey, for Lens (ADR 050).
 const char* const lensMigratedKey = "copySettings/lensMigrated";
 
-QString tr(const char* text) {
-    return QCoreApplication::translate("CopySections", text);
+QString tr(const char* text, int count = -1) {
+    return QCoreApplication::translate("CopySections", text, nullptr, count);
 }
 
 std::vector<CopySection> inOrder(const std::bitset<copySectionNames.size()>& chosen) {
@@ -137,6 +137,41 @@ QString skippedMessage(std::span<const CopySection> skipped) {
     }
     return tr("Not pasted, because it does not apply to this photograph: %1.")
         .arg(labels.join(", "));
+}
+
+QString pasteSummary(const PasteTally& tally) {
+    const auto count = [](std::size_t value) { return static_cast<int>(value); };
+    QStringList parts;
+    if (tally.pasted == tally.total) {
+        parts << tr("Pasted settings onto %n shot(s).", count(tally.total));
+    } else {
+        parts << tr("Pasted settings onto %1 of %n shot(s).", count(tally.total)).arg(tally.pasted);
+    }
+    if (tally.unchanged > 0) {
+        parts << tr("%n already had them.", count(tally.unchanged));
+    }
+    if (tally.failed > 0) {
+        parts << tr("%n could not be changed.", count(tally.failed));
+    }
+    if (tally.partial > 0) {
+        if (tally.skipped.size() == 1 && tally.skipped.front() == CopySection::WhiteBalance) {
+            parts << tr("White balance was not pasted onto %n shot(s): it does not cross between "
+                        "a RAW and another photograph.",
+                        count(tally.partial));
+        } else {
+            QStringList labels;
+            for (const CopySection section : tally.skipped) {
+                labels.push_back(copySectionLabel(section));
+            }
+            parts << tr("Not pasted onto %n shot(s), because it does not apply to them: %1.",
+                        count(tally.partial))
+                         .arg(labels.join(", "));
+        }
+    }
+    if (!tally.openName.isEmpty()) {
+        parts << tr("%1 is open and has them as unsaved edits.").arg(tally.openName);
+    }
+    return parts.join(' ');
 }
 
 } // namespace arraw::app

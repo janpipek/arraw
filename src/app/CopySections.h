@@ -5,6 +5,7 @@
 #include <QSettings>
 #include <QString>
 
+#include <cstddef>
 #include <span>
 #include <vector>
 
@@ -45,5 +46,34 @@ void saveCopySections(std::span<const CopySection> sections, QSettings& store);
 /// @param skipped Sections ::arraw::AppliedLook::skipped lists.
 /// @return A translated sentence, or an empty string when nothing was skipped.
 [[nodiscard]] QString skippedMessage(std::span<const CopySection> skipped);
+
+/// @brief Counts of one paste onto several shots, for its summary.
+struct PasteTally {
+    /// @brief Shots the paste was asked for, the open one included.
+    std::size_t total = 0;
+
+    /// @brief Shots whose settings changed.
+    std::size_t pasted = 0;
+
+    /// @brief Shots that had the settings already.
+    std::size_t unchanged = 0;
+
+    /// @brief Shots that could not be read or written.
+    std::size_t failed = 0;
+
+    /// @brief Shots that left out a chosen section.
+    std::size_t partial = 0;
+
+    /// @brief Sections left out on some shot, in enumeration order, once each.
+    std::vector<CopySection> skipped;
+
+    /// @brief File name of the open photograph when it was pasted onto, else empty.
+    QString openName;
+};
+
+/// @brief Words the summary of a paste onto several shots, in one line.
+/// @param tally What the paste did.
+/// @return The translated summary.
+[[nodiscard]] QString pasteSummary(const PasteTally& tally);
 
 } // namespace arraw::app

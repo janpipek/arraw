@@ -328,6 +328,8 @@ add_library(arraw STATIC
         src/core/Sidecar.cpp
         include/SnapshotWrites.h
         src/core/SnapshotWrites.cpp
+        include/SidecarPaste.h
+        src/core/SidecarPaste.cpp
         src/core/ImageBuffer.cpp
         include/ConfigDirectory.h
         src/core/ConfigDirectory.cpp
@@ -613,6 +615,8 @@ add_library(arraw-app-core STATIC
         src/app/ShotModel.h
         src/app/SnapshotModel.cpp
         src/app/SnapshotModel.h
+        src/app/PasteWriter.cpp
+        src/app/PasteWriter.h
         src/app/SnapshotWriter.cpp
         src/app/SnapshotWriter.h
         src/app/SettingPresentation.cpp

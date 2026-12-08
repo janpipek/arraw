@@ -123,9 +123,11 @@ add_executable(arraw-tests
         test_Shot.cpp
         test_ShotModel.cpp
         test_Sidecar.cpp
+        test_SidecarPaste.cpp
         test_Snapshots.cpp
         test_SnapshotThumbnails.cpp
         test_SnapshotModel.cpp
+        test_PasteWriter.cpp
         test_SnapshotWriter.cpp
         test_SampleConversion.cpp
         test_Sample.cpp
@@ -177,6 +179,7 @@ add_executable(arraw-widget-tests
         test_MainWindowView.cpp
         test_MainWindowCopy.cpp
         test_MainWindowExport.cpp
+        test_MainWindowPasteShots.cpp
         test_MainWindowCrop.cpp
         test_MainWindowMasks.cpp
         test_MainWindowNegative.cpp

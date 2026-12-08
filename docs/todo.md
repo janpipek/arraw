@@ -256,6 +256,13 @@ adjustments (user, 2026-10-08; `docs/ideas/local-adjustment-plan.md`):
   present, and the save dialog pre-checking Demosaic only when it is not AHD.
   `preset apply` writes the negative to the sidecar and decodes nothing.
 
+## Bug: DNG files do not open (user, 2026-12-08)
+
+DNGs that are panoramas stitched in Lightroom (and perhaps other DNGs) cannot be opened.
+Not yet investigated: reproduce with a sample, check the error (LibRaw, our decoder path or the
+film strip's listing/thumbnail), and whether it is the stitched DNG's format (e.g. linear /
+already demosaiced, float or lossy-compressed data) or DNGs in general.
+
 ## GUI tasks (user, 2026-10-09)
 
 `old` is the reference (`src/MainWindow.cpp`, `src/ChromeHider.*`, ADR 0028 there).
@@ -297,12 +304,10 @@ Done (user, 2026-10-20): **export presets** (branch `export-presets`, ADR 054, p
     cost when off, thread safety, no personal data such as full paths at info level), the
     `ARRAW_LOG` / `QT_LOGGING_RULES` override, a log file option.
 
-- **Film strip context menu, more operations** (user, 2026-10-20). Now: Rate, Label, Show in
-  File Manager, Export…, Refresh Folder. Wanted: **Copy Settings… / Paste Settings** (one
-  shot or the selection; paste is one history step per shot, written to each sidecar through
-  the saved state, as the multi-shot export does), **Delete** (to the trash, never a hard
-  delete; confirm; raw and its sidecar together) and **Delete Sidecar** (reset a shot's edits;
-  confirm; only where a sidecar exists). Ideas, not decided:
+- **Film strip context menu, more operations** (user, 2026-10-20). Now: Rate, Label, Copy
+  Settings… / Paste Settings, Show in File Manager, Export…, Refresh Folder. Wanted: **Delete**
+  (to the trash, never a hard delete; confirm; raw and its sidecar together) and **Delete
+  Sidecar** (reset a shot's edits; confirm; only where a sidecar exists). Ideas, not decided:
   - Reset Settings (as Delete Sidecar but keeps marks), Rotate left/right, Copy Path / Copy
     File Name, Open With… / Open in Editor, Reveal Sidecar;
   - Sync Settings from the open shot to the selection (copy + paste in one), Auto-Apply last
@@ -312,7 +317,18 @@ Done (user, 2026-10-20): **export presets** (branch `export-presets`, ADR 054, p
   - Rename, Move/Copy To… (with the sidecar following); undo for these file operations is
     the system trash only, so say so in the confirm.
   Items act on the selection if the clicked shot is in it, else on that shot alone; a shot
-  with unsaved edits open needs a rule (the saved state, as export does).
+  with unsaved edits open needs a rule for each item (export uses the saved state, paste the
+  session).
+
+Done (user, 2026-12-08, ADR 059): **Copy Settings… / Paste Settings in the film strip.** Copy
+acts on the clicked shot: the open photograph's current settings, else its sidecar's, through the
+same dialog and remembered sections as Edit ▸ Copy Settings…, into the one clipboard. Paste acts
+on the selection when the clicked shot is in it, else on that shot. The open photograph takes the
+paste as one history step, unsaved until Save; every other shot is pasted by
+`arraw::pasteToSidecar` and saved at once, with no history step and no undo, so the paste is always
+confirmed when a shot other than the open one is a target. The writes run on the `PasteWriter`
+thread. Shots that cannot be read or written are counted; one summary on the status line. Not
+yet: `pasteToSidecar` in Python and the CLI.
 
 Done (user, 2026-10-20): **export from the film strip's context menu.** Export… is offered for
 one shot or the selection; `MainWindow::exportShots` asks the settings once, then one folder

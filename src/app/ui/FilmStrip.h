@@ -200,6 +200,18 @@ public:
     /// @param writer It must write the sidecar of the shot's primary file, and throw on failure.
     void setMarksWriter(MarksWriter writer);
 
+    /// @brief Sets whether the context menu offers Paste Settings.
+    /// @param enabled Whether settings are held to paste.
+    void setPasteEnabled(bool enabled) noexcept {
+        pasteEnabled_ = enabled;
+    }
+
+    /// @brief Tells whether the context menu offers Paste Settings.
+    /// @return Whether settings are held to paste.
+    [[nodiscard]] bool pasteEnabled() const noexcept {
+        return pasteEnabled_;
+    }
+
     /// @brief Tells the watcher that the application wrote a photograph's sidecar.
     /// @param photo The photograph whose sidecar was just written.
     void noteOwnWrite(const std::filesystem::path& photo);
@@ -274,6 +286,14 @@ public:
     /// @return The thumbnail, or a null image for an unknown shot or one without a thumbnail yet.
     [[nodiscard]] QImage thumbnail(const std::filesystem::path& primary) const;
 
+    /// @brief Counts the thumbnail jobs the worker has queued or is running.
+    ///
+    /// A seam for tests, which wait for the worker to settle before they look at a thumbnail.
+    /// @return Pending jobs, zero when every result has been handed on.
+    [[nodiscard]] std::size_t pendingThumbnailJobs() const {
+        return thumbnails_.pendingJobs();
+    }
+
     /// @brief Tells the strip that a shot's settings were saved, so that its cached thumbnail is
     /// made afresh.
     /// @param primary Primary file of the shot.
@@ -347,6 +367,14 @@ signals:
     /// @brief Asks for the shots the context menu acts on to be exported.
     /// @param primaries Primary files of the shots, the selection when the click was on it.
     void exportRequested(const QStringList& primaries);
+
+    /// @brief Asks for the settings of a shot to be copied.
+    /// @param primary Primary file of the shot the menu was opened on, whatever the selection.
+    void copySettingsRequested(const QString& primary);
+
+    /// @brief Asks for the settings held to be pasted onto shots.
+    /// @param primaries Primary files of the shots, the selection when the click was on it.
+    void pasteSettingsRequested(const QStringList& primaries);
 
     /// @brief Announces that the active shot changed.
     void activeChanged();
@@ -528,6 +556,9 @@ private:
     std::optional<ResetStash> stash_;
     std::function<bool()> subfoldersLeaveGuard_;
     std::function<void(QMenu&, const QStringList&)> exportPresetFiller_;
+
+    /// Whether Paste Settings is offered.
+    bool pasteEnabled_ = false;
     QComboBox* starChoice_ = nullptr;
     std::vector<std::pair<QToolButton*, ColorLabel>> swatches_;
     QToolButton* clearButton_ = nullptr;
