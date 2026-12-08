@@ -86,9 +86,9 @@ struct Window {
         if (second) {
             test::writeGeneratedPhoto(folder.file("b.png"), width, height);
         }
-        if (size.isValid()) {
-            window.resize(size);
-        }
+        // The default follows the screen, which headless is too small: with wide fonts the
+        // docks then leave the view a single pixel.
+        window.resize(size.isValid() ? size : QSize(1200, 800));
         window.openInitialPath(folder.file("a.png"));
         window.show();
         window.activateWindow();
