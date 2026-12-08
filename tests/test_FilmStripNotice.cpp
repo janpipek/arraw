@@ -430,3 +430,87 @@ TEST_CASE("Export is in the strip's context menu for one shot and for a selectio
     CHECK(asked.contains(name(0)));
     CHECK(asked.contains(name(2)));
 }
+
+TEST_CASE("Copy and Paste Settings are in the strip's context menu", "[app][filmstrip][copy]") {
+    Tree tree;
+    Strip holder;
+    FilmStrip& strip = holder.strip;
+    strip.resize(700, 160);
+    strip.setFolder(tree.folder.path());
+    strip.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&strip));
+    REQUIRE(listed(strip));
+    auto* list = strip.findChild<QListView*>();
+    REQUIRE(list);
+    REQUIRE(QTest::qWaitFor([&] { return list->model()->rowCount() == 1; }, 10000));
+    touch(tree.folder.file("b.jpg"));
+    touch(tree.folder.file("c.jpg"));
+    strip.refreshFolder();
+    REQUIRE(QTest::qWaitFor([&] { return list->model()->rowCount() == 3; }, 10000));
+
+    QStringList copied;
+    QList<QStringList> pasted;
+    QObject::connect(&strip, &FilmStrip::copySettingsRequested, &strip,
+                     [&](const QString& primary) { copied << primary; });
+    QObject::connect(&strip, &FilmStrip::pasteSettingsRequested, &strip,
+                     [&](const QStringList& primaries) { pasted << primaries; });
+    const auto choose = [&](const QModelIndex& at, const QString& text) {
+        QTimer pick;
+        QObject::connect(&pick, &QTimer::timeout, &pick, [&] {
+            auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            if (menu == nullptr) {
+                return;
+            }
+            for (QAction* action : menu->actions()) {
+                if (action->text() == text) {
+                    action->trigger();
+                }
+            }
+            menu->close();
+        });
+        pick.start(10);
+        const QPoint where = list->visualRect(at).center();
+        QContextMenuEvent event(QContextMenuEvent::Mouse, where,
+                                list->viewport()->mapToGlobal(where));
+        QApplication::sendEvent(list->viewport(), &event);
+    };
+    const auto name = [&](const char* file) {
+        return QString::fromStdU16String(tree.folder.file(file).u16string());
+    };
+    const auto at = [&](const char* file) {
+        for (int row = 0; row < list->model()->rowCount(); ++row) {
+            if (list->model()->index(row, 0).data(Qt::DisplayRole).toString() == QString(file)) {
+                return list->model()->index(row, 0);
+            }
+        }
+        return QModelIndex();
+    };
+    REQUIRE(at("a.jpg").isValid());
+    REQUIRE(at("b.jpg").isValid());
+    REQUIRE(at("c.jpg").isValid());
+
+    // Copy asks for the clicked shot only, selected shots or not.
+    list->selectionModel()->select(at("a.jpg"), QItemSelectionModel::ClearAndSelect);
+    list->selectionModel()->select(at("c.jpg"), QItemSelectionModel::Select);
+    choose(at("b.jpg"), "Copy Settings…");
+    REQUIRE(copied.size() == 1);
+    CHECK(copied.back() == name("b.jpg"));
+    choose(at("a.jpg"), "Copy Settings…");
+    REQUIRE(copied.size() == 2);
+    CHECK(copied.back() == name("a.jpg"));
+
+    // Paste is disabled until settings are held.
+    CHECK_FALSE(strip.pasteEnabled());
+    choose(at("a.jpg"), "Paste Settings");
+    CHECK(pasted.isEmpty());
+
+    strip.setPasteEnabled(true);
+    choose(at("a.jpg"), "Paste Settings");
+    REQUIRE(pasted.size() == 1);
+    CHECK(pasted.back().size() == 2);
+    CHECK(pasted.back().contains(name("a.jpg")));
+    CHECK(pasted.back().contains(name("c.jpg")));
+    choose(at("b.jpg"), "Paste Settings");
+    REQUIRE(pasted.size() == 2);
+    CHECK(pasted.back() == QStringList{name("b.jpg")});
+}

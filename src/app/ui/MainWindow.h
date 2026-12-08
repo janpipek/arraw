@@ -7,6 +7,7 @@
 #include "HistogramCounter.h"
 #include "LensSupport.h"
 #include "MaskEditing.h"
+#include "PasteWriter.h"
 #include "PhotoLoader.h"
 #include "PreviewRenderer.h"
 #include "RenderIndicator.h"
@@ -144,6 +145,27 @@ public:
     /// @param prompts Answers; a member left empty keeps the real dialog.
     void setResetPrompts(ResetPrompts prompts) {
         resetPrompts_ = std::move(prompts);
+    }
+
+    /// @brief The question pasteSettingsOntoShots asks, which a test may answer without a dialog.
+    ///
+    /// A member left empty is the real dialog.
+    struct PastePrompts {
+        /// Tells whether to paste; receives the number of targets that are not open, and the file
+        /// name of the open photograph when it is a target too (else empty).
+        std::function<bool(std::size_t others, const QString& openName)> confirm;
+    };
+
+    /// @brief Replaces the dialog of pasteSettingsOntoShots; for tests.
+    /// @param prompts Answers; a member left empty keeps the real dialog.
+    void setPastePrompts(PastePrompts prompts) {
+        pastePrompts_ = std::move(prompts);
+    }
+
+    /// @brief Sets a function called on the paste writer's thread before each shot; for tests.
+    /// @param hook Function, or an empty one for none.
+    void setPasteWriteHook(std::function<void(const std::filesystem::path&)> hook) {
+        pasteWriter_.setBeforeWriteHook(std::move(hook));
     }
 
     /// @brief Opens a startup file or folder, restoring the last one when none is supplied.
@@ -666,6 +688,46 @@ private:
     /// Tells the status bar what could not be carried.
     void pasteSettings();
 
+    /// @brief Copies the settings of the shot the film strip's menu was opened on.
+    /// @param primary Primary file of the shot; the open photograph's current settings if it is
+    /// the open one, else the settings its sidecar holds.
+    void copySettingsFromShot(const QString& primary);
+
+    /// @brief Pastes the held settings onto shots, after asking when one is not the open one.
+    ///
+    /// The open photograph takes them as one history step; every other shot is written at once
+    /// by the paste writer and cannot be undone (ADR 059).
+    /// @param primaries Primary files of the shots.
+    void pasteSettingsOntoShots(const QStringList& primaries);
+
+    /// @brief Asks which sections to copy and holds the look for pasting.
+    /// @param look Settings to hold.
+    void chooseCopy(const Look& look);
+
+    /// @brief What pasteIntoSession did.
+    struct SessionPaste {
+        /// Whether the paste was carried out; false when it stopped for the lens database.
+        bool done = false;
+        /// Whether the settings changed.
+        bool changed = false;
+        /// Sections that could not be carried.
+        std::vector<CopySection> skipped;
+    };
+
+    /// @brief Carries the held settings onto the open photograph as one history step, silently.
+    ///
+    /// Needs a held clipboard, an editable photograph and no crop mode.
+    /// @return What happened.
+    SessionPaste pasteIntoSession();
+
+    /// @brief Counts a result of the paste writer into its batch, on the GUI thread.
+    /// @param result Result to take in.
+    void pasteWriteLanded(const PasteWriteResult& result);
+
+    /// @brief Shows the summary of a finished batch on the status line.
+    /// @param batch Number of the batch.
+    void showPasteSummary(std::uint64_t batch);
+
     /// @brief Asks, then returns the open photograph to its defaults as one history step.
     ///
     /// The settings, the local adjustments and the negative (ADR 039); marks and snapshots stay.
@@ -1002,6 +1064,15 @@ private:
     ResetPrompts resetPrompts_;
     /// Settings copied from a photograph; lasts across photographs, which is its use.
     std::optional<SettingsClipboard> clipboard_;
+
+    /// What one paste onto shots has done so far.
+    struct PasteBatch {
+        PasteTally tally;     ///< Counts for the summary.
+        std::size_t owed = 0; ///< Results the writer still owes.
+        QStringList details;  ///< Failures, for the summary's tooltip.
+    };
+    std::map<std::uint64_t, PasteBatch> pasteBatches_; ///< Batches not finished, by number.
+    PastePrompts pastePrompts_;                        ///< Answer that replaces the question.
     QAction* exportAction_ = nullptr;
     QMenu* exportPresetMenu_ = nullptr; ///< File > Export with Preset.
     QShortcut* cancelPickShortcut_ = nullptr;
@@ -1159,6 +1230,11 @@ private:
     /// Declared after every worker its results touch, so it is destroyed, and joined, early:
     /// queued structural writes are carried out, and nothing is delivered once destruction began.
     SnapshotWriter snapshotWriter_;
+
+    /// Thread that pastes settings onto shots that are not open (ADR 059).
+    ///
+    /// Declared after snapshotWriter_ for the same reason; queued pastes are carried out.
+    PasteWriter pasteWriter_;
 
     /// Thread that loads the lens database at startup (ADR 050, step 7).
     ///

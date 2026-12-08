@@ -94,3 +94,40 @@ TEST_CASE("A selection that none was stored for is the default, and the migratio
     saveCopySections({}, store);
     CHECK(restoreCopySections(store).empty());
 }
+
+TEST_CASE("The paste summary counts what happened", "[app][copy]") {
+    PasteTally tally;
+    tally.total = 3;
+    tally.pasted = 3;
+    SECTION("all pasted") {
+        const QString text = pasteSummary(tally);
+        CHECK(text.contains("Pasted settings onto"));
+        CHECK_FALSE(text.contains("could not"));
+        CHECK_FALSE(text.contains("is open"));
+    }
+    SECTION("some unchanged and failed") {
+        tally.pasted = 1;
+        tally.unchanged = 1;
+        tally.failed = 1;
+        const QString text = pasteSummary(tally);
+        CHECK(text.contains("Pasted settings onto 1 of"));
+        CHECK(text.contains("already had them"));
+        CHECK(text.contains("could not be changed"));
+    }
+    SECTION("white balance only") {
+        tally.partial = 2;
+        tally.skipped = {CopySection::WhiteBalance};
+        CHECK(pasteSummary(tally).contains("White balance was not pasted"));
+    }
+    SECTION("several sections") {
+        tally.partial = 1;
+        tally.skipped = {CopySection::WhiteBalance, CopySection::Exposure};
+        const QString text = pasteSummary(tally);
+        CHECK(text.contains("does not apply to them"));
+        CHECK(text.contains(copySectionLabel(CopySection::Exposure)));
+    }
+    SECTION("the open photograph") {
+        tally.openName = "a.dng";
+        CHECK(pasteSummary(tally).contains("a.dng is open"));
+    }
+}

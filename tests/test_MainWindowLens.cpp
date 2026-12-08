@@ -516,6 +516,71 @@ TEST_CASE("A paste that needs the lens database waits for it rather than record 
     CHECK(w.lensStatus().contains("recorded"));
 }
 
+TEST_CASE("A paste from the strip records each target's own lens",
+          "[app][window][lens][lensfun][copy][filmstrip]") {
+    ARRAW_REQUIRE_LENSFUN_OR_SKIP();
+    LensWindow w;
+    {
+        const Photo photo = w.saved("a.dng");
+        NegativeSettings negative = photo.negative();
+        negative.lens.distortion = true;
+        negative.lens.lens = RecordedLens{"Canon", "Canon EF-S 18-135mm f/3.5-5.6 IS USM", 1.6,
+                                          LensOrigin::Chosen, "an old stamp"};
+        writeSidecar(photo.with(negative));
+    }
+    w.open("a.dng");
+    REQUIRE(w.ready()); // The database has loaded.
+    w.copy();
+    std::size_t asked = 0;
+    w.window.setPastePrompts({[&](std::size_t, const QString&) {
+        ++asked;
+        return true;
+    }});
+    emit w.strip().pasteSettingsRequested(
+        {QString::fromStdU16String(w.folder.file("b.dng").u16string())});
+    REQUIRE(QTest::qWaitFor([&] { return w.status().message().contains("Pasted settings onto"); },
+                            20000));
+    CHECK(asked == 1);
+    const NegativeSettings saved = w.saved("b.dng").negative();
+    CHECK(saved.lens.distortion);
+    REQUIRE(saved.lens.lens.has_value());
+    CHECK(saved.lens.lens->origin == LensOrigin::Matched);
+    CHECK(saved.lens.lens->database == test::fixtureDatabase().stamp());
+}
+
+TEST_CASE("A paste from the strip waits for the lens database",
+          "[app][window][lens][lensfun][copy][filmstrip]") {
+    ARRAW_REQUIRE_LENSFUN_OR_SKIP();
+    LensWindow w(true);
+    {
+        const Photo photo = w.saved("a.dng");
+        NegativeSettings negative = photo.negative();
+        negative.lens.distortion = true;
+        writeSidecar(photo.with(negative));
+    }
+    const auto path = [&](const char* name) {
+        return QString::fromStdU16String(w.folder.file(name).u16string());
+    };
+    // Copy from a shot that is not open: its sidecar is read, no database needed.
+    QTimer::singleShot(0, [] {
+        if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+            dialog->accept();
+        }
+    });
+    emit w.strip().copySettingsRequested(path("a.dng"));
+    std::size_t asked = 0;
+    w.window.setPastePrompts({[&](std::size_t, const QString&) {
+        ++asked;
+        return true;
+    }});
+    emit w.strip().pasteSettingsRequested({path("b.dng")});
+    CHECK(w.status().message().contains("still loading"));
+    CHECK(asked == 0); // The guard comes before the question.
+    QTest::qWait(200);
+    CHECK_FALSE(std::filesystem::exists(sidecarPath(w.folder.file("b.dng"))));
+    w.released = true;
+}
+
 TEST_CASE("A photograph opened before the database loads records the lens on its first toggle",
           "[app][window][lens][lensfun]") {
     ARRAW_REQUIRE_LENSFUN_OR_SKIP();

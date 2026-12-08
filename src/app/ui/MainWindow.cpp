@@ -264,6 +264,11 @@ MainWindow::MainWindow(DebugLog& debugLog, QWidget* parent, PhotoLoader::Decoder
           QMetaObject::invokeMethod(
               this, [this, result = std::move(result)] { snapshotWriteLanded(result); },
               Qt::QueuedConnection);
+      }),
+      pasteWriter_([this](PasteWriteResult result) {
+          QMetaObject::invokeMethod(
+              this, [this, result = std::move(result)] { pasteWriteLanded(result); },
+              Qt::QueuedConnection);
       }) {
     try {
         exportPresets_.emplace(ExportPresetStore::standard());
@@ -2373,6 +2378,7 @@ void MainWindow::beginSnapshotThumbnails() {
 
 void MainWindow::updatePasteAction() {
     pasteAction_->setEnabled(clipboard_ && editable() && !photoView_->isCropMode());
+    filmStrip_->setPasteEnabled(clipboard_.has_value());
     updateResetAllAction();
 }
 
@@ -2466,6 +2472,24 @@ void MainWindow::resetAllSettings() {
     });
 }
 
+namespace {
+
+/// @brief Counts a shot that left sections out, and adds them to the tally's list.
+void noteSkipped(PasteTally& tally, const std::vector<CopySection>& skipped) {
+    if (skipped.empty()) {
+        return;
+    }
+    ++tally.partial;
+    for (const CopySection section : skipped) {
+        if (std::ranges::find(tally.skipped, section) == tally.skipped.end()) {
+            tally.skipped.push_back(section);
+        }
+    }
+    std::ranges::sort(tally.skipped);
+}
+
+} // namespace
+
 void MainWindow::copySettings() {
     if (!editable()) {
         return;
@@ -2473,18 +2497,69 @@ void MainWindow::copySettings() {
     guarded([this] {
         // A drag still on the slider counts.
         developPanel_->finishPendingEdit();
-        const Photo& photo = open_->session.photo();
-        const Look look = lookOf(photo);
-        QSettings saved;
-        CopySettingsDialog dialog(restoreCopySections(saved), look.fromRaw, this);
-        if (dialog.exec() != QDialog::Accepted) {
-            return;
-        }
-        QSettings store;
-        saveCopySections(dialog.remembered(), store);
-        clipboard_ = SettingsClipboard{look, dialog.sections()};
-        updatePasteAction();
+        chooseCopy(lookOf(open_->session.photo()));
     });
+}
+
+void MainWindow::chooseCopy(const Look& look) {
+    QSettings saved;
+    CopySettingsDialog dialog(restoreCopySections(saved), look.fromRaw, this);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    QSettings store;
+    saveCopySections(dialog.remembered(), store);
+    clipboard_ = SettingsClipboard{look, dialog.sections()};
+    updatePasteAction();
+}
+
+void MainWindow::copySettingsFromShot(const QString& primary) {
+    const std::filesystem::path path(primary.toStdU16String());
+    if (open_ && open_->session.photo().path() == path) {
+        if (editable()) {
+            copySettings();
+        } else {
+            // No pixels yet, so no edit is pending.
+            guarded([this] { chooseCopy(lookOf(open_->session.photo())); });
+        }
+        return;
+    }
+    std::optional<Look> look;
+    try {
+        DebugDiagnostics log(debugLog_.diagnostics);
+        look = lookOf(openPhoto(path, log));
+    } catch (const std::exception& error) {
+        statusLine_->showMessage(
+            tr("Cannot read the settings of %1: %2")
+                .arg(toQString(path.filename()), QString::fromUtf8(error.what())),
+            8000);
+        return;
+    }
+    chooseCopy(*look);
+}
+
+MainWindow::SessionPaste MainWindow::pasteIntoSession() {
+    developPanel_->finishPendingEdit();
+    // A stroke under way is committed by the session, then the paste is its own step.
+    abandonOverlayDrags();
+    const Photo& photo = open_->session.photo();
+    AppliedLook applied = withLook(photo, clipboard_->look, clipboard_->sections);
+    SessionPaste result;
+    result.skipped = applied.skipped;
+    if (lensDatabase_ == nullptr && applied.negative.lens.any() && !applied.negative.lens.lens &&
+        applied.negative != photo.negative()) {
+        // The lens this photograph is matched to is recorded with the paste (ADR 050, section
+        // 6), and the database that finds it is still loading.
+        return result;
+    }
+    // The session records the target's own lens when the paste turns a correction on (ADR 050,
+    // section 6); the one copied from is never carried.
+    result.done = true;
+    result.changed = applied.state != photo.state() || applied.negative != photo.negative();
+    // Both parts in one step; refreshPanel() re-decodes when the negative changed.
+    open_->session.setState(applied.negative, applied.state, EditOrigin::Paste);
+    refreshPanel();
+    return result;
 }
 
 void MainWindow::pasteSettings() {
@@ -2492,33 +2567,201 @@ void MainWindow::pasteSettings() {
         return;
     }
     guarded([this] {
-        developPanel_->finishPendingEdit();
-        // A stroke under way is committed by the session, then the paste is its own step.
-        abandonOverlayDrags();
-        const Photo& photo = open_->session.photo();
-        AppliedLook applied = withLook(photo, clipboard_->look, clipboard_->sections);
-        if (lensDatabase_ == nullptr && applied.negative.lens.any() &&
-            !applied.negative.lens.lens && applied.negative != photo.negative()) {
-            // The lens this photograph is matched to is recorded with the paste (ADR 050, section
-            // 6), and the database that finds it is still loading.
+        const SessionPaste result = pasteIntoSession();
+        if (!result.done) {
             statusLine_->showMessage(tr("The lens database is still loading; paste again once "
                                         "it has."),
                                      6000);
             return;
         }
-        // The session records the target's own lens when the paste turns a correction on (ADR 050,
-        // section 6); the one copied from is never carried.
-        const bool changed = applied.state != photo.state() || applied.negative != photo.negative();
-        // Both parts in one step; refreshPanel() re-decodes when the negative changed.
-        open_->session.setState(applied.negative, applied.state, EditOrigin::Paste);
-        refreshPanel();
-        const QString skipped = skippedMessage(applied.skipped);
+        const QString skipped = skippedMessage(result.skipped);
         if (!skipped.isEmpty()) {
             statusLine_->showMessage(skipped, 8000);
-        } else if (!changed) {
+        } else if (!result.changed) {
             statusLine_->showMessage(tr("Nothing to paste."), 4000);
         }
     });
+}
+
+void MainWindow::pasteSettingsOntoShots(const QStringList& primaries) {
+    if (!clipboard_ || primaries.isEmpty()) {
+        return;
+    }
+    const auto isOpen = [this](const std::filesystem::path& path) {
+        return open_ && open_->session.photo().path() == path;
+    };
+    bool openTarget = false;
+    std::vector<std::filesystem::path> others;
+    for (const QString& primary : primaries) {
+        std::filesystem::path path(primary.toStdU16String());
+        if (isOpen(path)) {
+            openTarget = true;
+        } else {
+            others.push_back(std::move(path));
+        }
+    }
+    const auto refuseOpen = [this] {
+        statusLine_->showMessage(
+            tr("Settings cannot be pasted onto %1 now: it is loading, cropped or showing a "
+               "snapshot.")
+                .arg(toQString(open_->session.photo().path().filename())),
+            6000);
+    };
+    if (openTarget && (!editable() || photoView_->isCropMode())) {
+        refuseOpen();
+        return;
+    }
+    if (others.empty()) {
+        pasteSettings();
+        return;
+    }
+    if (lensDatabase_ == nullptr && clipboard_->look.fromRaw &&
+        std::ranges::find(clipboard_->sections, CopySection::Lens) != clipboard_->sections.end() &&
+        clipboard_->look.negative.lens.any()) {
+        statusLine_->showMessage(tr("The lens database is still loading; paste again once it has."),
+                                 6000);
+        return;
+    }
+    const std::filesystem::path openPath =
+        openTarget ? open_->session.photo().path() : std::filesystem::path();
+    const QString openName = openTarget ? toQString(openPath.filename()) : QString();
+    bool confirmed = false;
+    if (pastePrompts_.confirm) {
+        confirmed = pastePrompts_.confirm(others.size(), openName);
+    } else {
+        const int total = static_cast<int>(others.size()) + (openTarget ? 1 : 0);
+        QMessageBox box(QMessageBox::Question, tr("Paste Settings"),
+                        tr("Paste settings onto %n shot(s)?", nullptr, total),
+                        QMessageBox::NoButton, this);
+        QString detail = tr("This overwrites the saved settings of %n shot(s) in the copied "
+                            "sections and cannot be undone.",
+                            nullptr, static_cast<int>(others.size()));
+        if (openTarget) {
+            detail += " " + tr("%1 is open: it takes them as an edit you can undo.").arg(openName);
+        }
+        box.setInformativeText(detail);
+        QPushButton* paste = box.addButton(tr("Paste"), QMessageBox::AcceptRole);
+        QPushButton* cancel = box.addButton(QMessageBox::Cancel);
+        // Cancel is the default: the paste cannot be undone, so Enter must not confirm it.
+        box.setDefaultButton(cancel);
+        box.setEscapeButton(cancel);
+        box.exec();
+        confirmed = box.clickedButton() == paste;
+    }
+    // The window may have changed under the question.
+    if (!confirmed || !clipboard_) {
+        return;
+    }
+    if (openTarget && (!open_ || open_->session.photo().path() != openPath || !editable() ||
+                       photoView_->isCropMode())) {
+        statusLine_->showMessage(tr("Settings cannot be pasted onto %1 now: it is loading, "
+                                    "cropped or showing a snapshot.")
+                                     .arg(openName),
+                                 6000);
+        return;
+    }
+    const SettingsClipboard copy = *clipboard_;
+    PasteBatch batch;
+    batch.tally.total = others.size() + (openTarget ? 1 : 0);
+    const auto addSkipped = [&batch](const std::vector<CopySection>& skipped) {
+        noteSkipped(batch.tally, skipped);
+    };
+    if (openTarget) {
+        bool carried = false;
+        guarded([&] {
+            const SessionPaste result = pasteIntoSession();
+            carried = true;
+            if (!result.done) {
+                // Not expected from the window (an open shot whose corrections await the database
+                // is not editable, and the whole paste waits for it above), but the contract of
+                // pasteIntoSession allows it, and a silent skip would hide it.
+                ++batch.tally.failed;
+                batch.details << tr("%1: the lens database had not loaded").arg(openName);
+                return;
+            }
+            if (result.changed) {
+                ++batch.tally.pasted;
+                batch.tally.openName = openName;
+            } else {
+                ++batch.tally.unchanged;
+            }
+            addSkipped(result.skipped);
+        });
+        if (!carried) {
+            ++batch.tally.failed;
+            batch.details << tr("%1: the settings could not be pasted").arg(openName);
+        }
+    }
+    batch.owed = others.size();
+    const std::size_t count = others.size();
+    // Stored before submitting: a result may land on the GUI thread only after this returns, but
+    // the number is needed as the key.
+    const std::uint64_t number =
+        pasteWriter_.submit(std::move(others), PasteJob{copy.look, copy.sections, lensDatabase_});
+    pasteBatches_.emplace(number, std::move(batch));
+    statusLine_->showMessage(
+        tr("Pasting settings onto %n shot(s)…", nullptr, static_cast<int>(count)));
+}
+
+void MainWindow::pasteWriteLanded(const PasteWriteResult& result) {
+    const auto found = pasteBatches_.find(result.batch);
+    if (found == pasteBatches_.end()) {
+        return;
+    }
+    PasteBatch& batch = found->second;
+    const QString file = toQString(result.photo.filename());
+    if (!result.outcome) {
+        ++batch.tally.failed;
+        batch.details << QStringLiteral("%1: %2").arg(file, QString::fromStdString(result.error));
+    } else {
+        switch (result.outcome->status) {
+        case SidecarPasteStatus::LensDatabaseNeeded:
+            ++batch.tally.failed;
+            batch.details << tr("%1: the lens database had not loaded").arg(file);
+            break;
+        case SidecarPasteStatus::Written:
+            ++batch.tally.pasted;
+            if (result.stamp) {
+                filmStrip_->noteOwnWrite(result.photo, *result.stamp);
+            } else {
+                filmStrip_->noteOwnWrite(result.photo);
+            }
+            filmStrip_->noteSettingsSaved(result.photo);
+            // Opened after the question: the external-change path keeps unsaved edits.
+            if (open_ && open_->session.photo().path() == result.photo) {
+                sidecarChangedOnDisk(toQString(result.photo));
+            }
+            break;
+        case SidecarPasteStatus::Unchanged:
+            ++batch.tally.unchanged;
+            break;
+        }
+        noteSkipped(batch.tally, result.outcome->skipped);
+    }
+    if (batch.owed > 0) {
+        --batch.owed;
+    }
+    if (batch.owed == 0) {
+        showPasteSummary(result.batch);
+    }
+}
+
+void MainWindow::showPasteSummary(std::uint64_t batch) {
+    const auto found = pasteBatches_.find(batch);
+    if (found == pasteBatches_.end()) {
+        return;
+    }
+    const PasteBatch& done = found->second;
+    QStringList lines = done.details;
+    constexpr qsizetype shown = 8;
+    if (lines.size() > shown) {
+        const qsizetype rest = lines.size() - shown;
+        lines = lines.first(shown);
+        lines << tr("… and %n more", nullptr, static_cast<int>(rest));
+    }
+    statusLine_->showMessage(pasteSummary(done.tally), done.tally.failed > 0 ? 12000 : 8000,
+                             lines.join('\n'));
+    pasteBatches_.erase(found);
 }
 
 void MainWindow::closeCropOverlay() {
@@ -3055,6 +3298,9 @@ void MainWindow::buildFilmStripDock() {
     connect(filmStrip_, &FilmStrip::listingEnded, this, [this] { activateFirstListed_ = false; });
     connect(filmStrip_, &FilmStrip::folderRequested, this, &MainWindow::openFolderWithDialog);
     connect(filmStrip_, &FilmStrip::exportRequested, this, &MainWindow::exportShots);
+    connect(filmStrip_, &FilmStrip::copySettingsRequested, this, &MainWindow::copySettingsFromShot);
+    connect(filmStrip_, &FilmStrip::pasteSettingsRequested, this,
+            &MainWindow::pasteSettingsOntoShots);
     filmStrip_->setExportPresetMenuFiller([this](QMenu& menu, const QStringList& primaries) {
         fillExportPresetMenu(menu, [this, primaries](const ExportSettings& settings) {
             exportShotsWith(primaries, settings);

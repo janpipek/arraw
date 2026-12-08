@@ -1197,6 +1197,10 @@ void FilmStrip::showContextMenu(const QPoint& position) {
     const fs::path clicked = primaryAt(index);
     const std::vector<fs::path> shots = contextTargets(index);
     const std::vector<PhotoMarks> marks = currentMarks(shots);
+    QStringList primaries;
+    for (const fs::path& shot : shots) {
+        primaries << toQString(shot);
+    }
 
     QMenu menu(this);
     QMenu* rate = menu.addMenu(tr("Rate"));
@@ -1236,6 +1240,18 @@ void FilmStrip::showContextMenu(const QPoint& position) {
     addLabel(tr("None"), std::nullopt);
 
     menu.addSeparator();
+    // The window copies and pastes; the strip only says which shots.
+    QAction* copyAction = menu.addAction(tr("Copy Settings…"));
+    copyAction->setObjectName(QStringLiteral("filmStripCopySettingsAction"));
+    const QString clickedPrimary = toQString(clicked);
+    connect(copyAction, &QAction::triggered, this,
+            [this, clickedPrimary] { emit copySettingsRequested(clickedPrimary); });
+    QAction* pasteAction = menu.addAction(tr("Paste Settings"));
+    pasteAction->setObjectName(QStringLiteral("filmStripPasteSettingsAction"));
+    pasteAction->setEnabled(pasteEnabled_);
+    connect(pasteAction, &QAction::triggered, this,
+            [this, primaries] { emit pasteSettingsRequested(primaries); });
+    menu.addSeparator();
     // Opens the folder; selecting the file in it is not portable (Linux has no standard way).
     connect(menu.addAction(tr("Show in File Manager")), &QAction::triggered, this, [clicked] {
         QDesktopServices::openUrl(QUrl::fromLocalFile(toQString(clicked.parent_path())));
@@ -1243,10 +1259,6 @@ void FilmStrip::showContextMenu(const QPoint& position) {
     // The window runs the export; the strip only says which shots.
     QAction* exportAction = menu.addAction(tr("Export…"));
     exportAction->setObjectName(QStringLiteral("filmStripExportAction"));
-    QStringList primaries;
-    for (const fs::path& shot : shots) {
-        primaries << toQString(shot);
-    }
     connect(exportAction, &QAction::triggered, this,
             [this, primaries] { emit exportRequested(primaries); });
     if (exportPresetFiller_) {
