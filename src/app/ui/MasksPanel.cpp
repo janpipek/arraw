@@ -2,6 +2,7 @@
 
 #include "MaskPresentation.h"
 #include "MasksModel.h"
+#include "RowList.h"
 #include "SettingPresentation.h"
 #include "SettingSlider.h"
 
@@ -28,8 +29,8 @@ namespace arraw::app {
 
 namespace {
 
-/// Rows of the list shown before it scrolls.
-constexpr int visibleListRows = 5;
+/// Rows of the list kept before the tab itself scrolls.
+constexpr int minimumListRows = 5;
 
 /// Prefix of the ids of the rows, which keeps them apart from the global rows.
 const QString idPrefix = QStringLiteral("local.");
@@ -110,14 +111,13 @@ MasksPanel::MasksPanel(QWidget* parent) : QGroupBox(tr("Masks"), parent) {
     layout->addLayout(creation);
 
     model_ = new MasksModel(this);
-    list_ = new QListView(this);
+    list_ = new RowList(minimumListRows, true, this);
     list_->setObjectName("maskList");
     list_->setModel(model_);
     list_->setItemDelegate(new MaskDelegate(list_));
     list_->setSelectionMode(QAbstractItemView::SingleSelection);
     list_->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed);
     list_->setFocusPolicy(Qt::StrongFocus);
-    list_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     list_->setToolTip(tr("Double-click a mask to rename it; the check box turns it on or off."));
     layout->addWidget(list_);
 
@@ -201,6 +201,8 @@ MasksPanel::MasksPanel(QWidget* parent) : QGroupBox(tr("Masks"), parent) {
                                                 static_cast<qsizetype>(descriptor.key.size()))));
     }
     layout->addWidget(controls_);
+    // Spare height goes below everything, not between the widgets.
+    layout->addStretch(1);
 
     connect(linear_, &QToolButton::clicked, this, [this](bool checked) {
         radial_->setChecked(false);
@@ -350,6 +352,15 @@ void MasksPanel::moveSelected(int places) {
     applyWhole(withLocalAdjustmentReordered(shown_, *selected_, static_cast<std::size_t>(target)));
 }
 
+int MasksPanel::heightForWidth(int width) const {
+    // The scroll area makes its widget at least this tall. The least height, not the preferred
+    // one, lets the list shrink before the tab scrolls.
+    if (!layout()->hasHeightForWidth()) {
+        return QGroupBox::heightForWidth(width);
+    }
+    return layout()->totalMinimumHeightForWidth(width);
+}
+
 void MasksPanel::showState(const DevelopState& state) {
     shown_ = state;
     showing_ = true;
@@ -357,9 +368,6 @@ void MasksPanel::showState(const DevelopState& state) {
     if (selected_ && findLocalAdjustment(state, *selected_) == nullptr) {
         selected_.reset();
     }
-    const int rows = std::clamp(model_->rowCount(), 2, visibleListRows);
-    const int rowHeight = std::max(list_->sizeHintForRow(0), fontMetrics().height() + 4);
-    list_->setFixedHeight(rows * rowHeight + 2 * list_->frameWidth());
     showSelected();
     showing_ = false;
 }

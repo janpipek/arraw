@@ -1,5 +1,6 @@
 #include "SpotsPanel.h"
 
+#include "RowList.h"
 #include "SettingSlider.h"
 #include "SpotPresentation.h"
 #include "SpotsModel.h"
@@ -24,8 +25,8 @@ namespace arraw::app {
 
 namespace {
 
-/// Rows of the list shown before it scrolls.
-constexpr int visibleListRows = 5;
+/// Rows of the list kept before the tab itself scrolls.
+constexpr int minimumListRows = 2;
 
 /// @brief Makes a compact button for a row of several: as wide as its text, sharing the row.
 QToolButton* compactButton(const QString& text, const QString& toolTip, const char* name,
@@ -69,23 +70,13 @@ SpotsPanel::SpotsPanel(QWidget* parent) : QGroupBox(tr("Spots"), parent) {
     modeRow->addWidget(overlay_, 1);
     layout->addLayout(modeRow);
 
-    radius_ = new SettingSlider("spot.radius", spotRadiusRange(),
-                                static_cast<double>(defaultSpotRadius) * 100.0,
-                                spotRadiusPresentation(), this);
-    feather_ = new SettingSlider("spot.feather", spotFeatherRange(),
-                                 static_cast<double>(defaultSpotFeather) * 100.0,
-                                 spotFeatherPresentation(), this);
-    layout->addWidget(radius_);
-    layout->addWidget(feather_);
-
     model_ = new SpotsModel(this);
-    list_ = new QListView(this);
+    list_ = new RowList(minimumListRows, false, this);
     list_->setObjectName("spotList");
     list_->setModel(model_);
     list_->setSelectionMode(QAbstractItemView::SingleSelection);
     list_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     list_->setFocusPolicy(Qt::StrongFocus);
-    list_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     list_->setToolTip(
         tr("Spots are applied in this order; a later one may copy an earlier one's patch."));
     layout->addWidget(list_);
@@ -100,11 +91,22 @@ SpotsPanel::SpotsPanel(QWidget* parent) : QGroupBox(tr("Spots"), parent) {
     actions->addWidget(count_);
     layout->addLayout(actions);
 
+    radius_ = new SettingSlider("spot.radius", spotRadiusRange(),
+                                static_cast<double>(defaultSpotRadius) * 100.0,
+                                spotRadiusPresentation(), this);
+    feather_ = new SettingSlider("spot.feather", spotFeatherRange(),
+                                 static_cast<double>(defaultSpotFeather) * 100.0,
+                                 spotFeatherPresentation(), this);
+    layout->addWidget(radius_);
+    layout->addWidget(feather_);
+
     hint_ = new QLabel(this);
     hint_->setObjectName("spotHint");
     hint_->setWordWrap(true);
     hint_->setForegroundRole(QPalette::PlaceholderText);
     layout->addWidget(hint_);
+    // Spare height goes below everything, not between the widgets.
+    layout->addStretch(1);
 
     for (SettingSlider* row : {radius_, feather_}) {
         connect(row, &SettingSlider::editStarted, this, [this, row] {
@@ -240,6 +242,15 @@ void SpotsPanel::applyWhole(const DevelopState& next) {
     emit editFinished();
 }
 
+int SpotsPanel::heightForWidth(int width) const {
+    // The scroll area makes its widget at least this tall. The least height, not the preferred
+    // one, lets the list shrink before the tab scrolls.
+    if (!layout()->hasHeightForWidth()) {
+        return QGroupBox::heightForWidth(width);
+    }
+    return layout()->totalMinimumHeightForWidth(width);
+}
+
 void SpotsPanel::showState(const DevelopState& state) {
     shown_ = state;
     showing_ = true;
@@ -247,9 +258,6 @@ void SpotsPanel::showState(const DevelopState& state) {
     if (selected_ && findSpot(state, *selected_) == nullptr) {
         selected_.reset();
     }
-    const int rows = std::clamp(model_->rowCount(), 2, visibleListRows);
-    const int rowHeight = std::max(list_->sizeHintForRow(0), fontMetrics().height() + 4);
-    list_->setFixedHeight(rows * rowHeight + 2 * list_->frameWidth());
     showSelected();
     showing_ = false;
 }

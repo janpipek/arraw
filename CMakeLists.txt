@@ -666,6 +666,8 @@ add_library(arraw-app-ui STATIC
         src/app/ui/MaskOverlay.h
         src/app/ui/MasksPanel.cpp
         src/app/ui/MasksPanel.h
+        src/app/ui/RowList.cpp
+        src/app/ui/RowList.h
         src/app/ui/SpotOverlay.cpp
         src/app/ui/SpotOverlay.h
         src/app/ui/SpotsPanel.cpp
