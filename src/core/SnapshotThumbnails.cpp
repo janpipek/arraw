@@ -78,6 +78,10 @@ std::optional<std::string> arraw::snapshotThumbnailKey(const fs::path& file,
         masked.nextLocalAdjustmentId = LocalAdjustmentId{next};
         ingredients += localAdjustmentsToJson(masked, StrokeDetail::Digest);
     }
+    if (!state.spots.empty()) {
+        // Only when there are spots, so the keys of spot-free snapshots stay what they were.
+        ingredients += spotsDigestJson(state);
+    }
     ingredients += negativeToJson(negative);
 
     QCryptographicHash hash(QCryptographicHash::Sha256);

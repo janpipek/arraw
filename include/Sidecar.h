@@ -33,9 +33,10 @@ inline constexpr std::string_view sidecarPrefix = "arraw";
 
 /// @brief Newest version of the sidecar this arraw reads and writes.
 ///
-/// Version 2 adds snapshots and `arraw:activeStatePresent`, and every write of this arraw is
-/// version 2 (ADR 056, ADR 051's amendment).
-inline constexpr int sidecarVersion = 2;
+/// Version 3 adds spots, `arraw:spots` and `arraw:nextSpotId` (ADR 058's amendment). Version 2
+/// added snapshots and `arraw:activeStatePresent` (ADR 056). Every write of this arraw is the
+/// current version.
+inline constexpr int sidecarVersion = 3;
 
 /// @brief Time a writer waits for another writer's lock on a sidecar, in milliseconds.
 inline constexpr int sidecarLockTimeoutMilliseconds = 2000;
@@ -246,6 +247,15 @@ inline constexpr auto xmpNamespaceOwners = std::to_array<XmpNamespaceOwner>({
 /// ::arraw::Notice::LocalAdjustmentDropped, and a field that is not known ignored, with
 /// ::arraw::Notice::LocalAdjustmentFieldIgnored; the counter is raised above every id kept. The
 /// rules are those of ::arraw::applyStateJson. Either property records a state.
+///
+/// **Spots** (ADR 058) are two more: `arraw:spots`, an `rdf:Seq` of structures in the same
+/// spellings, and `arraw:nextSpotId`. A spot's fields are flat: `id`, `mode` (`clone` or `heal`),
+/// `destinationX`, `destinationY`, `sourceX`, `sourceY`, `radius` and `feather`; as with masks,
+/// they are never the global settings of the same name. A spot that cannot be used is dropped,
+/// with ::arraw::Notice::SpotDropped, a field that is not known ignored, with
+/// ::arraw::Notice::SpotFieldIgnored, and a position, radius or feather out of range clamped, with
+/// ::arraw::Notice::SettingClamped; the counter is raised above every id kept. The rules are
+/// those of ::arraw::readSpots. Either property records a state.
 /// `crs:` and anything else is not read, but it is reported: `xmp:CreatorTool`
 /// and the other namespaces that hold properties (see ::arraw::SidecarContents).
 /// @param photo Path of the photograph, which is also the subject of every warning.
@@ -260,8 +270,8 @@ readSidecar(const std::filesystem::path& photo, DiagnosticLog& log = discardedDi
 ///
 /// Like every sidecar writer it takes `<sidecar>.lock` (a QLockFile) for up to
 /// ::arraw::sidecarLockTimeoutMilliseconds, rereads the latest file, patches only the fields it
-/// owns and replaces the file atomically; it writes version 2. The snapshot list and the saved base
-/// are left as the file has them (see the overload that sets the base).
+/// owns and replaces the file atomically; it writes the current version. The snapshot list and the
+/// saved base are left as the file has them (see the overload that sets the base).
 ///
 /// An existing sidecar is edited rather than replaced: everything arraw does
 /// not own, such as `crs:` settings, other namespaces, unknown elements and
@@ -280,11 +290,13 @@ readSidecar(const std::filesystem::path& photo, DiagnosticLog& log = discardedDi
 /// ::arraw::writeSidecarMarks leaves the negative alone. The local adjustments are
 /// rewritten whole: `arraw:localAdjustments` and `arraw:nextLocalAdjustmentId` are written when
 /// the list is not empty or the counter is above 1, and removed otherwise, so a state with no
-/// masks and a fresh counter leaves no trace and every state reads back equal. A sidecar of an
-/// older version is overwritten as the current one; one of a newer version is refused. Without a
-/// sidecar, a new one is created. The file is replaced atomically. What is preserved is the meaning
-/// of the document, not its bytes: attributes may be reordered, the packet's padding and trailing
-/// newline are dropped, and the declaration is rewritten as UTF-8.
+/// masks and a fresh counter leaves no trace and every state reads back equal. Spots are rewritten
+/// whole under the same rule: `arraw:spots` and `arraw:nextSpotId` are written when the list is not
+/// empty or the counter is above 1. A sidecar of an older version is overwritten as the current
+/// one; one of a newer version is refused. Without a sidecar, a new one is created. The file is
+/// replaced atomically. What is preserved is the meaning of the document, not its bytes: attributes
+/// may be reordered, the packet's padding and trailing newline are dropped, and the declaration is
+/// rewritten as UTF-8.
 /// @param photo Photograph whose settings and marks to write.
 /// @throws std::runtime_error if the existing sidecar is not XMP, or is of a
 /// newer ::arraw::sidecarVersion (writing would destroy what a newer arraw wrote), naming it,

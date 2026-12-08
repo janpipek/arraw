@@ -37,6 +37,9 @@ public:
     /// @param parent Owning widget.
     explicit MasksPanel(QWidget* parent = nullptr);
 
+    /// @brief Gives the least height the group needs at a width, its list at its shortest.
+    [[nodiscard]] int heightForWidth(int width) const override;
+
     /// @brief Shows a state without emitting any signal.
     ///
     /// Keeps the selection while its mask is still in the list and clears it otherwise.

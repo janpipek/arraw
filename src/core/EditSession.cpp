@@ -5,6 +5,7 @@
 #include <Sidecar.h>
 #include <SnapshotThumbnails.h>
 #include <SnapshotWrites.h>
+#include <SpotEdits.h>
 
 #include <algorithm>
 #include <chrono>
@@ -521,6 +522,44 @@ LocalChange describeLocalChange(const DevelopState& before, const DevelopState& 
     return change;
 }
 
+/// @brief Lists how the spots of two states differ.
+SpotListChange describeSpotChange(const DevelopState& before, const DevelopState& after) {
+    SpotListChange change;
+    for (const Spot& spot : before.spots) {
+        if (findSpot(after, spot.id) == nullptr) {
+            change.removed.push_back(spot.id);
+        }
+    }
+    std::vector<SpotId> orderAfter;
+    for (const Spot& spot : after.spots) {
+        if (findSpot(before, spot.id) != nullptr) {
+            orderAfter.push_back(spot.id);
+        } else {
+            change.added.push_back(spot.id);
+        }
+    }
+    std::vector<SpotId> orderBefore;
+    for (const Spot& spot : before.spots) {
+        if (findSpot(after, spot.id) != nullptr) {
+            orderBefore.push_back(spot.id);
+        }
+    }
+    change.reordered = orderBefore != orderAfter;
+    for (const Spot& now : after.spots) {
+        const Spot* was = findSpot(before, now.id);
+        if (was == nullptr || *was == now) {
+            continue;
+        }
+        change.changed.push_back(SpotChange{.id = now.id,
+                                            .destination = was->destination != now.destination,
+                                            .source = was->source != now.source,
+                                            .radius = was->radius != now.radius,
+                                            .feather = was->feather != now.feather,
+                                            .mode = was->mode != now.mode});
+    }
+    return change;
+}
+
 } // namespace
 
 ChangeDescription arraw::describeChange(const DevelopState& before, const DevelopState& after) {
@@ -553,6 +592,7 @@ ChangeDescription arraw::describeChange(const DevelopState& before, const Develo
         change.group.reset();
     }
     change.local = describeLocalChange(before, after);
+    change.spots = describeSpotChange(before, after);
     return change;
 }
 

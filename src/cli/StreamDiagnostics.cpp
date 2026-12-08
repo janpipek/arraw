@@ -71,6 +71,10 @@ std::string nameOf(Notice notice) {
         return "sidecar_unreadable";
     case Notice::SnapshotDamaged:
         return "snapshot_damaged";
+    case Notice::SpotDropped:
+        return "spot_dropped";
+    case Notice::SpotFieldIgnored:
+        return "spot_field_ignored";
     case Notice::ExifUnreadable:
         return "exif_unreadable";
     case Notice::PreviewUnreadable:

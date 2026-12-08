@@ -14,6 +14,7 @@
 #include <Photo.h>
 #include <Progress.h>
 #include <Sidecar.h>
+#include <SpotEdits.h>
 
 #include <QAction>
 #include <QApplication>
@@ -568,10 +569,11 @@ TEST_CASE("An export queued during a re-decode renders the chosen demosaic",
 
 namespace {
 
-/// Writes a sidecar for a.dng with Vng, an exposure of 1 and one linear mask.
+/// Writes a sidecar for a.dng with Vng, an exposure of 1, one linear mask and one spot.
 void writeEditedSidecar(const Window& w) {
     const Photo bare = openPhoto(w.folder.file("a.dng"));
     DevelopState state = withLocalAdjustmentAdded(bare.state(), Mask{LinearMask{}});
+    state = withSpotAdded(std::move(state), Spot{});
     state.settings.tone.exposure = 1.0F;
     NegativeSettings negative{Demosaic::Vng};
     negative.lens.distortion = true;
@@ -597,16 +599,19 @@ TEST_CASE("Reset All returns settings, masks and negative in one undoable step",
 
     QString asked;
     std::size_t masks = 0;
+    std::size_t spots = 0;
     bool lens = false;
     int answers = 0;
     bool answer = false;
-    w.window.setResetPrompts({[&](const QString& file, std::size_t count, bool lensOn) {
-        asked = file;
-        masks = count;
-        lens = lensOn;
-        ++answers;
-        return answer;
-    }});
+    w.window.setResetPrompts(
+        {[&](const QString& file, std::size_t count, std::size_t spotCount, bool lensOn) {
+            asked = file;
+            masks = count;
+            spots = spotCount;
+            lens = lensOn;
+            ++answers;
+            return answer;
+        }});
     const int rows = w.historyRows();
 
     // Cancel changes nothing.
@@ -614,6 +619,7 @@ TEST_CASE("Reset All returns settings, masks and negative in one undoable step",
     CHECK(answers == 1);
     CHECK(asked == "a.dng");
     CHECK(masks == 1);
+    CHECK(spots == 1);
     CHECK(lens);
     CHECK(w.historyRows() == rows);
     CHECK(w.shown() == Demosaic::Vng);
@@ -653,6 +659,7 @@ TEST_CASE("Reset All returns settings, masks and negative in one undoable step",
     w.action("saveAction").trigger();
     const Photo saved = openPhoto(w.folder.file("a.dng"));
     CHECK(saved.state().localAdjustments.empty());
+    CHECK(saved.state().spots.empty());
     CHECK(saved.state().nextLocalAdjustmentId.value == 2);
     CHECK(saved.state().settings == defaultStateFor(saved.metadata().encoding).settings);
     CHECK_FALSE(saved.negative().lens.any());

@@ -4,6 +4,8 @@
 #include "CurveEditing.h"
 #include "LensSupport.h"
 #include "MaskEditing.h"
+#include "SpotEditing.h"
+#include "SpotsPanel.h"
 
 #include <CurveHistogram.h>
 #include <DevelopState.h>
@@ -82,6 +84,11 @@ public:
     /// The window puts it in a tab of its own (ADR 048); until then it stays hidden.
     [[nodiscard]] MasksPanel* masksPanel() const;
 
+    /// @brief Gives the Spots group, which the panel owns but does not lay out.
+    ///
+    /// The window puts it in a tab of its own (ADR 048); until then it stays hidden.
+    [[nodiscard]] SpotsPanel* spotsPanel() const;
+
     /// @brief Gives the narrowest the develop dock can be, in logical pixels.
     ///
     /// Derived from the content: the panel's minimum width (label column, value
@@ -111,6 +118,19 @@ public:
 
     /// @brief Shows the brush settings, without emitting any signal.
     void setBrushSettings(const BrushSettings& settings);
+
+    /// @brief Shows which spot is selected, without emitting any signal.
+    /// @param id Spot selected; nothing for none.
+    void setSelectedSpot(std::optional<SpotId> id);
+
+    /// @brief Shows the style of the next spot, without emitting any signal.
+    void setSpotStyle(const SpotStyle& style);
+
+    /// @brief Shows whether the spot marks are on, without emitting any signal.
+    void setSpotMarksShown(bool shown);
+
+    /// @brief Sets how the Spots group works out a spot's resize.
+    void setSpotResizer(SpotResizer resizer);
 
     /// @brief Shows whether the straighten tool is armed, without emitting any signal.
     /// @param straightening Whether the Level button is checked.
@@ -200,6 +220,18 @@ signals:
     /// @brief Announces that the user toggled the mask overlay.
     void overlayToggled(bool shown);
 
+    /// @brief Announces a spot the user chose in the Spots list.
+    void spotSelected(std::optional<arraw::SpotId> id);
+
+    /// @brief Announces that the user clicked a spot in the list.
+    void spotClicked();
+
+    /// @brief Announces that the user changed the style of the next spot.
+    void spotStyleChanged(const arraw::app::SpotStyle& style);
+
+    /// @brief Announces that the user toggled the spot overlay.
+    void spotMarksToggled(bool shown);
+
     /// @brief Announces that the Level button was checked or unchecked by the user.
     /// @param straightening Whether the straighten tool is asked for.
     void straighteningToggled(bool straightening);
@@ -266,6 +298,9 @@ private:
 
     /// @brief Builds the Masks group: the list, the creation tools and the selected mask's rows.
     QWidget* buildMasksGroup();
+
+    /// @brief Builds the Spots group: the mode, the radius and feather, and the list.
+    QWidget* buildSpotsGroup();
 
     /// @brief Builds the White Balance group.
     QWidget* buildWhiteBalanceGroup();
@@ -342,6 +377,7 @@ private:
     QPushButton* pickButton_ = nullptr;
 
     MasksPanel* masksPanel_ = nullptr;
+    SpotsPanel* spotsPanel_ = nullptr;
     QPushButton* cropButton_ = nullptr;
     QPushButton* levelButton_ = nullptr;
     QAbstractButton* lockButton_ = nullptr;

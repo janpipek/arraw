@@ -6,6 +6,7 @@
 #include "MasksPanel.h"
 #include "SettingPresentation.h"
 #include "SettingSlider.h"
+#include "SpotsPanel.h"
 #include "WhiteBalanceChoice.h"
 
 #include <Edits.h>
@@ -164,6 +165,9 @@ void DevelopPanel::finishOtherEdits(const QObject* keep) {
     if (masksPanel_ != nullptr && masksPanel_ != keep) {
         masksPanel_->finishPendingEdit();
     }
+    if (spotsPanel_ != nullptr && spotsPanel_ != keep) {
+        spotsPanel_->finishPendingEdit();
+    }
     if (lensVignetting_ != nullptr && lensVignetting_ != keep) {
         lensVignetting_->finishPendingEdit();
     }
@@ -205,6 +209,41 @@ void DevelopPanel::setMaskOverlayShown(bool shown) {
 
 void DevelopPanel::setBrushSettings(const BrushSettings& settings) {
     masksPanel_->setBrushSettings(settings);
+}
+
+QWidget* DevelopPanel::buildSpotsGroup() {
+    spotsPanel_ = new SpotsPanel(this);
+    // Not in this panel's layout; hidden until the window puts it in its tab.
+    spotsPanel_->hide();
+    connect(spotsPanel_, &SpotsPanel::editStarted, this, [this] {
+        finishOtherEdits(spotsPanel_);
+        editStart_ = shown_;
+        emit editStarted();
+    });
+    connect(spotsPanel_, &SpotsPanel::stateEdited, this, &DevelopPanel::stateEdited);
+    connect(spotsPanel_, &SpotsPanel::editFinished, this, &DevelopPanel::editFinished);
+    connect(spotsPanel_, &SpotsPanel::focusReleased, this, &DevelopPanel::focusReleased);
+    connect(spotsPanel_, &SpotsPanel::spotSelected, this, &DevelopPanel::spotSelected);
+    connect(spotsPanel_, &SpotsPanel::spotClicked, this, &DevelopPanel::spotClicked);
+    connect(spotsPanel_, &SpotsPanel::styleChanged, this, &DevelopPanel::spotStyleChanged);
+    connect(spotsPanel_, &SpotsPanel::marksToggled, this, &DevelopPanel::spotMarksToggled);
+    return spotsPanel_;
+}
+
+void DevelopPanel::setSelectedSpot(std::optional<SpotId> id) {
+    spotsPanel_->setSelectedSpot(id);
+}
+
+void DevelopPanel::setSpotStyle(const SpotStyle& style) {
+    spotsPanel_->setStyle(style);
+}
+
+void DevelopPanel::setSpotMarksShown(bool shown) {
+    spotsPanel_->setMarksShown(shown);
+}
+
+void DevelopPanel::setSpotResizer(SpotResizer resizer) {
+    spotsPanel_->setResizer(std::move(resizer));
 }
 
 QWidget* DevelopPanel::buildToneCurveGroup() {
@@ -567,8 +606,13 @@ MasksPanel* DevelopPanel::masksPanel() const {
     return masksPanel_;
 }
 
+SpotsPanel* DevelopPanel::spotsPanel() const {
+    return spotsPanel_;
+}
+
 int DevelopPanel::minimumDockWidth() const {
-    return std::max(minimumSizeHint().width(), masksPanel_->minimumSizeHint().width()) +
+    return std::max({minimumSizeHint().width(), masksPanel_->minimumSizeHint().width(),
+                     spotsPanel_->minimumSizeHint().width()}) +
            style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, this);
 }
 
@@ -749,6 +793,7 @@ DevelopPanel::DevelopPanel(QWidget* parent) : QWidget(parent) {
     layout->addWidget(buildCropGroup());
     // The Masks group has a tab of its own (ADR 048): the window takes it from masksPanel().
     nonGeometryGroups_.push_back(buildMasksGroup());
+    nonGeometryGroups_.push_back(buildSpotsGroup());
     addGroup(buildWhiteBalanceGroup());
 
     auto* tone = new CollapsibleSection("tone", groupDisplayName(SettingGroup::Tone), this);
@@ -776,12 +821,14 @@ DevelopPanel::DevelopPanel(QWidget* parent) : QWidget(parent) {
     for (const SettingSlider* row : rows_) {
         labelWidth = std::max(labelWidth, row->labelWidthHint());
     }
-    labelWidth = std::max(labelWidth, masksPanel_->labelWidthHint());
+    labelWidth =
+        std::max({labelWidth, masksPanel_->labelWidthHint(), spotsPanel_->labelWidthHint()});
     for (SettingSlider* row : rows_) {
         row->setLabelWidth(labelWidth);
     }
     lensVignetting_->setLabelWidth(labelWidth);
     masksPanel_->setLabelWidth(labelWidth);
+    spotsPanel_->setLabelWidth(labelWidth);
     showState(shown_, PanelContext{});
     watchViewport();
 }
@@ -858,6 +905,7 @@ void DevelopPanel::showState(const DevelopState& state, const PanelContext& cont
 
     curveEditor_->setCurves(shown_.settings.toneCurve);
     masksPanel_->showState(shown_);
+    spotsPanel_->showState(shown_);
     showGeometry(shown_.settings.geometry);
 
     const ColourTemperature light = shownLight(color, context.asShot.value_or(fallbackLight));

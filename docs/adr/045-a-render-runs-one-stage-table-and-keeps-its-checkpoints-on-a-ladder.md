@@ -140,3 +140,11 @@ progress weight is measured per combination of corrections.
 
 [ADR 050](050-lens-corrections-are-a-stage-between-noise-reduction-and-the-chain.md): changing only the vignetting amount changes the `LensPlan` by value, so it
 resumes from the Denoise rung and decodes nothing, as a lens toggle does.
+
+## Amendment, 2026-12-02: the Spots stage and rung
+
+[ADR 058](058-spots-are-anchored-to-the-sensor-and-removed-in-a-stage-after-the-lens.md): the table gains `Stage::Spots` between Lens and Pointwise, with `ProgressStep::Spots`, a
+`SpotsPlan` in `stagesOf` and a rung kept when the pass runs. An empty list collapses onto Lens, so
+default render digests do not change. A spot edit resumes from the Lens rung (or Denoise, with lens
+corrections off). `Stage` values after Lens shift by one. The GPU's `case` reads the rung back, runs
+the CPU pass and uploads, only when the list is not empty.

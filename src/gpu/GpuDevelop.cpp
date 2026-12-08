@@ -10,6 +10,7 @@
 #include "RenderProgress.h"
 #include "Resample.h"
 #include "SampleConversion.h"
+#include "SpotRemoval.h"
 #include "StageDriver.h"
 #include "Taps.h"
 #include "TimingTrace.h"
@@ -372,6 +373,26 @@ DeviceImage geometryOnGpu(GpuContext& context, const DeviceImage& image,
                           workingEncoding);
 }
 
+/// @brief Runs the Spots pass for a device image on the host, between a read-back and an upload
+/// (ADR 058, section 6).
+///
+/// The pass is CPU code: the image is read back, spotted and uploaded as a new image with the
+/// same size, encoding, orientation and pixel scale. An empty plan returns the image itself
+/// and transfers nothing. Cancellation is looked for before the read-back and inside the pass.
+DeviceImage spotsOnGpu(GpuContext& context, const DeviceImage& image, const SpotsPlan& plan) {
+    if (!plan.active()) {
+        return image;
+    }
+    detail::throwIfCancelled();
+    ImageBuffer host = [&] {
+        const detail::TimingSpan timing("gpu.spots-read-back");
+        return image.readBack();
+    }();
+    host = applySpots(std::move(host), plan);
+    const detail::TimingSpan timing("gpu.spots-upload");
+    return context.upload(host);
+}
+
 /// @brief Runs the Lens pass on a device image, as ::arraw::applyLens does on the host.
 ///
 /// One render: the radial tables are a small texture uploaded for the call (a resumed render
@@ -414,6 +435,8 @@ struct GpuStages {
             return denoiseOnGpu(context, image, plan.denoise);
         case Stage::Lens:
             return lensOnGpu(context, image, plan.lens);
+        case Stage::Spots:
+            return spotsOnGpu(context, image, plan.spots);
         case Stage::Pointwise:
             return pointwiseOnGpu(context, image, plan, probe, residency);
         case Stage::Geometry:

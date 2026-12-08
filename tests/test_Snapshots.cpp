@@ -1,6 +1,7 @@
 #include "SettingCodec.h"
 #include "SidecarLimits.h"
 #include "support/Fixtures.h"
+#include "support/SpotStates.h"
 #include "support/TempDir.h"
 
 #include <DevelopState.h>
@@ -13,11 +14,14 @@
 
 #include <QBuffer>
 #include <QByteArray>
+#include <QDomDocument>
 #include <QFile>
 #include <QImage>
 #include <QList>
 #include <QLockFile>
 #include <QString>
+#include <QStringConverter>
+#include <QTextStream>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
@@ -198,6 +202,19 @@ TEST_CASE("A snapshot is checked on its own", "[snapshots]") {
         good.state.settings.tone.exposure = 99.0F;
         CHECK_THROWS_AS(validate(good), std::invalid_argument);
     }
+}
+
+TEST_CASE("A snapshot keeps its spots", "[snapshots][spots]") {
+    const Bench bench;
+    Snapshot snapshot = draft("Dust");
+    snapshot.state = test::stateWithSpots();
+    const SnapshotId id = addSnapshot(bench.photo, 0, snapshot).id;
+
+    const SidecarContents contents = bench.read();
+    const Snapshot* kept = contents.snapshots.find(id);
+    REQUIRE(kept != nullptr);
+    CHECK(kept->state.spots == test::stateWithSpots().spots);
+    CHECK(kept->state.nextSpotId == SpotId{4});
 }
 
 TEST_CASE("A thumbnail is a small JPEG with a key", "[snapshots][thumbnail]") {
@@ -676,7 +693,7 @@ TEST_CASE("A RAW with no saved settings stays at its defaults through every v2 w
     SECTION("from no sidecar: rating, then snapshot, then thumbnail") {
         writeSidecarMarks(bench.photo, {.rating = 3});
         std::string text = slurp(bench.sidecar);
-        CHECK(contains(text, "arraw:version=\"2\""));
+        CHECK(contains(text, "arraw:version=\"" + std::to_string(sidecarVersion) + "\""));
         CHECK(contains(text, "arraw:activeStatePresent=\"False\""));
         requireDefaults();
 
@@ -875,7 +892,7 @@ TEST_CASE("Version 1 sidecars are read as before and upgraded by the first write
 
     writeSidecarMarks(bench.photo, {.rating = 1});
     const std::string text = slurp(bench.sidecar);
-    CHECK(contains(text, "arraw:version=\"2\""));
+    CHECK(contains(text, "arraw:version=\"" + std::to_string(sidecarVersion) + "\""));
     CHECK(contains(text, "arraw:activeStatePresent=\"True\""));
     CHECK(contains(text, "arraw:exposure=\"1.25\""));
     CHECK(contains(text, "acme:Owner"));
@@ -883,7 +900,8 @@ TEST_CASE("Version 1 sidecars are read as before and upgraded by the first write
 
 TEST_CASE("A newer sidecar is refused by every snapshot writer", "[snapshots][versions]") {
     const Bench bench;
-    const std::string newer = sidecarOf("arraw:version=\"3\" arraw:activeStatePresent=\"True\"",
+    const std::string newer = sidecarOf("arraw:version=\"" + std::to_string(sidecarVersion + 1) +
+                                            "\" arraw:activeStatePresent=\"True\"",
                                         listOf(node(1, {}, "Look")));
     spit(bench.sidecar, newer);
     CHECK_THROWS_AS(addSnapshot(bench.photo, 0, draft("x")), std::runtime_error);
@@ -920,7 +938,7 @@ TEST_CASE("Foreign XMP survives every snapshot write", "[snapshots][foreign]") {
         CHECK(contains(text, other.uri));
     }
     CHECK(contains(text, "arraw:futureKnob"));
-    CHECK(contains(text, "arraw:version=\"2\""));
+    CHECK(contains(text, "arraw:version=\"" + std::to_string(sidecarVersion) + "\""));
     // The namespace of arraw is the frozen one.
     CHECK(contains(text, "xmlns:arraw=\"http://ns.arraw.org/develop/\""));
     CHECK_FALSE(contains(text, "develop/1.0/"));
@@ -1426,14 +1444,19 @@ struct SubtreeLimit {
     SubtreeLimit& operator=(const SubtreeLimit&) = delete;
 };
 
-/// The serialized snapshot list of a sidecar, as bytes.
+/// The serialized snapshot list of a sidecar, as bytes, indented from the list itself as the
+/// limit measures it.
 std::size_t listBytes(const std::string& sidecarText) {
-    const std::string close = "</arraw:snapshots>";
-    const auto begin = sidecarText.find("<arraw:snapshots");
-    const auto end = sidecarText.find(close);
-    REQUIRE(begin != std::string::npos);
-    REQUIRE(end != std::string::npos);
-    return end + close.size() - begin;
+    QDomDocument document;
+    REQUIRE(document.setContent(QByteArray::fromStdString(sidecarText)));
+    const QDomNodeList lists = document.elementsByTagName(QStringLiteral("arraw:snapshots"));
+    REQUIRE(lists.size() == 1);
+    QByteArray bytes;
+    QTextStream stream(&bytes);
+    stream.setEncoding(QStringConverter::Utf8);
+    lists.at(0).toElement().save(stream, 1);
+    stream.flush();
+    return static_cast<std::size_t>(bytes.size());
 }
 
 } // namespace

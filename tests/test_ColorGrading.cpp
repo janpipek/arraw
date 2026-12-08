@@ -215,8 +215,8 @@ TEST_CASE("The grade belongs to the pointwise group of the plan", "[grading][pla
     REQUIRE(plan != base);
     REQUIRE(std::get<0>(stagesOf(plan)) == std::get<0>(stagesOf(base)));
     REQUIRE(std::get<1>(stagesOf(plan)) == std::get<1>(stagesOf(base)));
-    REQUIRE(std::get<2>(stagesOf(plan)) != std::get<2>(stagesOf(base)));
-    REQUIRE(std::get<3>(stagesOf(plan)) == std::get<3>(stagesOf(base)));
+    REQUIRE(std::get<2>(stagesOf(plan)) == std::get<2>(stagesOf(base)));
+    REQUIRE(std::get<3>(stagesOf(plan)) != std::get<3>(stagesOf(base)));
     REQUIRE(std::get<4>(stagesOf(plan)) == std::get<4>(stagesOf(base)));
     REQUIRE_FALSE(prefixMatches(plan, base, Stage::Pointwise));
 }

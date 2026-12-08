@@ -60,6 +60,13 @@ add_executable(arraw-tests
         test_LocalAdjustments.cpp
         test_LocalAdjustmentsJson.cpp
         test_LocalAdjustmentsSidecar.cpp
+        test_SpotRemoval.cpp
+        test_SpotsEndToEnd.cpp
+        test_SpotsStage.cpp
+        test_Spots.cpp
+        test_SpotsJson.cpp
+        test_SpotsSidecar.cpp
+        test_SpotEdits.cpp
         test_EmbeddedPreview.cpp
         test_ExifInfo.cpp
         test_ExportMetadata.cpp
@@ -85,7 +92,9 @@ add_executable(arraw-tests
         test_HistogramCounter.cpp
         test_HistoryModel.cpp
         test_MaskEditing.cpp
+        test_SpotEditing.cpp
         test_MasksModel.cpp
+        test_SpotsModel.cpp
         test_ImageBuffer.cpp
         test_ImageExport.cpp
         test_EncodedForOutput.cpp
@@ -179,6 +188,9 @@ add_executable(arraw-widget-tests
         test_MainWindowSnapshots.cpp
         test_MaskOverlay.cpp
         test_MasksPanel.cpp
+        test_SpotOverlay.cpp
+        test_SpotsPanel.cpp
+        test_MainWindowSpots.cpp
         test_RenderProgressPie.cpp
         test_SettingSlider.cpp
         test_StatusLine.cpp)
@@ -249,6 +261,7 @@ add_executable(arraw-gpu-tests
         gpu/test_GpuDevelop.cpp
         gpu/test_GpuLadder.cpp
         gpu/test_GpuLens.cpp
+        gpu/test_GpuSpots.cpp
         gpu/test_GpuEffects.cpp
         gpu/test_GpuExport.cpp
         gpu/test_GpuPasses.cpp

@@ -121,6 +121,10 @@ std::optional<std::string> ThumbnailCache::developedKey(const fs::path& file,
         masked.nextLocalAdjustmentId = LocalAdjustmentId{next};
         ingredients += localAdjustmentsToJson(masked, StrokeDetail::Digest);
     }
+    if (!state.spots.empty()) {
+        // Only when there are spots, so the keys of spot-free photographs stay what they were.
+        ingredients += spotsDigestJson(state);
+    }
     if (negative != NegativeSettings{}) {
         ingredients += negativeToJson(negative);
     }

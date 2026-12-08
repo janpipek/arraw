@@ -1,6 +1,7 @@
 #include "ThumbnailCache.h"
 #include "support/Fixtures.h"
 #include "support/LocalAdjustmentStates.h"
+#include "support/SpotStates.h"
 #include "support/TempDir.h"
 
 #include <DevelopState.h>
@@ -88,6 +89,23 @@ TEST_CASE("Cache keys follow the file, and developed ones the saved state", "[th
         DevelopState counted = masked;
         counted.nextLocalAdjustmentId = LocalAdjustmentId{9};
         REQUIRE(*ThumbnailCache::developedKey(file, counted) == withMask);
+    }
+    SECTION("the spots change the developed key, and the id counter does not") {
+        DevelopState counted;
+        counted.nextSpotId = SpotId{7};
+        REQUIRE(*ThumbnailCache::developedKey(file, counted) == *developed);
+
+        const DevelopState spotted = test::stateWithSpots();
+        const std::string withSpots = *ThumbnailCache::developedKey(file, spotted);
+        REQUIRE(withSpots != *developed);
+
+        DevelopState later = spotted;
+        later.nextSpotId = SpotId{9};
+        REQUIRE(*ThumbnailCache::developedKey(file, later) == withSpots);
+
+        DevelopState swapped = spotted;
+        std::swap(swapped.spots[0], swapped.spots[1]);
+        REQUIRE(*ThumbnailCache::developedKey(file, swapped) != withSpots);
     }
     SECTION("the strokes of a brush change the key, behind whatever pointers") {
         const DevelopState brushes = test::stateWithBrushes();

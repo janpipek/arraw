@@ -7,13 +7,22 @@
 
 #include <QAbstractButton>
 #include <QCheckBox>
+#include <QCoreApplication>
 #include <QDoubleSpinBox>
+#include <QFrame>
 #include <QLabel>
+#include <QLayout>
 #include <QListView>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QStyle>
+#include <QStyleFactory>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <memory>
 #include <optional>
 #include <string_view>
 #include <vector>
@@ -426,4 +435,146 @@ TEST_CASE("The develop panel forwards the Masks group's edits and choices", "[ap
     REQUIRE(edits.size() == 1);
     CHECK(edits[0].localAdjustments[0].deltas.exposure == Approx(1.0F));
     CHECK(finished == 1);
+}
+
+namespace {
+
+/// A panel hosted as the window hosts it, in a resizable scroll area.
+struct Hosted {
+    Fixture f;
+    QScrollArea scroll;
+
+    Hosted() {
+        f.add(gradient);
+        scroll.setWidget(&f.panel);
+        scroll.setWidgetResizable(true);
+        scroll.setFrameShape(QFrame::NoFrame);
+        scroll.show();
+        resize(1600);
+    }
+
+    ~Hosted() {
+        // The fixture owns the panel, not the scroll area.
+        scroll.takeWidget()->setParent(nullptr);
+    }
+
+    void resize(int height) {
+        scroll.resize(360, height);
+        QCoreApplication::processEvents();
+    }
+
+    [[nodiscard]] int top(const QWidget* widget) const {
+        return widget->mapTo(&f.panel, QPoint()).y();
+    }
+
+    [[nodiscard]] std::vector<int> tops() const {
+        const std::vector<const QWidget*> order{&f.button("maskLinear"), &f.list(),
+                                                &f.button("maskDelete"),
+                                                f.panel.findChild<QLabel*>("maskHint")};
+        std::vector<int> result;
+        for (const QWidget* widget : order) {
+            result.push_back(top(widget));
+        }
+        return result;
+    }
+};
+
+} // namespace
+
+TEST_CASE("The masks tab keeps its order and puts spare height at the bottom",
+          "[app][masks][panel]") {
+    Hosted h;
+    const std::vector<int> tall = h.tops();
+    CHECK(std::is_sorted(tall.begin(), tall.end()));
+    CHECK(std::adjacent_find(tall.begin(), tall.end()) == tall.end());
+    h.resize(2000);
+    CHECK(h.tops() == tall);
+    const QWidget* hint = h.f.panel.findChild<QLabel*>("maskHint");
+    CHECK(h.top(hint) + hint->height() < h.f.panel.height() / 2);
+}
+
+TEST_CASE("The masks list is ten rows tall and shrinks to 5 before the tab scrolls",
+          "[app][masks][panel]") {
+    Hosted h;
+    QListView& list = h.f.list();
+    const int row = list.sizeHintForRow(0);
+    REQUIRE(row > 0);
+    const int frame = 2 * list.frameWidth();
+    CHECK(list.sizeHint().height() == 10 * row + frame);
+    CHECK(list.minimumSizeHint().height() == 5 * row + frame);
+    CHECK(list.height() == list.sizeHint().height());
+
+    const int least = h.f.panel.heightForWidth(h.scroll.viewport()->width());
+    const int spare = list.sizeHint().height() - list.minimumSizeHint().height();
+
+    h.resize(least + spare / 2);
+    CHECK(h.scroll.verticalScrollBar()->maximum() == 0);
+    CHECK(h.scroll.horizontalScrollBar()->maximum() == 0);
+    CHECK(list.height() < list.sizeHint().height());
+    CHECK(list.height() > list.minimumSizeHint().height());
+
+    h.resize(least);
+    CHECK(h.scroll.verticalScrollBar()->maximum() == 0);
+    CHECK(h.scroll.horizontalScrollBar()->maximum() == 0);
+    CHECK(list.height() == list.minimumSizeHint().height());
+    const QWidget* hint = h.f.panel.findChild<QLabel*>("maskHint");
+    CHECK(hint->height() >= hint->heightForWidth(hint->width()));
+
+    h.resize(least - 40);
+    CHECK(h.scroll.verticalScrollBar()->maximum() > 0);
+    CHECK(list.height() == list.minimumSizeHint().height());
+    CHECK(hint->height() >= hint->heightForWidth(hint->width()));
+}
+
+TEST_CASE("The masks list keeps its height from empty to filled at any font size",
+          "[app][masks][panel]") {
+    const std::unique_ptr<QStyle> fusion(QStyleFactory::create("Fusion"));
+    REQUIRE(fusion);
+    for (const int points : {6, 9, 11, 14}) {
+        CAPTURE(points);
+        Hosted h;
+        QListView& list = h.f.list();
+        list.setStyle(fusion.get());
+        QFont font = list.font();
+        font.setPointSize(points);
+        list.setFont(font);
+        h.f.show(DevelopState{});
+        REQUIRE(list.model()->rowCount() == 0);
+        const int empty = list.sizeHint().height();
+        h.f.add(gradient);
+        REQUIRE(list.model()->rowCount() > 0);
+        CHECK(list.sizeHint().height() == empty);
+        CHECK(empty == 10 * list.sizeHintForRow(0) + 2 * list.frameWidth());
+        list.setStyle(nullptr);
+    }
+}
+
+TEST_CASE("With a mask selected the list shrinks to 5 rows before the sliders scroll",
+          "[app][masks][panel]") {
+    Hosted h;
+    h.f.select(0);
+    h.resize(2000);
+    QListView& list = h.f.list();
+    REQUIRE(h.f.shows(h.f.panel.findChild<QWidget*>("maskControls")));
+    CHECK(list.height() == list.sizeHint().height());
+    CHECK(h.f.panel.heightForWidth(h.scroll.viewport()->width()) == -1);
+
+    const int least = h.f.panel.minimumSizeHint().height();
+    const auto checkSliders = [&] {
+        for (const SettingSlider* row : h.f.panel.findChildren<SettingSlider*>()) {
+            if (h.f.shows(row)) {
+                CHECK(row->height() >= row->sizeHint().height());
+            }
+        }
+    };
+
+    h.resize(least);
+    CHECK(h.scroll.verticalScrollBar()->maximum() == 0);
+    CHECK(list.height() == list.minimumSizeHint().height());
+    checkSliders();
+
+    h.resize(least - 40);
+    CHECK(h.scroll.verticalScrollBar()->maximum() > 0);
+    CHECK(list.height() == list.minimumSizeHint().height());
+    checkSliders();
 }

@@ -3,6 +3,7 @@
 #include <ColorEncoding.h>
 #include <DevelopSettings.h>
 #include <LocalAdjustments.h>
+#include <Spots.h>
 
 #include <vector>
 
@@ -11,10 +12,10 @@ namespace arraw {
 /// @brief Everything that says how one photograph is developed.
 ///
 /// Global settings, and the edits that belong to this photograph alone: its local adjustments
-/// (masks) now, spots later. ::arraw::DevelopSettings is the global, descriptor-described part:
-/// what presets, the JSON document and copy-paste between photographs carry. The per-image edits
-/// are siblings of `settings`, as lists with stable ids whose large payloads (a brush's strokes,
-/// later) live in immutable shared storage so that copying a state stays cheap. Culling marks are
+/// (masks) and its spots (ADR 058). ::arraw::DevelopSettings is the global, descriptor-described
+/// part: what presets, the JSON document and copy-paste between photographs carry. The per-image
+/// edits are siblings of `settings`, as lists with stable ids whose large payloads (a brush's
+/// strokes) live in immutable shared storage so that copying a state stays cheap. Culling marks are
 /// not part of it (see ::arraw::PhotoMarks).
 struct DevelopState {
     /// @brief Global photographic settings, the part presets and JSON carry.
@@ -29,6 +30,15 @@ struct DevelopState {
     /// @brief Identity the next added adjustment takes; the counter starts at 1 and never goes
     /// down, so removing an adjustment does not free its id.
     LocalAdjustmentId nextLocalAdjustmentId{1};
+
+    /// @brief Spots of this photograph alone, at most ::arraw::maximumSpots, in the order they are
+    /// applied; each reads the result of those before it (ADR 058).
+    ///
+    /// Not part of a look: copy and paste, presets and the settings JSON leave it alone.
+    std::vector<Spot> spots{};
+
+    /// @brief Identity the next added spot takes; starts at 1 and never goes down.
+    SpotId nextSpotId{1};
 
     friend bool operator==(const DevelopState&, const DevelopState&) = default;
 };
@@ -58,9 +68,9 @@ struct DevelopState {
 
 /// @brief Gives the state a photograph returns to when everything is reset.
 ///
-/// The defaults of its kind (::arraw::defaultStateFor), with no local adjustments, but with the
-/// counter of @p current: identities never go down, so an undo followed by a redo, or a snapshot,
-/// never sees two adjustments with one identity.
+/// The defaults of its kind (::arraw::defaultStateFor), with no local adjustments and no spots, but
+/// with both counters of @p current: identities never go down, so an undo followed by a redo, or a
+/// snapshot, never sees two adjustments, or two spots, with one identity.
 /// @param current State being reset.
 /// @param encoding Encoding the photograph's decoded pixels are in.
 /// @return The state to reset to.
@@ -75,7 +85,9 @@ struct DevelopState {
 /// ::arraw::minimumMaskPosition to ::arraw::maximumMaskPosition; radii within
 /// ::arraw::minimumMaskExtent to ::arraw::maximumMaskRadius; an angle within [-180, 180); a
 /// linear mask's ends at least ::arraw::minimumMaskExtent apart; every number finite; a name
-/// that is valid UTF-8 without control characters or characters XML cannot hold.
+/// that is valid UTF-8 without control characters or characters XML cannot hold. Then the spots
+/// (ADR 058), as the masks: at most ::arraw::maximumSpots; ids that are not zero, not repeated, and
+/// below the counter; each spot by ::arraw::validate(const Spot&).
 /// @param state State to check.
 /// @throws std::invalid_argument naming the first thing that is wrong.
 void validate(const DevelopState& state);

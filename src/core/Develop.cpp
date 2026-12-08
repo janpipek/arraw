@@ -13,6 +13,7 @@
 #include "Resample.h"
 #include "RowBands.h"
 #include "SampleConversion.h"
+#include "SpotRemoval.h"
 #include "StageDriver.h"
 #include "Taps.h"
 #include "TimingTrace.h"
@@ -268,6 +269,11 @@ struct CpuStages {
             }
             return Pixels::owned(applyLens(toRgbaF32(input), plan.lens));
         }
+        case Stage::Spots:
+            // The pass writes in place, so it takes its input: an owned buffer is handed over, a
+            // borrowed rung is cloned, and a borrowed integer source (Denoise and Lens collapsed)
+            // is converted to float, as for the Lens pass.
+            return Pixels::owned(applySpots(std::move(pixels).take(), plan.spots));
         case Stage::Pointwise:
             return Pixels::owned(pointwise(pixels.view(), plan));
         case Stage::Geometry:

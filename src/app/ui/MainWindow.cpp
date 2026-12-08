@@ -27,6 +27,9 @@
 #include "SettingPresentation.h"
 #include "SettingsDialog.h"
 #include "SnapshotModel.h"
+#include "SpotEditing.h"
+#include "SpotOverlay.h"
+#include "SpotPresentation.h"
 #include "StatusLine.h"
 #include "ThumbnailCache.h"
 #include "ThumbnailWorker.h"
@@ -45,6 +48,7 @@
 #include <Shot.h>
 #include <Sidecar.h>
 #include <SnapshotThumbnails.h>
+#include <SpotEdits.h>
 #include <WhiteBalance.h>
 
 #include <QAction>
@@ -121,6 +125,8 @@ const QPoint kEmptyTreeMenuAnchor(8, 8);
 constexpr int adjustmentsTab = 0;
 /// Index of the Masks tab of the develop dock.
 constexpr int masksTab = 1;
+/// Index of the Spots tab of the develop dock.
+constexpr int spotsTab = 2;
 
 /// @brief Tells whether a mask of the state is a brush.
 bool isBrushMask(const DevelopState& state, LocalAdjustmentId id) {
@@ -359,6 +365,22 @@ MainWindow::MainWindow(DebugLog& debugLog, QWidget* parent, PhotoLoader::Decoder
         changeBrush(flipped);
     });
 
+    // The spot mode's keys, as the mask mode's. Never on together with the mask ones: two
+    // enabled shortcuts on one key fire neither.
+    SpotOverlay* spots = &photoView_->spotOverlay();
+    const auto addSpotShortcut = [this](QKeyCombination key, const std::function<void()>& act) {
+        auto* shortcut = new QShortcut(QKeySequence(key), this);
+        shortcut->setEnabled(false);
+        connect(shortcut, &QShortcut::activated, this, act);
+        spotShortcuts_.push_back(shortcut);
+    };
+    addSpotShortcut(QKeyCombination(Qt::Key_Escape), [spots] { spots->escape(); });
+    addSpotShortcut(QKeyCombination(Qt::Key_O), [spots] { spots->toggleMarks(); });
+    addSpotShortcut(QKeyCombination(Qt::Key_Delete), [spots] { spots->deleteSelected(); });
+    addSpotShortcut(QKeyCombination(Qt::Key_Backspace), [spots] { spots->deleteSelected(); });
+    addSpotShortcut(QKeyCombination(Qt::Key_BracketLeft), [this] { stepSpotRadius(-1); });
+    addSpotShortcut(QKeyCombination(Qt::Key_BracketRight), [this] { stepSpotRadius(1); });
+
     // Long enough to coalesce the events of a drag, short enough to feel prompt.
     resizeTimer_.setSingleShot(true);
     resizeTimer_.setInterval(100);
@@ -489,7 +511,7 @@ void MainWindow::buildMenu() {
                 return;
             }
             // A drag under way stops being tracked; the session commits it and takes it back.
-            photoView_->maskOverlay().abandonDrag();
+            abandonOverlayDrags();
             open_->session.undo();
             refreshPanel();
         });
@@ -506,7 +528,7 @@ void MainWindow::buildMenu() {
                 photoView_->cropOverlay().redo();
                 return;
             }
-            photoView_->maskOverlay().abandonDrag();
+            abandonOverlayDrags();
             open_->session.redo();
             refreshPanel();
         });
@@ -552,6 +574,12 @@ void MainWindow::buildMenu() {
     maskAction_->setCheckable(true);
     maskAction_->setEnabled(false);
     connect(maskAction_, &QAction::triggered, this, &MainWindow::setMaskMode);
+    spotAction_ = photoMenu_->addAction(tr("&Spots"));
+    spotAction_->setObjectName("spotAction");
+    spotAction_->setShortcut(QKeySequence(Qt::Key_Q));
+    spotAction_->setCheckable(true);
+    spotAction_->setEnabled(false);
+    connect(spotAction_, &QAction::triggered, this, &MainWindow::setSpotMode);
     photoMenu_->addSeparator();
     const auto addGeometryAction = [this](const QString& name, const QString& text,
                                           const QKeySequence& shortcut, GeometryCommand command) {
@@ -616,6 +644,7 @@ MainWindow::~MainWindow() {
     if (photoView_ != nullptr) {
         // Hiding or deactivating the overlay while the window comes down must not reach it.
         photoView_->maskOverlay().disconnect(this);
+        photoView_->spotOverlay().disconnect(this);
     }
 }
 
@@ -722,6 +751,7 @@ void MainWindow::buildDevelopDock() {
     };
     auto* adjustments = scrolling(developPanel_);
     auto* masks = scrolling(developPanel_->masksPanel());
+    auto* spots = scrolling(developPanel_->spotsPanel());
 
     // The tab follows the mask mode, and choosing one enters or leaves it (ADR 048). The tab
     // bar takes no focus, for the same reason as the scroll areas.
@@ -732,11 +762,19 @@ void MainWindow::buildDevelopDock() {
     developTabs_->setDocumentMode(true);
     developTabs_->addTab(adjustments, tr("Adjustments"));
     developTabs_->addTab(masks, tr("Masks"));
+    developTabs_->addTab(spots, tr("Spots"));
     connect(developTabs_, &QTabWidget::currentChanged, this, [this](int index) {
-        setMaskMode(index == masksTab);
-        // The tab widget has already hidden the Masks page and passed its focus on, to
+        if (index == masksTab) {
+            setMaskMode(true);
+        } else if (index == spotsTab) {
+            setSpotMode(true);
+        } else {
+            leaveMaskMode();
+            leaveSpotMode();
+        }
+        // The tab widget has already hidden the Masks or Spots page and passed its focus on, to
         // the Adjustments controls or the tab bar; keys belong to the photograph.
-        if (index != masksTab && developTabs_->isAncestorOf(QApplication::focusWidget())) {
+        if (index == adjustmentsTab && developTabs_->isAncestorOf(QApplication::focusWidget())) {
             photoView_->setFocus();
         }
     });
@@ -848,6 +886,44 @@ void MainWindow::buildDevelopDock() {
     connect(&overlay, &MaskOverlay::overlayToggled, developPanel_,
             &DevelopPanel::setMaskOverlayShown);
     connect(&overlay, &MaskOverlay::leaveRequested, this, &MainWindow::leaveMaskMode);
+
+    // The Spots group and its overlay speak the same protocol.
+    {
+        QSettings store;
+        spotStyle_ = restoreSpotStyle(store);
+    }
+    developPanel_->setSpotStyle(spotStyle_);
+    photoView_->spotOverlay().setStyle(spotStyle_);
+    developPanel_->setSpotResizer([this](const Spot& spot, float radius) {
+        const auto map = photoView_->spotOverlay().mapping();
+        if (map) {
+            return resizedSpot(spot, radius, *map);
+        }
+        Spot out = spot;
+        out.radius = radius;
+        return out;
+    });
+    connect(developPanel_, &DevelopPanel::spotSelected, this, &MainWindow::selectSpot);
+    connect(developPanel_, &DevelopPanel::spotClicked, this, [this] {
+        if (photoView_->isSpotMode()) {
+            photoView_->spotOverlay().setFocus();
+        }
+    });
+    connect(developPanel_, &DevelopPanel::spotStyleChanged, this, &MainWindow::setSpotStyle);
+    connect(developPanel_, &DevelopPanel::spotMarksToggled, &photoView_->spotOverlay(),
+            &SpotOverlay::setMarksShown);
+    SpotOverlay& spotOverlay = photoView_->spotOverlay();
+    connect(&spotOverlay, &SpotOverlay::editStarted, this, &MainWindow::beginEdit);
+    connect(&spotOverlay, &SpotOverlay::stateEdited, this, &MainWindow::updateEdit);
+    connect(&spotOverlay, &SpotOverlay::editFinished, this,
+            [this] { finishEdit(EditOrigin::Edit); });
+    connect(&spotOverlay, &SpotOverlay::editCancelled, this, &MainWindow::cancelEdit);
+    connect(&spotOverlay, &SpotOverlay::spotSelected, this, &MainWindow::selectSpot);
+    connect(&spotOverlay, &SpotOverlay::marksToggled, developPanel_,
+            &DevelopPanel::setSpotMarksShown);
+    connect(&spotOverlay, &SpotOverlay::leaveRequested, this, &MainWindow::leaveSpotMode);
+    connect(&spotOverlay, &SpotOverlay::refused, this,
+            [this](const QString& message) { statusLine_->showMessage(message, 6000); });
 
     // The Crop group asks for what the menu and keys ask for; its button and the
     // action stay in step whoever flipped them.
@@ -1008,11 +1084,12 @@ void MainWindow::setMaskMode(bool masking) {
         return;
     }
     if (!editable() || photoView_->isMaskMode()) {
-        showMaskMode();
+        showModes();
         return;
     }
-    // Keeping the crop, as pressing C again does.
+    // Keeping the crop, as pressing C again does; the spot mode's keys go off first.
     leaveCropMode(true);
+    leaveSpotMode();
     guarded([this] {
         developPanel_->finishPendingEdit();
         setPicking(false);
@@ -1022,12 +1099,120 @@ void MainWindow::setMaskMode(bool masking) {
         }
         syncMasks();
     });
-    showMaskMode();
+    showModes();
 }
 
-void MainWindow::showMaskMode() {
+void MainWindow::setSpotMode(bool spotting) {
+    if (!spotting) {
+        leaveSpotMode();
+        return;
+    }
+    if (!editable() || photoView_->isSpotMode()) {
+        showModes();
+        return;
+    }
+    // Keeping the crop; the mask mode's keys go off before the spot mode's come on.
+    leaveCropMode(true);
+    leaveMaskMode();
+    guarded([this] {
+        developPanel_->finishPendingEdit();
+        setPicking(false);
+        photoView_->setSpotMode(true);
+        for (QShortcut* shortcut : spotShortcuts_) {
+            shortcut->setEnabled(true);
+        }
+        photoView_->spotOverlay().setMarksShown(true);
+        developPanel_->setSpotMarksShown(true);
+        syncSpots();
+    });
+    showModes();
+}
+
+void MainWindow::leaveSpotMode() {
+    if (!photoView_->isSpotMode()) {
+        showModes();
+        return;
+    }
+    // A gesture under way is dropped with its edit.
+    photoView_->spotOverlay().cancelGesture();
+    photoView_->setSpotMode(false);
+    showModes();
+    for (QShortcut* shortcut : spotShortcuts_) {
+        shortcut->setEnabled(false);
+    }
+}
+
+void MainWindow::selectSpot(std::optional<SpotId> id) {
+    spotSelection_ =
+        open_ ? reconciledSpotSelection(open_->session.photo().state(), id) : std::nullopt;
+    photoView_->spotOverlay().setSelection(spotSelection_);
+    developPanel_->setSelectedSpot(spotSelection_);
+}
+
+void MainWindow::setSpotStyle(const SpotStyle& style) {
+    spotStyle_ = style;
+    developPanel_->setSpotStyle(style);
+    photoView_->spotOverlay().setStyle(style);
+    QSettings store;
+    saveSpotStyle(style, store);
+}
+
+void MainWindow::stepSpotRadius(int steps) {
+    SpotOverlay& overlay = photoView_->spotOverlay();
+    if (overlay.isDragging()) {
+        return;
+    }
+    if (spotSelection_ && open_) {
+        if (overlay.resizeSelected(steps)) {
+            if (const Spot* spot = findSpot(open_->session.photo().state(), *spotSelection_)) {
+                SpotStyle style = spotStyle_;
+                style.radius = spot->radius;
+                setSpotStyle(style);
+            }
+        }
+        return;
+    }
+    SpotStyle style = spotStyle_;
+    style.radius = steppedSpotRadius(style.radius, steps);
+    setSpotStyle(style);
+}
+
+void MainWindow::syncSpots() {
+    if (!open_) {
+        return;
+    }
+    const DevelopState& state = shownPhoto().state();
+    spotSelection_ = reconciledSpotSelection(state, spotSelection_);
+    std::optional<SourceShape> source;
+    if (open_->decoded) {
+        // The frame size was set by syncMasks.
+        source = shapeOf(*open_->decoded);
+    }
+    SpotOverlay& overlay = photoView_->spotOverlay();
+    overlay.setScene(state, source);
+    overlay.setLens(lensView().correction);
+    overlay.setSelection(spotSelection_);
+    developPanel_->setSelectedSpot(spotSelection_);
+}
+
+void MainWindow::abandonOverlayDrags() {
+    photoView_->maskOverlay().abandonDrag();
+    photoView_->spotOverlay().abandonDrag();
+}
+
+void MainWindow::cancelOverlayGestures() {
+    photoView_->maskOverlay().cancelGesture();
+    photoView_->spotOverlay().cancelGesture();
+}
+
+bool MainWindow::inOverlayMode() const {
+    return photoView_->isMaskMode() || photoView_->isSpotMode();
+}
+
+void MainWindow::showModes() {
     maskAction_->setChecked(photoView_->isMaskMode());
-    // The snapshot panel rests in the mask mode, where Esc and Delete are the mode's.
+    spotAction_->setChecked(photoView_->isSpotMode());
+    // The snapshot panel rests in the mask and spot modes, where Esc and Delete are the mode's.
     updateSnapshotPanel();
     if (developTabs_ == nullptr) {
         return;
@@ -1036,16 +1221,19 @@ void MainWindow::showMaskMode() {
     const QSignalBlocker blocker(developTabs_);
     // Hiding the Masks page would pass its focus on to the Adjustments controls, and keys would
     // stop reaching the photograph (ADR 040).
-    if (!photoView_->isMaskMode() &&
-        developTabs_->widget(masksTab)->isAncestorOf(QApplication::focusWidget())) {
+    QWidget* focus = QApplication::focusWidget();
+    if ((!photoView_->isMaskMode() && developTabs_->widget(masksTab)->isAncestorOf(focus)) ||
+        (!photoView_->isSpotMode() && developTabs_->widget(spotsTab)->isAncestorOf(focus))) {
         photoView_->setFocus();
     }
-    developTabs_->setCurrentIndex(photoView_->isMaskMode() ? masksTab : adjustmentsTab);
+    developTabs_->setCurrentIndex(photoView_->isMaskMode()   ? masksTab
+                                  : photoView_->isSpotMode() ? spotsTab
+                                                             : adjustmentsTab);
 }
 
 void MainWindow::leaveMaskMode() {
     if (!photoView_->isMaskMode()) {
-        showMaskMode();
+        showModes();
         return;
     }
     // A gesture under way is dropped with its edit.
@@ -1053,7 +1241,7 @@ void MainWindow::leaveMaskMode() {
     photoView_->maskOverlay().setTool(MaskTool::None);
     developPanel_->setMaskTool(MaskTool::None);
     photoView_->setMaskMode(false);
-    showMaskMode();
+    showModes();
     for (QShortcut* shortcut : maskShortcuts_) {
         shortcut->setEnabled(false);
     }
@@ -1137,6 +1325,7 @@ void MainWindow::setPicking(bool picking) {
     picking_ = picking && editable() && !photoView_->isCropMode();
     if (picking_) {
         leaveMaskMode();
+        leaveSpotMode();
     }
     developPanel_->setPicking(picking_);
     cancelPickShortcut_->setEnabled(picking_);
@@ -1152,8 +1341,9 @@ void MainWindow::setCropMode(bool cropping) {
         cropAction_->setChecked(photoView_->isCropMode());
         return;
     }
-    // A mask gesture under way is dropped, and the mode left (ADR 040, ADR 044).
+    // A mask or spot gesture under way is dropped, and the mode left (ADR 040, ADR 044).
     leaveMaskMode();
+    leaveSpotMode();
     guarded([this] {
         developPanel_->finishPendingEdit();
         setPicking(false);
@@ -1618,7 +1808,7 @@ void MainWindow::goToHistoryRow(const QModelIndex& row) {
         if (open_->session.history().size() != steps || step == open_->session.position()) {
             return;
         }
-        photoView_->maskOverlay().abandonDrag();
+        abandonOverlayDrags();
         open_->session.goTo(step);
         refreshPanel();
     });
@@ -1725,7 +1915,7 @@ void MainWindow::updateSnapshotPanel() {
     }
     const bool pixels = hasPixels();
     // The mask mode and the crop mode have Esc and Delete of their own.
-    const bool quiet = pixels && !photoView_->isCropMode() && !photoView_->isMaskMode();
+    const bool quiet = pixels && !photoView_->isCropMode() && !inOverlayMode();
     snapshotPanel_->setEnabled(quiet);
     const bool busy = open_ && open_->structuralTicket.has_value();
     const std::size_t unreadable = open_ ? open_->session.unreadableSnapshots() : 0;
@@ -1750,7 +1940,7 @@ void MainWindow::updateSnapshotPanel() {
 }
 
 void MainWindow::startPreview(SnapshotId id) {
-    if (!hasPixels() || photoView_->isCropMode() || photoView_->isMaskMode()) {
+    if (!hasPixels() || photoView_->isCropMode() || inOverlayMode()) {
         syncSnapshotSelection();
         return;
     }
@@ -1804,13 +1994,13 @@ void MainWindow::closePreview(bool refresh) {
 }
 
 void MainWindow::restoreSnapshot(SnapshotId id) {
-    if (!hasPixels() || photoView_->isCropMode() || photoView_->isMaskMode()) {
+    if (!hasPixels() || photoView_->isCropMode() || inOverlayMode()) {
         return;
     }
     closePreview(false);
     guarded([this, id] {
         developPanel_->finishPendingEdit();
-        photoView_->maskOverlay().abandonDrag();
+        abandonOverlayDrags();
         open_->session.restoreSnapshot(id);
         refreshPanel();
     });
@@ -1880,7 +2070,7 @@ bool mayChangeSnapshots(bool pixels, bool busy, bool cropping, bool masking) {
 void MainWindow::createSnapshot() {
     if (!open_ ||
         !mayChangeSnapshots(hasPixels(), open_->structuralTicket.has_value(),
-                            photoView_->isCropMode(), photoView_->isMaskMode()) ||
+                            photoView_->isCropMode(), inOverlayMode()) ||
         previewing()) {
         return;
     }
@@ -1922,7 +2112,7 @@ void MainWindow::renameSelectedSnapshot() {
     const auto id = selectedSnapshot();
     if (!id || !open_ ||
         !mayChangeSnapshots(hasPixels(), open_->structuralTicket.has_value(),
-                            photoView_->isCropMode(), photoView_->isMaskMode())) {
+                            photoView_->isCropMode(), inOverlayMode())) {
         return;
     }
     const Snapshot* snapshot = open_->session.snapshots().find(*id);
@@ -1948,7 +2138,7 @@ void MainWindow::deleteSelectedSnapshot() {
     const auto id = selectedSnapshot();
     if (!id || !open_ ||
         !mayChangeSnapshots(hasPixels(), open_->structuralTicket.has_value(),
-                            photoView_->isCropMode(), photoView_->isMaskMode())) {
+                            photoView_->isCropMode(), inOverlayMode())) {
         return;
     }
     const SnapshotCollection& collection = open_->session.snapshots();
@@ -1991,7 +2181,7 @@ void MainWindow::deleteSelectedSnapshot() {
 void MainWindow::discardUnreadableSnapshots() {
     if (!open_ || open_->session.unreadableSnapshots() == 0 ||
         !mayChangeSnapshots(hasPixels(), open_->structuralTicket.has_value(),
-                            photoView_->isCropMode(), photoView_->isMaskMode())) {
+                            photoView_->isCropMode(), inOverlayMode())) {
         return;
     }
     const std::uint64_t serial = open_->serial;
@@ -2221,7 +2411,7 @@ void MainWindow::resetAllSettings() {
         developPanel_->finishPendingEdit();
         // A stroke under way is committed now, so that the reset is its own step and Cancel
         // leaves nothing open.
-        photoView_->maskOverlay().abandonDrag();
+        abandonOverlayDrags();
         if (open_->session.editing()) {
             open_->session.commit();
             refreshPanel();
@@ -2233,10 +2423,11 @@ void MainWindow::resetAllSettings() {
         }
         const QString file = toQString(photo.path().filename());
         const std::size_t masks = photo.state().localAdjustments.size();
+        const std::size_t spots = photo.state().spots.size();
         const bool lens = photo.negative().lens.any();
         bool confirmed = false;
         if (resetPrompts_.confirm) {
-            confirmed = resetPrompts_.confirm(file, masks, lens);
+            confirmed = resetPrompts_.confirm(file, masks, spots, lens);
         } else {
             QString text = tr("Reset all settings of %1?").arg(file);
             if (masks > 0 && lens) {
@@ -2247,6 +2438,10 @@ void MainWindow::resetAllSettings() {
                     " " + tr("This also removes its %n mask(s).", nullptr, static_cast<int>(masks));
             } else if (lens) {
                 text += " " + tr("This also turns off lens corrections.");
+            }
+            if (spots > 0) {
+                text +=
+                    " " + tr("This also removes its %n spot(s).", nullptr, static_cast<int>(spots));
             }
             QMessageBox box(QMessageBox::Question, tr("Reset All Settings"), text,
                             QMessageBox::NoButton, this);
@@ -2299,7 +2494,7 @@ void MainWindow::pasteSettings() {
     guarded([this] {
         developPanel_->finishPendingEdit();
         // A stroke under way is committed by the session, then the paste is its own step.
-        photoView_->maskOverlay().abandonDrag();
+        abandonOverlayDrags();
         const Photo& photo = open_->session.photo();
         AppliedLook applied = withLook(photo, clipboard_->look, clipboard_->sections);
         if (lensDatabase_ == nullptr && applied.negative.lens.any() &&
@@ -2371,7 +2566,7 @@ void MainWindow::editGeometry(const GeometryCommand& command) {
     guarded([this, &command] {
         developPanel_->finishPendingEdit();
         // A stroke under way is committed by the session, then the turn is its own step.
-        photoView_->maskOverlay().abandonDrag();
+        abandonOverlayDrags();
         const Photo& photo = open_->session.photo();
         open_->session.setState(command.state(photo.metadata(), photo.state()));
         refreshPanel();
@@ -2433,7 +2628,7 @@ void MainWindow::guarded(const std::function<void()>& action) {
     } catch (const std::exception& error) {
         const QString message = QString::fromUtf8(error.what());
         // The edit is about to be cancelled, whatever the overlay was tracking.
-        photoView_->maskOverlay().abandonDrag();
+        abandonOverlayDrags();
         if (photoView_->isCropMode()) {
             // The crop on screen can no longer be kept in step with the session.
             closeCropOverlay();
@@ -2483,6 +2678,7 @@ void MainWindow::refreshPanel(std::chrono::milliseconds renderDelay) {
     const detail::TimingSpan timing("window.panel");
     showPanel();
     syncMasks();
+    syncSpots();
     updateHistoryActions();
     // A preview shows a look the save would not store: it waits for the preview to close.
     saveAction_->setEnabled(!previewing() && open_->session.hasUnsavedChanges());
@@ -2922,7 +3118,7 @@ void MainWindow::sidecarChangedOnDisk(const QString& primary) {
     // The active settings or the saved base changed elsewhere.
     leaveCropMode(true);
     // A gesture under way belongs to the state being replaced.
-    photoView_->maskOverlay().cancelGesture();
+    cancelOverlayGestures();
     try {
         developPanel_->finishPendingEdit();
     } catch (const std::exception&) {
@@ -3404,7 +3600,7 @@ bool MainWindow::confirmLeavingPhoto() {
         return true;
     }
     leaveCropMode(true);
-    photoView_->maskOverlay().cancelGesture();
+    cancelOverlayGestures();
     try {
         developPanel_->finishPendingEdit();
     } catch (const std::exception&) {
@@ -3755,7 +3951,10 @@ void MainWindow::showPhoto(OpenDocument document) {
     // The mode and the selection belong to the photograph being left; a gesture under way
     // leaves no step.
     leaveMaskMode();
+    leaveSpotMode();
     maskSelection_.reset();
+    spotSelection_.reset();
+    developPanel_->setSelectedSpot(std::nullopt);
     setPicking(false);
     // The shot just left shows its saved settings again, not the edits that were abandoned.
     filmStrip_->releaseLiveThumbnail();
@@ -3885,7 +4084,7 @@ void MainWindow::chooseNegative(const NegativeSettings& negative) {
     }
     guarded([this, &negative] {
         developPanel_->finishPendingEdit();
-        photoView_->maskOverlay().abandonDrag();
+        abandonOverlayDrags();
         // A correction turned on records the lens it was matched to in the same step; the session
         // does that.
         open_->session.setNegative(negative);
@@ -4031,8 +4230,11 @@ void MainWindow::closePhoto() {
         closeCropOverlay();
     }
     leaveMaskMode();
+    leaveSpotMode();
     maskSelection_.reset();
+    spotSelection_.reset();
     developPanel_->setSelectedMask(std::nullopt);
+    developPanel_->setSelectedSpot(std::nullopt);
     setPicking(false);
     filmStrip_->releaseLiveThumbnail();
     filmStrip_->clearActive();
@@ -4067,6 +4269,7 @@ void MainWindow::updateEditingActions() {
     exportPresetMenu_->menuAction()->setEnabled(hasPixels() && !previewing());
     cropAction_->setEnabled(ready);
     maskAction_->setEnabled(ready);
+    spotAction_->setEnabled(ready);
     copyAction_->setEnabled(ready);
     updatePasteAction();
     for (QAction* action : geometryActions_) {

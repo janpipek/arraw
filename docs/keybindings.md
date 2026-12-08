@@ -38,6 +38,7 @@ its rows from *Planned* to *Current* in the same change that wires them.
 | `F12` | Hide panels (lights-out) | View menu |
 | `J` | Toggle the clipping overlay (highlights and shadows); remembered | View menu |
 | `M` | Masks tab and its on-image controls (toggle) | Photo menu |
+| `Q` | Spots tab and its on-image controls (toggle) | Photo menu |
 
 ### Mask mode
 
@@ -47,13 +48,31 @@ another widget has the focus (a slider's value field keeps typed characters).
 | Key | Action |
 |---|---|
 | `O` | Toggle the mask tint |
-| `Space` (hold) with a drag | Pan the view |
 | `Delete` / `Backspace` | Delete the selected mask |
 | `Esc` | Cancel the gesture under way; else, on a selected brush, deselect it; else disarm the tool; else leave the mask mode |
 | `[` / `]` | Brush smaller / larger (÷ / × 1.25) while the brush is armed |
 | `{` / `}` (`Shift+[` / `Shift+]` on a US layout) | Brush softer / harder (∓ 10 % hardness) while the brush is armed |
 | `E` | Flip the brush's Erase toggle while the brush is armed |
 | `Alt` (held at the press) | Erase with this stroke (paint when Erase is on); on some Linux desktops `Alt` with a drag moves the window, so use `E` or the Erase button |
+
+`Space` (hold) with a drag pans the view; the overlay handles it, so it needs the focus.
+
+### Spot mode
+
+Window-level shortcuts, on in the spot mode only; they fire whether the photograph or
+another widget has the focus (a slider's value field keeps typed characters).
+
+| Key | Action |
+|---|---|
+| `O` | Show or hide the spots' circles; they are shown again on entering the mode, or by a press on the photograph |
+| `Delete` / `Backspace` | Delete the selected spot; with the circles hidden it shows them and does not delete |
+| `Esc` | Cancel the gesture under way; else deselect the spot; else leave the spot mode |
+| `[` / `]` | The selected spot smaller / larger (÷ / × 1.25), one history step per press; with none selected, the radius of the next spot; with the circles hidden and a spot selected, the first press only shows them |
+
+Handled by the overlay, so it needs the focus: `Space` (hold) with a drag pans the view.
+
+With the mouse, a click on the photograph places a spot, a drag on a spot's dot or circle moves it,
+a drag elsewhere pans, and the wheel zooms.
 
 ### Snapshots panel
 
@@ -104,7 +123,6 @@ Zoom also follows the scroll wheel; pan with middle-button drag (`Alt`+drag is t
 
 | Key | Action |
 |---|---|
-| `Q` | Spots tab and its on-image controls |
 | `Enter` | Commit the active tool |
 | `Esc` | Cancel the active tool |
 | `X` | Swap crop orientation (while cropping) |

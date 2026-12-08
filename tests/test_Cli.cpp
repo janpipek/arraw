@@ -9,6 +9,7 @@
 #include "support/LensFixtures.h"
 #include "support/Lensfun.h"
 #include "support/LocalAdjustmentStates.h"
+#include "support/SpotStates.h"
 #include "support/TempDir.h"
 
 #include <ConfigDirectory.h>
@@ -3163,6 +3164,69 @@ TEST_CASE("Info reports a mask it had to drop, and lists the others", "[cli][inf
     REQUIRE_THAT(result.out, !ContainsSubstring("brush"));
     REQUIRE_THAT(result.err, ContainsSubstring("mask 2 (id 9, brush) was dropped"));
     REQUIRE_THAT(result.err, ContainsSubstring("brush"));
+}
+
+TEST_CASE("Info counts the spots a sidecar holds, after the masks", "[cli][info][spots]") {
+    const test::TempDir directory;
+    const auto raw = copyRaw(directory, "frame.dng");
+    REQUIRE_THAT(invoke({"info", raw.string()}).out, !ContainsSubstring("  spots:"));
+
+    const DevelopState spotted = test::stateWithSpots();
+    DevelopState both = test::stateWithMasks();
+    both.spots = spotted.spots;
+    both.nextSpotId = spotted.nextSpotId;
+    writeSidecar(openPhoto(raw).with(both));
+    const auto result = invoke({"info", raw.string()});
+    REQUIRE(result.code == cli::Success);
+    REQUIRE_THAT(result.out, ContainsSubstring("  spots: 2\n"));
+    REQUIRE(result.out.find("local adjustments") < result.out.find("  spots: 2\n"));
+    REQUIRE(result.err.empty());
+    REQUIRE_THAT(invoke({"info", "--no-sidecar", raw.string()}).out,
+                 !ContainsSubstring("  spots:"));
+
+    writeSidecar(openPhoto(raw).with(spotted));
+    REQUIRE_THAT(invoke({"info", raw.string()}).out,
+                 ContainsSubstring("  develop settings: defaults\n  spots: 2\n"));
+    REQUIRE_THAT(invoke({"info", "--no-sidecar", raw.string()}).out,
+                 !ContainsSubstring("  spots:"));
+}
+
+TEST_CASE("Info --json counts the spots and gives no geometry", "[cli][info][spots]") {
+    const test::TempDir directory;
+    const auto raw = copyRaw(directory, "frame.dng");
+    writeSidecar(openPhoto(raw).with(test::stateWithSpots()));
+
+    const auto file = firstFile(invoke({"info", "--json", raw.string()}).out);
+    REQUIRE(file.value("spotCount").toInt() == 2);
+    REQUIRE(!file.contains("spots"));
+
+    const auto bare = firstFile(invoke({"info", "--json", "--no-sidecar", raw.string()}).out);
+    REQUIRE(bare.contains("spotCount"));
+    REQUIRE(bare.value("spotCount").toInt() == 0);
+}
+
+TEST_CASE("Info reports a spot it had to drop, and counts the others", "[cli][info][spots]") {
+    const test::TempDir directory;
+    const auto raw = copyRaw(directory, "frame.dng");
+    writeSidecar(openPhoto(raw).with(test::stateWithSpots()));
+    std::string text;
+    {
+        std::ifstream stream(directory.file("frame.xmp"), std::ios::binary);
+        text.assign(std::istreambuf_iterator<char>(stream), {});
+    }
+    const std::string smudge =
+        R"(<rdf:li rdf:parseType="Resource"><arraw:id>9</arraw:id><arraw:mode>smudge</arraw:mode><arraw:destinationX>0.5</arraw:destinationX><arraw:destinationY>0.5</arraw:destinationY><arraw:sourceX>0.6</arraw:sourceX><arraw:sourceY>0.5</arraw:sourceY><arraw:radius>0.02</arraw:radius><arraw:feather>0.5</arraw:feather></rdf:li>)";
+    const auto end = text.find("</arraw:spots>");
+    REQUIRE(end != std::string::npos);
+    const auto at = text.rfind("</rdf:Seq>", end);
+    REQUIRE(at != std::string::npos);
+    text.insert(at, smudge);
+    std::ofstream(directory.file("frame.xmp"), std::ios::binary) << text;
+
+    const auto result = invoke({"info", raw.string()});
+    REQUIRE(result.code == cli::Success);
+    REQUIRE_THAT(result.out, ContainsSubstring("  spots: 2\n"));
+    REQUIRE_THAT(result.err, ContainsSubstring("spot 3 (id 9) was dropped"));
 }
 
 TEST_CASE("Info describes a brush by its strokes and points", "[cli][info][local][brush]") {

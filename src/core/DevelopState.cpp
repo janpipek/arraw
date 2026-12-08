@@ -19,6 +19,7 @@ arraw::DevelopState arraw::defaultStateFor(const ColorEncoding& encoding) {
 arraw::DevelopState arraw::resetState(const DevelopState& current, const ColorEncoding& encoding) {
     DevelopState state = defaultStateFor(encoding);
     state.nextLocalAdjustmentId = current.nextLocalAdjustmentId;
+    state.nextSpotId = current.nextSpotId;
     return state;
 }
 
@@ -57,6 +58,37 @@ void arraw::validate(const DevelopState& state) {
         } catch (const std::invalid_argument& problem) {
             throw std::invalid_argument(std::format("local adjustment {} (id {}): {}", i + 1,
                                                     adjustment.id.value, problem.what()));
+        }
+    }
+    if (state.nextSpotId.value == 0) {
+        throw std::invalid_argument("the spot counter starts at 1, not 0");
+    }
+    if (state.spots.size() > maximumSpots) {
+        throw std::invalid_argument(std::format("a photograph holds at most {} spots, not {}",
+                                                maximumSpots, state.spots.size()));
+    }
+    for (std::size_t i = 0; i < state.spots.size(); ++i) {
+        const Spot& spot = state.spots[i];
+        if (spot.id.value == 0) {
+            throw std::invalid_argument(
+                std::format("spot {} has the id 0, which names none", i + 1));
+        }
+        if (spot.id >= state.nextSpotId) {
+            throw std::invalid_argument(
+                std::format("spot {} has the id {}, not below the counter {}", i + 1, spot.id.value,
+                            state.nextSpotId.value));
+        }
+        const bool repeated =
+            std::any_of(state.spots.begin(), state.spots.begin() + static_cast<std::ptrdiff_t>(i),
+                        [&](const Spot& earlier) { return earlier.id == spot.id; });
+        if (repeated) {
+            throw std::invalid_argument(std::format("the spot id {} is used twice", spot.id.value));
+        }
+        try {
+            validate(spot);
+        } catch (const std::invalid_argument& problem) {
+            throw std::invalid_argument(
+                std::format("spot {} (id {}): {}", i + 1, spot.id.value, problem.what()));
         }
     }
 }

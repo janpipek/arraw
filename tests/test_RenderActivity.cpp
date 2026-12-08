@@ -190,6 +190,7 @@ TEST_CASE("Steps are worded in British English", "[app][progress]") {
     CHECK(renderStepText(ProgressStep::Decode) == QString::fromUtf8("Decoding…"));
     CHECK(renderStepText(ProgressStep::Denoise) == QString::fromUtf8("Reducing noise…"));
     CHECK(renderStepText(ProgressStep::Pointwise) == QString::fromUtf8("Developing…"));
+    CHECK(renderStepText(ProgressStep::Spots).contains("spots"));
     CHECK(renderStepText(ProgressStep::Context).contains("Analysing"));
     CHECK(renderStepText(ProgressStep::Coverage) == QString::fromUtf8("Painting brush masks…"));
 }

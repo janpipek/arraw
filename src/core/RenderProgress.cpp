@@ -148,10 +148,11 @@ detail::StepWeights detail::renderStepWeights(const ProcessingPlan& plan,
     };
     try {
         at(ProgressStep::Denoise) = sumOf(denoiseLoopWeights(plan.denoise, source));
+        at(ProgressStep::Spots) = sumOf(spotLoopWeights(plan.spots, source));
         at(ProgressStep::Context) = sumOf(presenceLoopWeights(plan.pointwise.presence, source));
         at(ProgressStep::Coverage) = sumOf(coverageUnitWeights(plan.pointwise.local, residency));
     } catch (const std::exception&) {
-        // Only an allocation can fail here; the pass itself would say so.
+        // An allocation, or a spot the pass refuses: the pass itself would say so.
     }
     if (plan.lens.active()) {
         at(ProgressStep::Lens) = lensCostPerPixel(plan.lens.correction) * pixelsOf(source);

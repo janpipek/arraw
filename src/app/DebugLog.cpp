@@ -78,6 +78,10 @@ QString noticeName(Notice notice) {
         return QStringLiteral("SidecarUnreadable");
     case Notice::SnapshotDamaged:
         return QStringLiteral("SnapshotDamaged");
+    case Notice::SpotDropped:
+        return QStringLiteral("SpotDropped");
+    case Notice::SpotFieldIgnored:
+        return QStringLiteral("SpotFieldIgnored");
     case Notice::ExifUnreadable:
         return QStringLiteral("ExifUnreadable");
     case Notice::NoPhotographs:

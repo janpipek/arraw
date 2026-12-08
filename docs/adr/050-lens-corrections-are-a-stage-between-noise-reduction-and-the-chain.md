@@ -630,3 +630,10 @@ The ADRs that call vignetting a switch gain a line each: 022 (the dragged
 negative, and the session recording the match at commit), 030 (`lensVignetting`
 holds a number), 045 (an amount change resumes as a toggle does) and 049 (§7:
 two switches and an amount).
+
+## Amendment, 2026-12-02: spots run after Lens
+
+[ADR 058](058-spots-are-anchored-to-the-sensor-and-removed-in-a-stage-after-the-lens.md) replaces §7's "Spots, later: in the sensor frame, as a stage before Lens". Spots stay in the
+sensor frame, but are removed by `Stage::Spots` **after** Lens and before the chain, with each
+centre mapped forward as a brush dab is. Before Lens, vignetting and lateral CA would differ between
+a source and a destination at different field positions.

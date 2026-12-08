@@ -141,6 +141,7 @@ ProcessingPlan arraw::planFor(const Photo& photo, const LensCorrection& lens,
     // What the file declares is its full resolution: one sensor pixel a pixel.
     auto plan = planFor(photo.metadata().encoding, photo.state());
     plan.lens = LensPlan{lens};
+    plan.spots = spotsPlanFor(photo.state(), lens);
     plan.pointwise.local = localPlanFor(photo.state(), photo.metadata().size, brushFrameOf(lens));
     plan.pointwise.presence =
         presencePlanFor(photo.state().settings.presence, photo.metadata().encoding, 1.0,
@@ -157,6 +158,7 @@ ProcessingPlan arraw::planFor(const ImageBuffer& source, const DevelopState& sta
     const detail::TimingSpan timing("develop.plan");
     auto plan = planFor(source.encoding(), state, source.pixelScale());
     plan.lens = LensPlan{lens};
+    plan.spots = spotsPlanFor(state, lens);
     plan.pointwise.local = localPlanFor(state, source.size(), brushFrameOf(lens));
     plan.pointwise.presence =
         presencePlanFor(state.settings.presence, source.encoding(), source.pixelScale(),

@@ -6,6 +6,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <span>
 #include <string>
 #include <vector>
 
@@ -23,13 +24,13 @@ TEST_CASE("The GPU render digest", "[.digest]") {
     DigestWriter writer(path);
     const auto sources = digestSources();
     const auto requests = digestRequests();
-    const auto run = [&](const std::vector<DigestState>& states) {
+    const auto run = [&](const std::vector<DigestState>& states, std::span<const Stage> stops) {
         for (const auto& source : sources) {
             for (const auto& state : states) {
                 for (const auto& request : requests) {
                     const std::string base =
                         "gpu/" + source.name + "/" + state.name + "/" + request.name;
-                    for (const Stage stop : digestStages) {
+                    for (const Stage stop : stops) {
                         writer.render(base + "/until-" + digestStageName(stop), [&] {
                             return developOnGpu(context, source.buffer, state.state,
                                                 LensCorrection{}, stop, request.request)
@@ -44,7 +45,9 @@ TEST_CASE("The GPU render digest", "[.digest]") {
             }
         }
     };
-    run(digestStates());
+    run(digestStates(), digestStages);
     // Appended after the matrix above, whose lines stay as they were.
-    run(digestMaskStates());
+    run(digestMaskStates(), digestStages);
+    // Appended after the masks, with the Spots boundary too.
+    run(digestSpotStates(), digestSpotStages);
 }

@@ -3,6 +3,7 @@
 #include "ClippingMask.h"
 #include "CropOverlay.h"
 #include "MaskOverlay.h"
+#include "SpotOverlay.h"
 
 #include <QCursor>
 #include <QMouseEvent>
@@ -40,15 +41,21 @@ PhotoView::PhotoView(QWidget* parent) : QWidget(parent) {
     crop_->hide();
     mask_ = new MaskOverlay(this);
     mask_->hide();
+    spot_ = new SpotOverlay(this);
+    spot_->hide();
     updateCursor();
 }
 
-void PhotoView::showOverlay(QWidget* shown, QWidget* hidden) {
+void PhotoView::showOverlay(QWidget* shown) {
     // The view takes the focus before an overlay hides: hiding the focused widget would pass
     // the focus on to the next one in the chain, such as a spin box of the panel, which would
     // then take the keys meant for the window (C, M, Ctrl+Z).
-    const bool focused = hidden->hasFocus();
-    if (!hidden->isHidden()) {
+    for (QWidget* hidden : {static_cast<QWidget*>(crop_), static_cast<QWidget*>(mask_),
+                            static_cast<QWidget*>(spot_)}) {
+        if (hidden == shown || hidden->isHidden()) {
+            continue;
+        }
+        const bool focused = hidden->hasFocus();
         setFocusProxy(nullptr);
         if (focused) {
             setFocus();
@@ -70,7 +77,7 @@ void PhotoView::setCropMode(bool cropping) {
     }
     crop_->setGeometry(rect());
     if (cropping) {
-        showOverlay(crop_, mask_);
+        showOverlay(crop_);
         return;
     }
     const bool focused = crop_->hasFocus();
@@ -91,7 +98,7 @@ void PhotoView::setMaskMode(bool masking) {
     }
     mask_->setGeometry(rect());
     if (masking) {
-        showOverlay(mask_, crop_);
+        showOverlay(mask_);
         return;
     }
     const bool focused = mask_->hasFocus();
@@ -104,6 +111,27 @@ void PhotoView::setMaskMode(bool masking) {
 
 bool PhotoView::isMaskMode() const {
     return !mask_->isHidden();
+}
+
+void PhotoView::setSpotMode(bool spotting) {
+    if (spotting == isSpotMode()) {
+        return;
+    }
+    spot_->setGeometry(rect());
+    if (spotting) {
+        showOverlay(spot_);
+        return;
+    }
+    const bool focused = spot_->hasFocus();
+    setFocusProxy(nullptr);
+    if (focused) {
+        setFocus();
+    }
+    spot_->hide();
+}
+
+bool PhotoView::isSpotMode() const {
+    return !spot_->isHidden();
 }
 
 void PhotoView::panBy(QPointF delta) {
@@ -291,6 +319,7 @@ void PhotoView::resizeEvent(QResizeEvent* event) {
     QWidget::resizeEvent(event);
     crop_->setGeometry(rect());
     mask_->setGeometry(rect());
+    spot_->setGeometry(rect());
     // Fitting follows the size; a zoom is kept, with the centre clamped anew.
     adopt(transform(), fit_, false);
     emit transformChanged();

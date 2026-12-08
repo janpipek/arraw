@@ -11,6 +11,7 @@
 #include "PreviewRenderer.h"
 #include "RenderIndicator.h"
 #include "SnapshotWriter.h"
+#include "SpotEditing.h"
 #include "ThumbnailWorker.h"
 
 #include <DecodeOptions.h>
@@ -24,6 +25,7 @@
 #include <Progress.h>
 #include <SnapshotWrites.h>
 #include <Snapshots.h>
+#include <Spots.h>
 
 #include <QImage>
 #include <QMainWindow>
@@ -132,9 +134,10 @@ public:
     ///
     /// A member left empty is the real dialog.
     struct ResetPrompts {
-        /// Tells whether to reset; receives the file name, the number of masks to remove and
-        /// whether lens corrections are on.
-        std::function<bool(const QString&, std::size_t, bool)> confirm;
+        /// Tells whether to reset; receives the file name, the number of masks and of spots to
+        /// remove and whether lens corrections are on.
+        std::function<bool(const QString&, std::size_t masks, std::size_t spots, bool lens)>
+            confirm;
     };
 
     /// @brief Replaces the dialog of resetAllSettings; for tests.
@@ -441,8 +444,44 @@ private:
     /// Keeps the selection, so the panel still shows the mask's rows.
     void leaveMaskMode();
 
-    /// @brief Shows whether the mask mode is on, in its action and in the develop tabs.
-    void showMaskMode();
+    /// @brief Enters or leaves the spot mode (Q, Photo > Spots).
+    ///
+    /// Entering finishes a pending panel edit, disarms the picker and leaves the crop and mask
+    /// modes. The mode opens no edit of its own: each gesture is a history step (ADR 058).
+    void setSpotMode(bool spotting);
+
+    /// @brief Leaves the spot mode, cancelling a gesture under way.
+    ///
+    /// Keeps the selection, so the panel still shows the spot's values.
+    void leaveSpotMode();
+
+    /// @brief Selects a spot, or none, in the overlay and the panel.
+    /// @param id Spot to select; dropped when the state holds none with that id.
+    void selectSpot(std::optional<SpotId> id);
+
+    /// @brief Takes a new style of the next spot: shows, applies and stores it.
+    void setSpotStyle(const SpotStyle& style);
+
+    /// @brief Resizes the selected spot by a step as one edit, or with none selected steps the
+    /// radius of the next spot (the bracket keys).
+    void stepSpotRadius(int steps);
+
+    /// @brief Gives the spot overlay and the panel the session's state and the selection.
+    ///
+    /// The view's frame size is set by syncMasks().
+    void syncSpots();
+
+    /// @brief Stops tracking the gestures of both overlays, without reporting anything.
+    void abandonOverlayDrags();
+
+    /// @brief Cancels the gestures of both overlays, as the state they work on is replaced.
+    void cancelOverlayGestures();
+
+    /// @brief Tells whether the mask mode or the spot mode is on.
+    [[nodiscard]] bool inOverlayMode() const;
+
+    /// @brief Shows which overlay mode is on, in the actions and in the develop tabs.
+    void showModes();
 
     /// @brief Selects a mask, or none, in the overlay and the panel.
     /// @param id Mask to select; dropped when the state holds none with that id.
@@ -976,6 +1015,14 @@ private:
     /// Whether the edit being committed is a brush stroke's.
     bool committingStroke_ = false;
     QAction* maskAction_ = nullptr;
+    QAction* spotAction_ = nullptr;
+    /// Esc, O, Delete, Backspace and the bracket keys of the spot mode wherever the focus is;
+    /// enabled only in it, and never together with the mask ones.
+    std::vector<QShortcut*> spotShortcuts_;
+    /// Spot whose handles are shown; view state of the window (ADR 058).
+    std::optional<SpotId> spotSelection_;
+    /// Radius, feather and mode of the next spot placed.
+    SpotStyle spotStyle_;
     /// Mask whose handles are shown; view state of the window (ADR 044).
     std::optional<LocalAdjustmentId> maskSelection_;
     QMenu* photoMenu_ = nullptr;

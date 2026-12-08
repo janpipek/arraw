@@ -1,6 +1,7 @@
 #include "SettingCodec.h"
 #include "support/Fixtures.h"
 #include "support/Sentinels.h"
+#include "support/SpotStates.h"
 #include "support/TempDir.h"
 
 #include <DevelopState.h>
@@ -144,6 +145,29 @@ TEST_CASE("Every settings row survives a write and a read", "[sidecar]") {
     REQUIRE(readSidecar(path)->state->settings == DevelopSettings{});
 }
 
+TEST_CASE("A sidecar is indented, and rewriting it adds no whitespace", "[sidecar]") {
+    const test::TempDir directory;
+    const fs::path path = copyRaw(directory, "IMG_1.dng");
+    const DevelopSettings settings = allNonDefault();
+    const PhotoMarks marks{.rating = 3, .label = ColorLabel::Blue};
+    writeSidecar(photoOf(path, settings, marks));
+
+    const std::string first = slurp(sidecarPath(path));
+    REQUIRE(std::count(first.begin(), first.end(), '\n') > 3);
+    REQUIRE(first.find("\n <rdf:RDF") != std::string::npos);
+
+    // Read it back and write it again: the bytes stay the same.
+    const auto contents = readSidecar(path);
+    REQUIRE(contents);
+    REQUIRE(contents->state->settings == settings);
+    REQUIRE(contents->marks == marks);
+    writeSidecar(photoOf(path, contents->state->settings, contents->marks));
+    REQUIRE(slurp(sidecarPath(path)) == first);
+    writeSidecar(photoOf(path, contents->state->settings, contents->marks));
+    REQUIRE(slurp(sidecarPath(path)) == first);
+    REQUIRE(readSidecar(path)->state->settings == settings);
+}
+
 TEST_CASE("Marks survive a write and a read", "[sidecar][marks]") {
     const test::TempDir directory;
     const fs::path path = copyRaw(directory, "IMG_1.dng");
@@ -175,8 +199,9 @@ TEST_CASE("A new sidecar is an XMP packet holding the settings as attributes", "
     const std::string text = slurp(directory.file("IMG_1.xmp"));
     REQUIRE(text.starts_with("<?xpacket begin="));
     REQUIRE(text.find("<?xpacket end=") != std::string::npos);
+    const std::string versionPiece = "arraw:version=\"" + std::to_string(sidecarVersion) + "\"";
     for (const char* piece :
-         {"arraw:version=\"2\"", "arraw:activeStatePresent=\"True\"", "arraw:exposure=\"0.1\"",
+         {versionPiece.c_str(), "arraw:activeStatePresent=\"True\"", "arraw:exposure=\"0.1\"",
           "arraw:temperature=\"5500\"", "arraw:flipVertical=\"True\"",
           "arraw:flipHorizontal=\"False\"", "arraw:whiteBalance=\"asShot\"",
           "arraw:cropRectangle=\"0.25,0,1,0.5\"", "arraw:cropAspect=\"1.5\"", "xmp:Rating=\"4\"",
@@ -543,7 +568,7 @@ TEST_CASE("Values a sidecar gets wrong are reported and repaired", "[sidecar][di
         REQUIRE(count(log, Notice::SettingMalformed) == 4);
     }
     SECTION("a newer version is read with a warning") {
-        with(R"(arraw:version="3" arraw:exposure="0.5")");
+        with("arraw:version=\"" + std::to_string(sidecarVersion + 1) + "\" arraw:exposure=\"0.5\"");
         REQUIRE(readSidecar(path, log)->state->settings.tone.exposure == 0.5F);
         REQUIRE(count(log, Notice::NewerSettingsVersion) == 1);
         REQUIRE(log.entries().front().subject == path);
@@ -674,7 +699,8 @@ TEST_CASE("A sidecar of a newer version is read but never written over", "[sidec
     const test::TempDir directory;
     const fs::path path = copyRaw(directory, "IMG_1.dng");
     const fs::path sidecar = directory.file("IMG_1.xmp");
-    const std::string newer = sidecarWith(R"(arraw:version="3" arraw:exposure="99")");
+    const std::string newer = sidecarWith("arraw:version=\"" + std::to_string(sidecarVersion + 1) +
+                                          "\" arraw:exposure=\"99\"");
     spit(sidecar, newer);
 
     CollectedDiagnostics log;
@@ -1039,6 +1065,39 @@ TEST_CASE("Every stored version of the sidecar is still read, and written as the
         }
     }
     CHECK(files >= 2);
+}
+
+TEST_CASE("A version 3 sidecar holds spots, and they survive a rewrite",
+          "[sidecar][versions][spots]") {
+    const test::TempDir directory;
+    const fs::path path = copyRaw(directory, "IMG_1.dng");
+    fs::copy_file(test::fixture("sidecars/v3/complete.xmp"), directory.file("IMG_1.xmp"));
+
+    const auto check = [&](const SidecarContents& contents) {
+        REQUIRE(contents.state);
+        CHECK(contents.state->spots == test::stateWithSpots().spots);
+        CHECK(contents.state->nextSpotId == SpotId{4});
+        const Snapshot* first = contents.snapshots.find(SnapshotId{1});
+        const Snapshot* second = contents.snapshots.find(SnapshotId{2});
+        REQUIRE(first != nullptr);
+        REQUIRE(second != nullptr);
+        CHECK(first->state.spots.empty());
+        REQUIRE(second->state.spots.size() == 1);
+        CHECK(second->state.spots[0].mode == SpotMode::Clone);
+        CHECK(second->state.nextSpotId == SpotId{2});
+    };
+    CollectedDiagnostics log;
+    const auto contents = readSidecar(path, log);
+    REQUIRE(contents);
+    CHECK(log.entries().empty());
+    check(*contents);
+
+    writeSidecar(openPhoto(path));
+    CollectedDiagnostics again;
+    const auto reread = readSidecar(path, again);
+    REQUIRE(reread);
+    CHECK(again.entries().empty());
+    check(*reread);
 }
 
 TEST_CASE("Every stored sidecar of marks alone is rewritten by marks without recording a state",

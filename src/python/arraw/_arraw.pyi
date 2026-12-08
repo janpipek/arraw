@@ -861,13 +861,15 @@ class Stage(enum.Enum):
 
     LENS = 1
 
-    POINTWISE = 2
+    SPOTS = 2
 
-    GEOMETRY = 3
+    POINTWISE = 3
 
-    RESIZE = 4
+    GEOMETRY = 4
 
-    EFFECTS = 5
+    RESIZE = 5
+
+    EFFECTS = 6
 
 class ToneSettings:
     """Photographic tone adjustments."""
@@ -1593,6 +1595,51 @@ class LocalAdjustment:
     def replace(self, **kwargs) -> LocalAdjustment:
         """Return a copy with the given attributes replaced."""
 
+class SpotMode(enum.Enum):
+    """How a spot fills its disc."""
+
+    CLONE = 0
+    """Copies the source as it is."""
+
+    HEAL = 1
+    """
+    Copies the source's texture, matched to the tone around the destination.
+    """
+
+class Spot:
+    """
+    One spot (ADR 058): the disc at `destination` is replaced from the disc at `source`, both (u, v) points normalised to the sensor frame (the photograph as decoded, before orientation, crop and lens corrections), so a spot stays on its dust through every later edit. `radius` is in long-edge units (0.001 to 0.1), `feather` is the soft edge's share of the radius (0 hard to 1), `mode` is SpotMode.HEAL or SpotMode.CLONE. `id` is the photograph's own identity for it, unique in its state and never reused; a value built here carries 0 and gets its id from Photo.add_spot. Spots are applied in list order, each over what the ones before it left; up to 64 per photograph.
+    """
+
+    def __init__(self, *, id: int | None = None, destination: tuple[float, float] | None = None, source: tuple[float, float] | None = None, radius: float | None = 0.02, feather: float | None = 0.5, mode: SpotMode = SpotMode.HEAL) -> None: ...
+
+    @property
+    def id(self) -> int: ...
+
+    @property
+    def destination(self) -> tuple[float, float]: ...
+
+    @property
+    def source(self) -> tuple[float, float]: ...
+
+    @property
+    def radius(self) -> float: ...
+
+    @property
+    def feather(self) -> float: ...
+
+    @property
+    def mode(self) -> SpotMode: ...
+
+    def __eq__(self, arg: Spot, /) -> bool: ...
+
+    def __hash__(self) -> int: ...
+
+    def __repr__(self) -> str: ...
+
+    def replace(self, **kwargs) -> Spot:
+        """Return a copy with the given attributes replaced."""
+
 def choose_grain_seed(previous: GrainSettings, next: GrainSettings, entropy: Callable[[], int] | None = None) -> int:
     """
     Return the seed grain should carry after an edit from `previous` to `next`: a new one, never 0, when the edit turns grain on (amount from 0 to above 0) and `next` has none, else `next`'s seed, 0 included. `entropy` returns 32 random bits per call; None uses the operating system's. Store the result as the photograph's grain seed.
@@ -1798,10 +1845,10 @@ class ForeignNamespace:
 
 class DevelopState:
     """
-    Everything that says how one photograph is developed: its global settings, and its local adjustments (masks), a tuple of LocalAdjustment with ids, in the order they sum in. `next_local_adjustment_id` is the id the next added mask takes; it never goes down.
+    Everything that says how one photograph is developed: its global settings, and its local adjustments (masks), a tuple of LocalAdjustment with ids, in the order they sum in. `next_local_adjustment_id` is the id the next added mask takes; it never goes down. Its spots are a tuple of Spot with ids, in the order they are applied; `next_spot_id` is the id the next added spot takes and never goes down. Spots are the photograph's own: the settings JSON, copy and paste never carry them.
     """
 
-    def __init__(self, *, settings: DevelopSettings | None = None, local_adjustments: Sequence[LocalAdjustment] | None = None, next_local_adjustment_id: int | None = None) -> None: ...
+    def __init__(self, *, settings: DevelopSettings | None = None, local_adjustments: Sequence[LocalAdjustment] | None = None, next_local_adjustment_id: int | None = None, spots: Sequence[Spot] | None = None, next_spot_id: int | None = None) -> None: ...
 
     @property
     def settings(self) -> DevelopSettings: ...
@@ -1814,6 +1861,13 @@ class DevelopState:
 
     @property
     def next_local_adjustment_id(self) -> int: ...
+
+    @property
+    def spots(self) -> tuple[Spot, ...]:
+        """The spots, in the order they are applied: a tuple of Spot."""
+
+    @property
+    def next_spot_id(self) -> int: ...
 
     def __eq__(self, arg: DevelopState, /) -> bool: ...
 
@@ -1962,6 +2016,27 @@ class Photo:
     def without_local_adjustment(self, id: int) -> Photo:
         """
         Return a photograph without the adjustment of that id; its id is not reused. ValueError for an unknown id.
+        """
+
+    @property
+    def spots(self) -> tuple[Spot, ...]:
+        """
+        The photograph's spots, ids included, in the order they are applied; the same as `state.spots`.
+        """
+
+    def add_spot(self, destination: tuple[float, float], source: tuple[float, float], *, radius: float = 0.02, feather: float = 0.5, mode: SpotMode = SpotMode.HEAL) -> Photo:
+        """
+        Return a photograph with a spot added last, so that it is `spots[-1]`, under the next id. `destination` and `source` are (u, v) points normalised to the sensor frame, `radius` is in long-edge units. Numbers out of range are clamped (positions to 0 to 1, radius to 0.001 to 0.1, feather to 0 to 1). A number that is not finite or a full list (64) is a ValueError, a wrong type a TypeError. The source is not picked for you, and its disc is not kept inside the frame as the app keeps it; where it leaves the frame the edge pixels are read.
+        """
+
+    def with_spot(self, id: int, **changes: Any) -> Photo:
+        """
+        Return a photograph with the spot of that id changed. The keywords, applied in the order given, are `destination`, `source`, `radius`, `feather` and `mode`; numbers out of range are clamped. ValueError for an unknown id or a number that is not finite, TypeError for an unknown keyword or a wrong type.
+        """
+
+    def without_spot(self, id: int) -> Photo:
+        """
+        Return a photograph without the spot of that id; its id is not reused. ValueError for an unknown id.
         """
 
     def load(self) -> ImageBuffer:

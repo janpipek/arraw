@@ -60,7 +60,7 @@ top: turning on B&W hides the colour controls and reveals the mixer.
 
 ### The histogram
 
-A histogram sits at the top of the develop dock, above the Adjustments and Masks tabs. It can
+A histogram sits at the top of the develop dock, above the Adjustments, Masks and Spots tabs. It can
 be collapsed, and it remembers whether it was.
 
 - **It counts the picture as shown.** The whole cropped frame in the output colour space
@@ -87,7 +87,22 @@ Up to 16 masked adjustments per image, each with its own tonal and colour deltas
 - **Brush** — a freehand stencil you paint on directly. It is anchored to the photo, so it
   stays put when you zoom, pan or crop.
 
-**Spot removal** is separate: a clone-based tool for sensor dust and blemishes.
+### Spot removal
+
+Up to 64 spots per image, for sensor dust and small blemishes. Press `Q` (or choose the Spots tab)
+and click the dust: a round patch is copied over it from a nearby place picked for you, whose handle
+you can drag elsewhere; drag the spot itself to move both. Each spot has its own size (`[` and `]`),
+feather and mode:
+
+- **Heal** (the default) keeps the texture of the source and matches the tone around the spot, so it
+  leaves no step on a sky or a gradient.
+- **Clone** copies the source as it is.
+
+Spots are anchored to the sensor, so they stay on the dust when you crop, turn or switch lens
+corrections, and they are removed after the lens corrections and before every other adjustment. They
+belong to the photograph: undo, history and snapshots carry them; copy/paste and presets do not. The
+preview, the export, thumbnails, the command line and Python all apply them the same way;
+`arraw-cli info` counts them.
 
 ---
 
@@ -107,7 +122,7 @@ heavy edits don't collapse saturated colours early in the chain. Practically:
 
 - **Copy / paste settings** between images, with a checklist of which groups to carry over.
 - **Reset All** (Edit menu, Ctrl+Shift+R, or the button above the develop tabs) returns the open
-  image to its defaults after a confirmation: settings, masks and negative, as one undoable step.
+  image to its defaults after a confirmation: settings, masks, spots and negative, as one undoable step.
 - **Batch paste and batch export** across a multi-selection.
 - **Export presets** — named, whole export settings (format, profile, size, quality,
   metadata), kept in one file that the app, the command line and Python all read. Pick one in

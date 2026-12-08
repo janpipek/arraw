@@ -2,8 +2,10 @@
 
 #include "MaskPresentation.h"
 #include "SettingPresentation.h"
+#include "SpotPresentation.h"
 
 #include <LocalAdjustmentEdits.h>
+#include <SpotEdits.h>
 
 #include <QCoreApplication>
 #include <QVariant>
@@ -16,6 +18,18 @@
 namespace arraw::app {
 
 namespace {
+
+/// @brief Counts the changes of a list of masks, a reorder as one.
+std::size_t changeCount(const LocalChange& local) {
+    return local.added.size() + local.removed.size() + local.changed.size() +
+           (local.reordered ? 1 : 0);
+}
+
+/// @brief Counts the changes of a list of spots, a reorder as one.
+std::size_t changeCount(const SpotListChange& spots) {
+    return spots.added.size() + spots.removed.size() + spots.changed.size() +
+           (spots.reordered ? 1 : 0);
+}
 
 /// Words an ordinary edit of exactly one setting.
 QString wordSingle(std::string_view key, const DevelopState& after) {
@@ -155,6 +169,47 @@ QString wordLocal(const DevelopState& before, const DevelopState& after, const L
     return tr("Edit %1").arg(label);
 }
 
+/// Words an ordinary edit that changed spots and no setting.
+QString wordSpots(const DevelopState& before, const DevelopState& after,
+                  const SpotListChange& spots) {
+    const auto tr = [](const char* text) {
+        return QCoreApplication::translate("arraw::app::HistoryModel", text);
+    };
+    const std::size_t total = changeCount(spots);
+    if (total > 1) {
+        return QCoreApplication::translate("arraw::app::HistoryModel", "%n spot changes", nullptr,
+                                           static_cast<int>(total));
+    }
+    if (!spots.added.empty()) {
+        return tr("Add %1").arg(spotDisplayName(after, spots.added.front()));
+    }
+    if (!spots.removed.empty()) {
+        return tr("Remove %1").arg(spotDisplayName(before, spots.removed.front()));
+    }
+    if (spots.reordered) {
+        return tr("Reorder Spots");
+    }
+    const SpotChange& change = spots.changed.front();
+    const QString label = spotDisplayName(after, change.id);
+    const Spot& now = *findSpot(after, change.id);
+    const bool moved = change.destination || change.source;
+    if (change.radius && !change.feather && !change.mode) {
+        // The source may have moved too: a resize pulls it inside the frame.
+        return tr("Resize %1").arg(label);
+    }
+    if (moved && !change.radius && !change.feather && !change.mode) {
+        return tr("Move %1").arg(label);
+    }
+    if (change.feather && !moved && !change.radius && !change.mode) {
+        return QStringLiteral("%1: %2 %3%")
+            .arg(label, tr("Feather"), QString::number(qRound(now.feather * 100.0F)));
+    }
+    if (change.mode && !moved && !change.radius && !change.feather) {
+        return QStringLiteral("%1: %2").arg(label, spotModeDisplayName(now.mode));
+    }
+    return tr("Edit %1").arg(label);
+}
+
 } // namespace
 
 QString wordEdit(const HistoryStep& before, const HistoryStep& after) {
@@ -164,15 +219,15 @@ QString wordEdit(const HistoryStep& before, const HistoryStep& after) {
     const ChangeDescription change = describeChange(before, after);
     if (!change.negative.empty()) {
         // A step that changed the negative alone is named for it; anything more is a count.
-        const std::size_t masks = change.local.added.size() + change.local.removed.size() +
-                                  change.local.changed.size() + (change.local.reordered ? 1 : 0);
-        const std::size_t total = change.negative.size() + change.keys.size() + masks;
+        const std::size_t masks = changeCount(change.local);
+        const std::size_t spots = changeCount(change.spots);
+        const std::size_t total = change.negative.size() + change.keys.size() + masks + spots;
         if (total == 1 && change.negative.front() == "demosaic") {
             return QStringLiteral("%1: %2").arg(tr("Demosaic"),
                                                 demosaicDisplayName(after.negative.demosaic));
         }
         // A correction turned on records its lens in the same step, which is still one change.
-        const bool lensOnly = change.keys.empty() && masks == 0 &&
+        const bool lensOnly = change.keys.empty() && masks == 0 && spots == 0 &&
                               std::ranges::all_of(change.negative, [](std::string_view key) {
                                   return key != "demosaic";
                               });
@@ -182,15 +237,18 @@ QString wordEdit(const HistoryStep& before, const HistoryStep& after) {
         return QCoreApplication::translate("arraw::app::HistoryModel", "%n changes", nullptr,
                                            static_cast<int>(total));
     }
-    if (!change.local.empty()) {
-        if (change.keys.empty()) {
+    if (!change.local.empty() || !change.spots.empty()) {
+        if (change.keys.empty() && change.spots.empty()) {
             return wordLocal(before.state, after.state, change.local);
         }
-        // Settings and masks at once: nothing to name but how many.
-        const std::size_t masks = change.local.added.size() + change.local.removed.size() +
-                                  change.local.changed.size() + (change.local.reordered ? 1 : 0);
+        if (change.keys.empty() && change.local.empty()) {
+            return wordSpots(before.state, after.state, change.spots);
+        }
+        // Settings, masks and spots at once: nothing to name but how many.
         return QCoreApplication::translate("arraw::app::HistoryModel", "%n changes", nullptr,
-                                           static_cast<int>(change.keys.size() + masks));
+                                           static_cast<int>(change.keys.size() +
+                                                            changeCount(change.local) +
+                                                            changeCount(change.spots)));
     }
     if (change.keys.size() == 1) {
         return wordSingle(change.keys.front(), after.state);

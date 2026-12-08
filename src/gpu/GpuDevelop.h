@@ -53,6 +53,8 @@ namespace arraw {
 /// source after noise reduction, in its own encoding and pending orientation
 /// (the upload itself, shared, when noise reduction is off); ::arraw::Stage::Lens the
 /// corrected frame (the same image when no correction is active);
+/// ::arraw::Stage::Spots the Lens image with the spots removed by the host's pass between a
+/// read-back and an upload (ADR 058, section 6), the same image when there are none;
 /// ::arraw::Stage::Pointwise a result of the source's size with no geometry applied, and
 /// ::arraw::Stage::Geometry one with no resize, whatever @p request asks, and
 /// ::arraw::Stage::Resize one with no effects.
@@ -60,9 +62,10 @@ namespace arraw {
 /// of the photograph, which costs no pass. Only its size, upscale and filter
 /// are read.
 /// @param progress Channel for progress and cancellation (ADR 042), or null: a
-/// render at a time, the cancellation noticed between renders, never inside one.
+/// render at a time, the cancellation noticed between renders, never inside one; the Spots pass,
+/// which runs on the host, notices it inside.
 /// @return A resident checkpoint; in the working encoding, with no pending
-/// orientation, at every boundary after ::arraw::Stage::Denoise.
+/// orientation, at every boundary after ::arraw::Stage::Spots.
 /// @throws std::invalid_argument if development cannot start from @p source,
 /// the settings cannot be resolved, @p stopAfter is not a boundary, @p request
 /// cannot be resolved (see ::arraw::resolvedSize; checked only when

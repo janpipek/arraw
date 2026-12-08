@@ -232,9 +232,10 @@ TEST_CASE("The develop dock's tab follows the mask mode, and choosing a tab sets
           "[app][window][masks][tabs]") {
     Window w;
     auto& tabs = *w.window.findChild<QTabWidget*>("developTabs");
-    REQUIRE(tabs.count() == 2);
+    REQUIRE(tabs.count() == 3);
     CHECK(tabs.tabText(0) == "Adjustments");
     CHECK(tabs.tabText(1) == "Masks");
+    CHECK(tabs.tabText(2) == "Spots");
     CHECK(tabs.currentIndex() == 0);
     CHECK_FALSE(w.masks().isVisible());
 
