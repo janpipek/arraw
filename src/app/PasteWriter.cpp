@@ -82,7 +82,8 @@ void PasteWriter::carryOut(Request request) {
             hook(request.photo);
         }
         const PasteJob& job = *request.job;
-        result.outcome = pasteToSidecar(request.photo, job.look, job.sections, job.lensDatabase);
+        result.outcome =
+            pasteToSidecar(request.photo, job.copiedSettings, job.sections, job.lensDatabase);
         if (result.outcome->status == SidecarPasteStatus::Written) {
             try {
                 result.stamp = fileStamp(sidecarPath(request.photo));

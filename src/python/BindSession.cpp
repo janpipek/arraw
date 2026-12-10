@@ -68,7 +68,7 @@ void bindSession(nb::module_& module) {
                 "What the origin applies to, such as a preset's name; empty otherwise.")
         .def_ro("negative", &HistoryStep::negative, "Negative settings after the step.")
         .def_ro("base_snapshot", &HistoryStep::baseSnapshot,
-                "Snapshot the working look was based on after the step, or None.")
+                "Snapshot the working settings were based on after the step, or None.")
         .def_prop_ro(
             "lens", [](const HistoryStep& step) { return step.negative.lens; },
             "Lens settings after the step; the same as `negative.lens`.")
@@ -298,11 +298,11 @@ void bindSession(nb::module_& module) {
         .def_prop_ro("unreadable_snapshots", &EditSession::unreadableSnapshots,
                      "Count of raw snapshot entries in the sidecar that this arraw cannot use.")
         .def_prop_ro("base_snapshot", &EditSession::baseSnapshot,
-                     "Snapshot the current look is based on, or None.")
+                     "Snapshot the current settings are based on, or None.")
         .def_prop_ro("saved_base_snapshot", &EditSession::savedBaseSnapshot,
                      "Snapshot the saved recipe is based on, or None.")
         .def("create_snapshot", &EditSession::createSnapshot, "name"_a,
-             "Capture the current look as a new snapshot, written to the sidecar at once, and "
+             "Capture the current settings as a new snapshot, written to the sidecar at once, and "
              "return its SnapshotId. It becomes the base of the current history position (no "
              "step is added) and the saved settings on disk stay as they are. Blocks, other "
              "Python threads included (the GIL is held), while it waits for the sidecar's "
@@ -312,7 +312,7 @@ void bindSession(nb::module_& module) {
              "reads them again; nothing is captured); SidecarLockTimeout; RuntimeError for a "
              "sidecar it cannot keep whole.")
         .def("restore_snapshot", &EditSession::restoreSnapshot, "id"_a,
-             "Switch the working look to a snapshot as one undoable history step (origin "
+             "Switch the working settings to a snapshot as one undoable history step (origin "
              "RESTORE) carrying its exact state and negative settings and its ID as the base. "
              "ValueError for an ID the session does not know.")
         .def("rename_snapshot", &EditSession::renameSnapshot, "id"_a, "name"_a,

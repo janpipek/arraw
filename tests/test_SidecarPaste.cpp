@@ -25,7 +25,8 @@
 
 using namespace arraw;
 
-/// The headless paste of a look onto a photograph's sidecar (include/SidecarPaste.h, ADR 059).
+/// The headless paste of copied settings onto a photograph's sidecar (include/SidecarPaste.h, ADR
+/// 059).
 
 namespace {
 
@@ -46,12 +47,12 @@ fs::path copyFixture(const test::TempDir& directory, const char* fixture, const 
     return path;
 }
 
-/// A look whose exposure and contrast are the given ones, taken from a RAW.
-Look rawLook(float exposure, float contrast = 0.0F) {
+/// Copied settings whose exposure and contrast are the given ones, taken from a RAW.
+CopiedSettings rawCopiedSettings(float exposure, float contrast = 0.0F) {
     DevelopSettings settings;
     settings.tone.exposure = exposure;
     settings.tone.contrast = contrast;
-    return lookOf(openPhoto(test::fixture("bayer-32x24.dng")).metadata(), settings);
+    return copiedSettingsOf(openPhoto(test::fixture("bayer-32x24.dng")).metadata(), settings);
 }
 
 } // namespace
@@ -69,7 +70,8 @@ TEST_CASE("Pasting onto a sidecar carries the chosen sections and keeps the rest
     writeSidecar(openPhoto(path).with(state).with(marks));
 
     const std::vector<CopySection> sections{CopySection::Exposure};
-    const SidecarPaste result = pasteToSidecar(path, rawLook(0.5F, -10.0F), sections, nullptr);
+    const SidecarPaste result =
+        pasteToSidecar(path, rawCopiedSettings(0.5F, -10.0F), sections, nullptr);
     CHECK(result.status == SidecarPasteStatus::Written);
     CHECK(result.skipped.empty());
 
@@ -87,7 +89,7 @@ TEST_CASE("A photograph without a sidecar gets one, with no marks", "[sidecar][p
     REQUIRE_FALSE(fs::exists(sidecarPath(path)));
 
     const std::vector<CopySection> sections{CopySection::Exposure};
-    CHECK(pasteToSidecar(path, rawLook(0.5F), sections, nullptr).status ==
+    CHECK(pasteToSidecar(path, rawCopiedSettings(0.5F), sections, nullptr).status ==
           SidecarPasteStatus::Written);
     const auto contents = readSidecar(path);
     REQUIRE(contents);
@@ -102,7 +104,8 @@ TEST_CASE("Nothing changed is nothing written", "[sidecar][paste]") {
 
     SECTION("a photograph without a sidecar keeps having none") {
         const fs::path path = copyFixture(directory, "bayer-32x24.dng", "IMG_1.dng");
-        const SidecarPaste result = pasteToSidecar(path, rawLook(0.0F), sections, nullptr);
+        const SidecarPaste result =
+            pasteToSidecar(path, rawCopiedSettings(0.0F), sections, nullptr);
         CHECK(result.status == SidecarPasteStatus::Unchanged);
         CHECK_FALSE(fs::exists(sidecarPath(path)));
     }
@@ -112,7 +115,8 @@ TEST_CASE("Nothing changed is nothing written", "[sidecar][paste]") {
         state.settings.tone.exposure = 0.5F;
         writeSidecar(openPhoto(path).with(state));
         const std::string before = slurp(sidecarPath(path));
-        const SidecarPaste result = pasteToSidecar(path, rawLook(0.5F), sections, nullptr);
+        const SidecarPaste result =
+            pasteToSidecar(path, rawCopiedSettings(0.5F), sections, nullptr);
         CHECK(result.status == SidecarPasteStatus::Unchanged);
         CHECK(slurp(sidecarPath(path)) == before);
     }
@@ -125,9 +129,10 @@ TEST_CASE("What does not cross is skipped and reported", "[sidecar][paste]") {
     DevelopSettings settings;
     settings.tone.exposure = 0.75F;
     settings.color.temperature = 7000.0F;
-    const Look look = lookOf(openPhoto(test::fixture("bayer-32x24.dng")).metadata(), settings);
+    const CopiedSettings copiedSettings =
+        copiedSettingsOf(openPhoto(test::fixture("bayer-32x24.dng")).metadata(), settings);
 
-    const SidecarPaste result = pasteToSidecar(path, look, sections, nullptr);
+    const SidecarPaste result = pasteToSidecar(path, copiedSettings, sections, nullptr);
     CHECK(result.status == SidecarPasteStatus::Written);
     CHECK(result.skipped == std::vector<CopySection>{CopySection::WhiteBalance});
     CHECK(openPhoto(path).state().settings.tone.exposure == 0.75F);
@@ -152,7 +157,7 @@ TEST_CASE("Snapshots and the saved base stay", "[sidecar][paste]") {
     REQUIRE(before->savedBase == base);
 
     const std::vector<CopySection> sections{CopySection::Exposure};
-    REQUIRE(pasteToSidecar(path, rawLook(1.5F), sections, nullptr).status ==
+    REQUIRE(pasteToSidecar(path, rawCopiedSettings(1.5F), sections, nullptr).status ==
             SidecarPasteStatus::Written);
     const auto after = readSidecar(path);
     REQUIRE(after);
@@ -170,7 +175,7 @@ TEST_CASE("Foreign content stays", "[sidecar][paste]") {
     REQUIRE_FALSE(before->others.empty());
 
     const std::vector<CopySection> sections{CopySection::Exposure};
-    REQUIRE(pasteToSidecar(path, rawLook(-0.5F), sections, nullptr).status ==
+    REQUIRE(pasteToSidecar(path, rawCopiedSettings(-0.5F), sections, nullptr).status ==
             SidecarPasteStatus::Written);
     const auto after = readSidecar(path);
     REQUIRE(after);
@@ -181,14 +186,14 @@ TEST_CASE("Foreign content stays", "[sidecar][paste]") {
 
 namespace {
 
-/// A look from a RAW with distortion correction on and a chosen lens recorded.
-Look lensLook() {
+/// Copied settings from a RAW with distortion correction on and a chosen lens recorded.
+CopiedSettings lensCopiedSettings() {
     const Photo source = openPhoto(test::fixture("bayer-32x24.dng"));
     NegativeSettings negative = source.negative();
     negative.lens.distortion = true;
     negative.lens.lens = RecordedLens{"Canon", "Canon EF-S 18-135mm f/3.5-5.6 IS USM", 1.6,
                                       LensOrigin::Chosen, "an old stamp"};
-    return lookOf(source.with(negative));
+    return copiedSettingsOf(source.with(negative));
 }
 
 } // namespace
@@ -200,7 +205,7 @@ TEST_CASE("The lens is the target's own, matched and recorded", "[sidecar][paste
     const std::vector<CopySection> sections{CopySection::Lens};
 
     const SidecarPaste result =
-        pasteToSidecar(path, lensLook(), sections, &test::fixtureDatabase());
+        pasteToSidecar(path, lensCopiedSettings(), sections, &test::fixtureDatabase());
     CHECK(result.status == SidecarPasteStatus::Written);
     const NegativeSettings saved = openPhoto(path).negative();
     CHECK(saved.lens.distortion);
@@ -216,7 +221,7 @@ TEST_CASE("Without a database a paste that needs one writes nothing", "[sidecar]
 
     SECTION("no sidecar stays none") {
         const fs::path path = copyFixture(directory, "lens-canon-32x24.dng", "IMG_1.dng");
-        const SidecarPaste result = pasteToSidecar(path, lensLook(), sections, nullptr);
+        const SidecarPaste result = pasteToSidecar(path, lensCopiedSettings(), sections, nullptr);
         CHECK(result.status == SidecarPasteStatus::LensDatabaseNeeded);
         CHECK_FALSE(fs::exists(sidecarPath(path)));
     }
@@ -226,7 +231,7 @@ TEST_CASE("Without a database a paste that needs one writes nothing", "[sidecar]
         state.settings.tone.exposure = 0.5F;
         writeSidecar(openPhoto(path).with(state));
         const std::string before = slurp(sidecarPath(path));
-        CHECK(pasteToSidecar(path, lensLook(), sections, nullptr).status ==
+        CHECK(pasteToSidecar(path, lensCopiedSettings(), sections, nullptr).status ==
               SidecarPasteStatus::LensDatabaseNeeded);
         CHECK(slurp(sidecarPath(path)) == before);
     }
@@ -244,7 +249,8 @@ TEST_CASE("A sidecar of a newer version is not written over", "[sidecar][paste]"
     spit(sidecarPath(path), newer);
 
     const std::vector<CopySection> sections{CopySection::Exposure};
-    CHECK_THROWS_AS(pasteToSidecar(path, rawLook(0.5F), sections, nullptr), std::runtime_error);
+    CHECK_THROWS_AS(pasteToSidecar(path, rawCopiedSettings(0.5F), sections, nullptr),
+                    std::runtime_error);
     CHECK(slurp(sidecarPath(path)) == newer);
 }
 
@@ -253,23 +259,26 @@ TEST_CASE("A file that is not a photograph throws", "[sidecar][paste]") {
     const fs::path path = directory.file("x.dng");
     spit(path, "this is not a photograph");
     const std::vector<CopySection> sections{CopySection::Exposure};
-    CHECK_THROWS_AS(pasteToSidecar(path, rawLook(0.5F), sections, nullptr), std::runtime_error);
+    CHECK_THROWS_AS(pasteToSidecar(path, rawCopiedSettings(0.5F), sections, nullptr),
+                    std::runtime_error);
     CHECK_FALSE(fs::exists(sidecarPath(path)));
 }
 
-TEST_CASE("A look that is not valid is refused before anything is written", "[sidecar][paste]") {
+TEST_CASE("Copied settings that are not valid are refused before anything is written",
+          "[sidecar][paste]") {
     const test::TempDir directory;
     const fs::path path = copyFixture(directory, "bayer-32x24.dng", "IMG_1.dng");
 
     SECTION("a value out of range") {
-        Look look = rawLook(0.5F);
-        look.settings.tone.exposure = 1000.0F;
+        CopiedSettings copiedSettings = rawCopiedSettings(0.5F);
+        copiedSettings.settings.tone.exposure = 1000.0F;
         const std::vector<CopySection> sections{CopySection::Exposure};
-        CHECK_THROWS_AS(pasteToSidecar(path, look, sections, nullptr), std::invalid_argument);
+        CHECK_THROWS_AS(pasteToSidecar(path, copiedSettings, sections, nullptr),
+                        std::invalid_argument);
     }
     SECTION("a section that cannot be copied") {
         const std::vector<CopySection> sections{static_cast<CopySection>(250)};
-        CHECK_THROWS_AS(pasteToSidecar(path, rawLook(0.5F), sections, nullptr),
+        CHECK_THROWS_AS(pasteToSidecar(path, rawCopiedSettings(0.5F), sections, nullptr),
                         std::invalid_argument);
     }
     CHECK_FALSE(fs::exists(sidecarPath(path)));
@@ -286,16 +295,17 @@ TEST_CASE("Grain turned on gets a seed, one already there is kept", "[sidecar][p
 
     DevelopSettings settings;
     settings.effects.grain.amount = 40.0F;
-    const Look look = lookOf(openPhoto(test::fixture("bayer-32x24.dng")).metadata(), settings);
+    const CopiedSettings copiedSettings =
+        copiedSettingsOf(openPhoto(test::fixture("bayer-32x24.dng")).metadata(), settings);
     const std::vector<CopySection> sections{CopySection::Grain};
     const GrainEntropy entropy = [] { return std::uint32_t{12345}; };
 
     REQUIRE(
-        pasteToSidecar(fresh, look, sections, nullptr, discardedDiagnostics(), entropy).status ==
-        SidecarPasteStatus::Written);
+        pasteToSidecar(fresh, copiedSettings, sections, nullptr, discardedDiagnostics(), entropy)
+            .status == SidecarPasteStatus::Written);
     REQUIRE(
-        pasteToSidecar(seeded, look, sections, nullptr, discardedDiagnostics(), entropy).status ==
-        SidecarPasteStatus::Written);
+        pasteToSidecar(seeded, copiedSettings, sections, nullptr, discardedDiagnostics(), entropy)
+            .status == SidecarPasteStatus::Written);
     const auto grainOf = [](const fs::path& p) {
         return openPhoto(p).state().settings.effects.grain;
     };

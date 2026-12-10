@@ -58,7 +58,7 @@ fs::path shot(const test::TempDir& directory, const char* name) {
 app::PasteJob exposureJob(float exposure) {
     DevelopSettings settings;
     settings.tone.exposure = exposure;
-    return {lookOf(openPhoto(test::fixture("bayer-32x24.dng")).metadata(), settings),
+    return {copiedSettingsOf(openPhoto(test::fixture("bayer-32x24.dng")).metadata(), settings),
             {CopySection::Exposure},
             nullptr};
 }

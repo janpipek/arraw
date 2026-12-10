@@ -25,7 +25,7 @@ namespace arraw::app {
 /// @brief Settings one batch pastes, shared by its shots.
 struct PasteJob {
     /// @brief Settings to paste, and whether they came from a RAW.
-    Look look;
+    CopiedSettings copiedSettings;
 
     /// @brief Sections to paste.
     std::vector<CopySection> sections;

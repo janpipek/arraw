@@ -175,7 +175,8 @@ TEST_CASE("Create writes at once, takes the current base as parent and adds no s
     CHECK(session.baseSnapshot() == a);
     CHECK(session.history()[1].baseSnapshot == a);
     CHECK(session.history()[0].baseSnapshot == std::nullopt);
-    // Written to the sidecar, with the look as it was; the saved recipe and base are untouched.
+    // Written to the sidecar, with the settings as they were; the saved recipe and base are
+    // untouched.
     const OpenDocument disk = rig.disk();
     REQUIRE(disk.snapshots.entries.size() == 1);
     CHECK(disk.snapshots.entries[0].name == "A");
@@ -339,7 +340,7 @@ TEST_CASE("A base change is a step even with equal pixels", "[session][snapshots
     CHECK(session.history()[1].baseSnapshot == s);
     CHECK(session.photo().state() == session.history()[0].state);
     CHECK_FALSE(session.hasUnsavedChanges()); // Back at the saved base, and the saved pixels.
-    // Nothing to restore when both the look and the base already are the snapshot's.
+    // Nothing to restore when both the settings and the base already are the snapshot's.
     session.restoreSnapshot(s);
     CHECK(session.history().size() == 2);
     // An unknown snapshot changes nothing.
@@ -372,9 +373,9 @@ TEST_CASE("Restore commits an open edit first and drops the redo steps",
 TEST_CASE("The worked example: A, B and C", "[session][snapshots]") {
     const Rig rig;
     EditSession session = rig.open();
-    const SnapshotId a = session.createSnapshot("A"); // Base A at the default look.
+    const SnapshotId a = session.createSnapshot("A"); // Base A at the default settings.
     session.setState(exposed(1.0F));
-    const SnapshotId b = session.createSnapshot("B"); // Child of A, the look of exposure 1.
+    const SnapshotId b = session.createSnapshot("B"); // Child of A, the settings of exposure 1.
     session.restoreSnapshot(a);
     REQUIRE(session.baseSnapshot() == a);
 

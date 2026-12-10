@@ -127,7 +127,7 @@ def test_effects_descriptors(descriptors):
 def test_only_the_grain_seed_is_the_photographs_own(descriptors):
     own = {d.name for d in descriptors if d.scope == arraw.SettingScope.PHOTO}
     assert own == {"grain_seed"}
-    assert all(d.scope == arraw.SettingScope.LOOK for d in descriptors if d.name not in own)
+    assert all(d.scope == arraw.SettingScope.COPIED_SETTINGS for d in descriptors if d.name not in own)
 
 
 def test_curve_descriptors(descriptors):

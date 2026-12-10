@@ -1,5 +1,5 @@
 // The local adjustments of a state (ADR 044): the model, its validation, the edit rules, the
-// description of a change, and the promise that a look never carries them.
+// description of a change, and the promise that copied settings never carry them.
 
 #include "support/LocalAdjustmentStates.h"
 
@@ -556,9 +556,9 @@ TEST_CASE("A history session refuses a state with an invalid mask", "[local][ses
     CHECK(session.hasUnsavedChanges());
 }
 
-// Looks never carry masks
+// Copied settings never carry masks
 
-TEST_CASE("A look leaves the target's masks and counter alone", "[local][look]") {
+TEST_CASE("Copied settings leave the target's masks and counter alone", "[local][copied]") {
     // Every section a state can carry: the demosaic and the lens belong to the negative.
     std::vector<CopySection> copyableSettings(copyableSections.begin(), copyableSections.end());
     std::erase(copyableSettings, CopySection::Demosaic);
@@ -567,18 +567,20 @@ TEST_CASE("A look leaves the target's masks and counter alone", "[local][look]")
     DevelopSettings source;
     source.tone.exposure = 1.5F;
     source.color.saturation = 12.0F;
-    const Look look = lookOf(photo, source);
+    const CopiedSettings copiedSettings = copiedSettingsOf(photo, source);
 
-    const AppliedLook applied = withLook(photo, target, look, copyableSettings);
+    const AppliedCopiedSettings applied =
+        withCopiedSettings(photo, target, copiedSettings, copyableSettings);
     CHECK(applied.state.settings.tone.exposure == 1.5F);
     CHECK(applied.state.localAdjustments == target.localAdjustments);
     CHECK(applied.state.nextLocalAdjustmentId == target.nextLocalAdjustmentId);
 
-    // A look taken from a photograph that has masks of its own carries none of them.
+    // Copied settings taken from a photograph that has masks of its own carry none of them.
     DevelopState sourceState = test::stateWithEveryDelta();
     sourceState.settings = source;
-    const Look fromMasked = lookOf(photo, sourceState.settings);
-    const AppliedLook onPlain = withLook(photo, DevelopState{}, fromMasked, copyableSettings);
+    const CopiedSettings fromMasked = copiedSettingsOf(photo, sourceState.settings);
+    const AppliedCopiedSettings onPlain =
+        withCopiedSettings(photo, DevelopState{}, fromMasked, copyableSettings);
     CHECK(onPlain.state.localAdjustments.empty());
     CHECK(onPlain.state.nextLocalAdjustmentId == LocalAdjustmentId{1});
 
@@ -589,7 +591,7 @@ TEST_CASE("A look leaves the target's masks and counter alone", "[local][look]")
     CHECK(withValues(photo, target, keys, source).localAdjustments == target.localAdjustments);
 }
 
-TEST_CASE("Resetting the crop or the tone curve leaves the masks alone", "[local][look]") {
+TEST_CASE("Resetting the crop or the tone curve leaves the masks alone", "[local][copied]") {
     DevelopState state = test::stateWithMasks();
     state.settings.geometry.crop.rectangle =
         UprightCropRect{.left = 0.1, .top = 0.1, .right = 0.9, .bottom = 0.9};

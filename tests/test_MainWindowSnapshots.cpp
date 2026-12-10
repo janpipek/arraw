@@ -413,7 +413,7 @@ TEST_CASE("The snapshots sit above the history in the same dock", "[app][window]
     CHECK(w.action("presetsAndHistoryAction").text().contains("Snapshots"));
 }
 
-TEST_CASE("Ctrl+N creates a snapshot of the working look, off the UI thread",
+TEST_CASE("Ctrl+N creates a snapshot of the working settings, off the UI thread",
           "[app][window][snapshots]") {
     Window w;
     w.setExposure(0.75);
@@ -492,7 +492,7 @@ TEST_CASE("Selecting a row previews the snapshot and Esc ends it", "[app][window
     CHECK_FALSE(w.action("copySettingsAction").isEnabled());
     CHECK_FALSE(w.action("createSnapshotAction").isEnabled());
     CHECK(w.action("restoreSnapshotAction").isEnabled());
-    // An export would write the working look, not the one on screen.
+    // An export would write the working settings, not the one on screen.
     CHECK_FALSE(w.action("exportAction").isEnabled());
     CHECK_FALSE(w.window.findChild<QMenu*>("exportPresetMenu")->menuAction()->isEnabled());
     CHECK(w.child("snapshotPanel").isEnabled());
@@ -575,7 +575,7 @@ TEST_CASE("The banner's Close and clearing the selection end a preview",
     CHECK_FALSE(w.previewing());
 }
 
-TEST_CASE("Restore makes the snapshot's look the working look as one step",
+TEST_CASE("Restore makes the snapshot's settings the working settings as one step",
           "[app][window][snapshots]") {
     Window w([](const fs::path& photo) { seed(photo, 0, "Bright", 2.0F); });
     REQUIRE(QTest::qWaitFor([&] { return w.model().rowCount() == 1; }, 10000));
@@ -601,7 +601,7 @@ TEST_CASE("Restore makes the snapshot's look the working look as one step",
     CHECK(w.window.isWindowModified());
     CHECK(w.developDock().isEnabled());
     CHECK(w.model().data(w.rowNamed("Bright"), SnapshotModel::BaseRole).toBool());
-    // The sidecar still holds the saved look.
+    // The sidecar still holds the saved settings.
     CHECK_FALSE(w.disk().savedBase);
 }
 
@@ -859,7 +859,7 @@ TEST_CASE("The context menu's entries have the effects of the actions",
     REQUIRE(QTest::qWaitFor([&] { return w.model().rowCount() == 2; }, 10000));
     const int steps = w.steps();
 
-    SECTION("Restore makes the clicked look the working look, with no preview left") {
+    SECTION("Restore makes the clicked snapshot the working settings, with no preview left") {
         MenuProbe probe(Choice{"Restore “Two”"});
         w.contextMenuAt("Two");
         REQUIRE(probe.shown);

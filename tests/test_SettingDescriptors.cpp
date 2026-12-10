@@ -173,7 +173,8 @@ TEST_CASE("The vignette and grain rows run in the Effects pass and always apply"
     REQUIRE(grain.seed == 0U);
 }
 
-TEST_CASE("Only the grain seed belongs to the photograph rather than the look", "[settings]") {
+TEST_CASE("Only the grain seed belongs to the photograph rather than the copied settings",
+          "[settings]") {
     for (const FieldDescriptor& descriptor : developSettingDescriptors) {
         INFO(descriptor.key);
         REQUIRE((descriptor.scope == SettingScope::Photo) == (descriptor.key == "grainSeed"));
@@ -468,10 +469,10 @@ TEST_CASE("A row's stage is the first boundary its value changes in the plan", "
     }
 }
 
-TEST_CASE("Every copy section has a Look-scoped row", "[descriptors][sections]") {
+TEST_CASE("Every copy section has a CopiedSettings-scoped row", "[descriptors][sections]") {
     std::set<CopySection> covered;
     for (const FieldDescriptor& descriptor : developSettingDescriptors) {
-        if (descriptor.scope == SettingScope::Look) {
+        if (descriptor.scope == SettingScope::CopiedSettings) {
             covered.insert(descriptor.section.value());
         }
     }
@@ -560,24 +561,24 @@ TEST_CASE("The copy sections list the keys the plan gives them", "[descriptors][
             const FieldDescriptor* descriptor = findDescriptor(key);
             REQUIRE(descriptor != nullptr);
             CHECK(descriptor->section == table[i].section);
-            CHECK(descriptor->scope == SettingScope::Look);
+            CHECK(descriptor->scope == SettingScope::CopiedSettings);
             CHECK(listed.insert(key).second);
         }
     }
-    std::set<std::string> look;
+    std::set<std::string> copied;
     for (const FieldDescriptor& descriptor : developSettingDescriptors) {
-        if (descriptor.scope == SettingScope::Look) {
-            look.insert(std::string(descriptor.key));
+        if (descriptor.scope == SettingScope::CopiedSettings) {
+            copied.insert(std::string(descriptor.key));
         }
     }
-    CHECK(listed == look);
+    CHECK(listed == copied);
 }
 
-TEST_CASE("Look rows have a copy section and the photograph's own rows none",
+TEST_CASE("CopiedSettings rows have a copy section and the photograph's own rows none",
           "[descriptors][sections]") {
     for (const FieldDescriptor& descriptor : developSettingDescriptors) {
         CAPTURE(descriptor.key);
-        CHECK(descriptor.section.has_value() == (descriptor.scope == SettingScope::Look));
+        CHECK(descriptor.section.has_value() == (descriptor.scope == SettingScope::CopiedSettings));
     }
 }
 

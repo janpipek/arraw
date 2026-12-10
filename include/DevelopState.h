@@ -24,7 +24,7 @@ struct DevelopState {
     /// @brief Masked adjustments of this photograph alone, at most
     /// ::arraw::maximumLocalAdjustments, in the order they sum in (ADR 044).
     ///
-    /// Not part of a look: copy and paste, and presets, leave a target's list as it is.
+    /// Not part of copied settings: copy and paste, and presets, leave a target's list as it is.
     std::vector<LocalAdjustment> localAdjustments{};
 
     /// @brief Identity the next added adjustment takes; the counter starts at 1 and never goes
@@ -34,7 +34,7 @@ struct DevelopState {
     /// @brief Spots of this photograph alone, at most ::arraw::maximumSpots, in the order they are
     /// applied; each reads the result of those before it (ADR 058).
     ///
-    /// Not part of a look: copy and paste, presets and the settings JSON leave it alone.
+    /// Not part of copied settings: copy and paste, presets and the settings JSON leave it alone.
     std::vector<Spot> spots{};
 
     /// @brief Identity the next added spot takes; starts at 1 and never goes down.

@@ -247,14 +247,14 @@ DevelopState withDisplayedStraighten(const ImageMetadata& photo, DevelopState st
     return withValue(photo, std::move(state), "straighten", stored);
 }
 
-Look lookOf(const ImageMetadata& photo, const DevelopSettings& settings) {
-    return Look{settings, !std::holds_alternative<NamedEncoding>(photo.encoding)};
+CopiedSettings copiedSettingsOf(const ImageMetadata& photo, const DevelopSettings& settings) {
+    return CopiedSettings{settings, !std::holds_alternative<NamedEncoding>(photo.encoding)};
 }
 
-Look lookOf(const Photo& photo) {
-    Look look = lookOf(photo.metadata(), photo.state().settings);
-    look.negative = photo.negative();
-    return look;
+CopiedSettings copiedSettingsOf(const Photo& photo) {
+    CopiedSettings copiedSettings = copiedSettingsOf(photo.metadata(), photo.state().settings);
+    copiedSettings.negative = photo.negative();
+    return copiedSettings;
 }
 
 bool sectionApplies(CopySection section, bool raw) noexcept {
@@ -264,7 +264,7 @@ bool sectionApplies(CopySection section, bool raw) noexcept {
         return raw;
     }
     return raw || std::ranges::none_of(developSettingDescriptors, [&](const FieldDescriptor& d) {
-               return d.scope == SettingScope::Look && d.section == section &&
+               return d.scope == SettingScope::CopiedSettings && d.section == section &&
                       d.applies == Applicability::RawOnly;
            });
 }
@@ -273,8 +273,10 @@ namespace {
 
 /// @brief Carries the sections that are settings of the state; ::arraw::CopySection::Demosaic
 /// and ::arraw::CopySection::Lens have no row, so they pass through unseen.
-AppliedLook carrySettings(const ImageMetadata& photo, DevelopState state, const Look& look,
-                          std::span<const CopySection> sections, const GrainEntropy& entropy) {
+AppliedCopiedSettings carrySettings(const ImageMetadata& photo, DevelopState state,
+                                    const CopiedSettings& copiedSettings,
+                                    std::span<const CopySection> sections,
+                                    const GrainEntropy& entropy) {
     constexpr std::size_t sectionCount = copySectionNames.size();
     std::bitset<sectionCount> chosen;
     for (const CopySection section : sections) {
@@ -291,7 +293,7 @@ AppliedLook carrySettings(const ImageMetadata& photo, DevelopState state, const 
     std::vector<std::string_view> keys;
     std::bitset<sectionCount> lost;
     for (const FieldDescriptor& descriptor : developSettingDescriptors) {
-        if (descriptor.scope != SettingScope::Look || !descriptor.section) {
+        if (descriptor.scope != SettingScope::CopiedSettings || !descriptor.section) {
             continue;
         }
         const auto index = static_cast<std::size_t>(*descriptor.section);
@@ -301,7 +303,7 @@ AppliedLook carrySettings(const ImageMetadata& photo, DevelopState state, const 
         const auto appliesTo = [&](bool raw) {
             return descriptor.applies == Applicability::Always || raw;
         };
-        const bool fromSide = appliesTo(look.fromRaw);
+        const bool fromSide = appliesTo(copiedSettings.fromRaw);
         const bool toSide = appliesTo(toRaw);
         if (fromSide && toSide) {
             keys.push_back(descriptor.key);
@@ -310,8 +312,8 @@ AppliedLook carrySettings(const ImageMetadata& photo, DevelopState state, const 
         }
     }
 
-    AppliedLook result;
-    result.state = withValues(photo, std::move(state), keys, look.settings, entropy);
+    AppliedCopiedSettings result;
+    result.state = withValues(photo, std::move(state), keys, copiedSettings.settings, entropy);
     for (std::size_t i = 0; i < sectionCount; ++i) {
         if (lost.test(i)) {
             result.skipped.push_back(static_cast<CopySection>(i));
@@ -322,8 +324,10 @@ AppliedLook carrySettings(const ImageMetadata& photo, DevelopState state, const 
 
 } // namespace
 
-AppliedLook withLook(const ImageMetadata& photo, DevelopState state, const Look& look,
-                     std::span<const CopySection> sections, const GrainEntropy& entropy) {
+AppliedCopiedSettings withCopiedSettings(const ImageMetadata& photo, DevelopState state,
+                                         const CopiedSettings& copiedSettings,
+                                         std::span<const CopySection> sections,
+                                         const GrainEntropy& entropy) {
     for (const CopySection negativeSection : {CopySection::Demosaic, CopySection::Lens}) {
         if (std::ranges::find(sections, negativeSection) != sections.end()) {
             throw std::invalid_argument(
@@ -331,12 +335,14 @@ AppliedLook withLook(const ImageMetadata& photo, DevelopState state, const Look&
                 " is a setting of the negative, which needs a photograph to carry onto");
         }
     }
-    return carrySettings(photo, std::move(state), look, sections, entropy);
+    return carrySettings(photo, std::move(state), copiedSettings, sections, entropy);
 }
 
-AppliedLook withLook(const Photo& photo, const Look& look, std::span<const CopySection> sections,
-                     const GrainEntropy& entropy) {
-    AppliedLook result = carrySettings(photo.metadata(), photo.state(), look, sections, entropy);
+AppliedCopiedSettings withCopiedSettings(const Photo& photo, const CopiedSettings& copiedSettings,
+                                         std::span<const CopySection> sections,
+                                         const GrainEntropy& entropy) {
+    AppliedCopiedSettings result =
+        carrySettings(photo.metadata(), photo.state(), copiedSettings, sections, entropy);
     result.negative = photo.negative();
     const bool toRaw = !std::holds_alternative<NamedEncoding>(photo.metadata().encoding);
     const auto chosen = [&](CopySection section) {
@@ -348,19 +354,20 @@ AppliedLook withLook(const Photo& photo, const Look& look, std::span<const CopyS
         if (!chosen(section)) {
             return false;
         }
-        if (look.fromRaw != toRaw) {
+        if (copiedSettings.fromRaw != toRaw) {
             result.skipped.push_back(section);
         }
-        return look.fromRaw && toRaw;
+        return copiedSettings.fromRaw && toRaw;
     };
     if (crosses(CopySection::Demosaic)) {
-        validate(look.negative);
-        result.negative.demosaic = look.negative.demosaic;
+        validate(copiedSettings.negative);
+        result.negative.demosaic = copiedSettings.negative.demosaic;
     }
     if (crosses(CopySection::Lens)) {
-        validate(look.negative);
+        validate(copiedSettings.negative);
         // The corrections only: the lens recorded is per shot, and stays the target's own.
-        result.negative.lens = withCorrectionsOf(result.negative.lens, look.negative.lens);
+        result.negative.lens =
+            withCorrectionsOf(result.negative.lens, copiedSettings.negative.lens);
     }
     return result;
 }
