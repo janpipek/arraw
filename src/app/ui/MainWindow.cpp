@@ -1426,7 +1426,7 @@ void MainWindow::updateHistoryActions() {
         redoAction_->setEnabled(photoView_->cropOverlay().canRedo());
         return;
     }
-    // A preview shows a look the history does not hold: nothing is taken back until it closes.
+    // A preview shows settings the history does not hold: nothing is taken back until it closes.
     undoAction_->setEnabled(!previewing() && open_->session.canUndo());
     redoAction_->setEnabled(!previewing() && open_->session.canRedo());
 }
@@ -1845,7 +1845,7 @@ void MainWindow::showSnapshotContextMenu(const QPoint& globalPosition,
     contextSnapshot_ = target;
     contextSerial_ = open_->serial;
     if (target) {
-        // A right-click selects nothing, so the entry names the look it restores.
+        // A right-click selects nothing, so the entry names the settings it restores.
         const Snapshot* snapshot = open_->session.snapshots().find(*target);
         if (snapshot != nullptr) {
             restoreSnapshotAction_->setText(
@@ -2160,7 +2160,7 @@ void MainWindow::deleteSelectedSnapshot() {
                       static_cast<int>(children));
     }
     if (open_->session.baseSnapshot() == *id) {
-        details << tr("The current look keeps its settings and will be based on its parent.");
+        details << tr("The current settings are kept and will be based on its parent.");
     }
     details << tr("This cannot be undone.");
     QMessageBox box(QMessageBox::Question, tr("Delete Snapshot"),
@@ -2282,9 +2282,10 @@ void MainWindow::snapshotWriteLanded(const SnapshotWriteResult& result) {
             QString message =
                 tr("Created snapshot “%1”.").arg(QString::fromStdString(create->draft.name));
             if (!anchored) {
-                message += QLatin1Char(' ') +
-                           tr("The look changed while it was written, so the current look is "
-                              "not based on it.");
+                message +=
+                    QLatin1Char(' ') +
+                    tr("The settings changed while it was written, so the current settings are "
+                       "not based on it.");
             }
             statusLine_->showMessage(message, 8000);
         }
@@ -2497,19 +2498,19 @@ void MainWindow::copySettings() {
     guarded([this] {
         // A drag still on the slider counts.
         developPanel_->finishPendingEdit();
-        chooseCopy(lookOf(open_->session.photo()));
+        chooseCopy(copiedSettingsOf(open_->session.photo()));
     });
 }
 
-void MainWindow::chooseCopy(const Look& look) {
+void MainWindow::chooseCopy(const CopiedSettings& copiedSettings) {
     QSettings saved;
-    CopySettingsDialog dialog(restoreCopySections(saved), look.fromRaw, this);
+    CopySettingsDialog dialog(restoreCopySections(saved), copiedSettings.fromRaw, this);
     if (dialog.exec() != QDialog::Accepted) {
         return;
     }
     QSettings store;
     saveCopySections(dialog.remembered(), store);
-    clipboard_ = SettingsClipboard{look, dialog.sections()};
+    clipboard_ = SettingsClipboard{copiedSettings, dialog.sections()};
     updatePasteAction();
 }
 
@@ -2520,14 +2521,14 @@ void MainWindow::copySettingsFromShot(const QString& primary) {
             copySettings();
         } else {
             // No pixels yet, so no edit is pending.
-            guarded([this] { chooseCopy(lookOf(open_->session.photo())); });
+            guarded([this] { chooseCopy(copiedSettingsOf(open_->session.photo())); });
         }
         return;
     }
-    std::optional<Look> look;
+    std::optional<CopiedSettings> copiedSettings;
     try {
         DebugDiagnostics log(debugLog_.diagnostics);
-        look = lookOf(openPhoto(path, log));
+        copiedSettings = copiedSettingsOf(openPhoto(path, log));
     } catch (const std::exception& error) {
         statusLine_->showMessage(
             tr("Cannot read the settings of %1: %2")
@@ -2535,7 +2536,7 @@ void MainWindow::copySettingsFromShot(const QString& primary) {
             8000);
         return;
     }
-    chooseCopy(*look);
+    chooseCopy(*copiedSettings);
 }
 
 MainWindow::SessionPaste MainWindow::pasteIntoSession() {
@@ -2543,7 +2544,8 @@ MainWindow::SessionPaste MainWindow::pasteIntoSession() {
     // A stroke under way is committed by the session, then the paste is its own step.
     abandonOverlayDrags();
     const Photo& photo = open_->session.photo();
-    AppliedLook applied = withLook(photo, clipboard_->look, clipboard_->sections);
+    AppliedCopiedSettings applied =
+        withCopiedSettings(photo, clipboard_->copiedSettings, clipboard_->sections);
     SessionPaste result;
     result.skipped = applied.skipped;
     if (lensDatabase_ == nullptr && applied.negative.lens.any() && !applied.negative.lens.lens &&
@@ -2615,9 +2617,9 @@ void MainWindow::pasteSettingsOntoShots(const QStringList& primaries) {
         pasteSettings();
         return;
     }
-    if (lensDatabase_ == nullptr && clipboard_->look.fromRaw &&
+    if (lensDatabase_ == nullptr && clipboard_->copiedSettings.fromRaw &&
         std::ranges::find(clipboard_->sections, CopySection::Lens) != clipboard_->sections.end() &&
-        clipboard_->look.negative.lens.any()) {
+        clipboard_->copiedSettings.negative.lens.any()) {
         statusLine_->showMessage(tr("The lens database is still loading; paste again once it has."),
                                  6000);
         return;
@@ -2696,8 +2698,8 @@ void MainWindow::pasteSettingsOntoShots(const QStringList& primaries) {
     const std::size_t count = others.size();
     // Stored before submitting: a result may land on the GUI thread only after this returns, but
     // the number is needed as the key.
-    const std::uint64_t number =
-        pasteWriter_.submit(std::move(others), PasteJob{copy.look, copy.sections, lensDatabase_});
+    const std::uint64_t number = pasteWriter_.submit(
+        std::move(others), PasteJob{copy.copiedSettings, copy.sections, lensDatabase_});
     pasteBatches_.emplace(number, std::move(batch));
     statusLine_->showMessage(
         tr("Pasting settings onto %n shot(s)…", nullptr, static_cast<int>(count)));
@@ -2923,7 +2925,7 @@ void MainWindow::refreshPanel(std::chrono::milliseconds renderDelay) {
     syncMasks();
     syncSpots();
     updateHistoryActions();
-    // A preview shows a look the save would not store: it waits for the preview to close.
+    // A preview shows settings the save would not store: it waits for the preview to close.
     saveAction_->setEnabled(!previewing() && open_->session.hasUnsavedChanges());
     updateTitle();
     syncDecode();
@@ -3856,7 +3858,8 @@ bool MainWindow::confirmLeavingPhoto() {
         return true;
     }
     const EditSession& session = open_->session;
-    // The adjustments are in the sidecar already; only the snapshot the look is based on differs.
+    // The adjustments are in the sidecar already; only the snapshot the settings are based on
+    // differs.
     const bool baseOnly = session.photo().state() == session.saved().state() &&
                           session.photo().negative() == session.saved().negative();
     QMessageBox box(QMessageBox::Question, tr("Unsaved Changes"),
@@ -3866,7 +3869,8 @@ bool MainWindow::confirmLeavingPhoto() {
         const Snapshot* base =
             session.baseSnapshot() ? session.snapshots().find(*session.baseSnapshot()) : nullptr;
         box.setInformativeText(
-            tr("The adjustments are already saved. Only the snapshot the current look is based on "
+            tr("The adjustments are already saved. Only the snapshot the current settings are "
+               "based on "
                "has changed (now %1). Save to remember it; Discard to keep the previous one. "
                "Snapshots are kept either way.")
                 .arg(base != nullptr
@@ -3981,7 +3985,7 @@ void MainWindow::requestRender() {
     PreviewView view{.region = std::nullopt,
                      .outputSize = photoView_->devicePixels(),
                      .devicePixelRatio = ratio,
-                     // No thumbnail of a preview: the strip shows the working look.
+                     // No thumbnail of a preview: the strip shows the working settings.
                      .thumbnailEdge = (stroking && !committingStroke_) || previewing()
                                           ? 0
                                           : ThumbnailCache::maxEdge,
@@ -4510,7 +4514,7 @@ void MainWindow::closePhoto() {
 void MainWindow::updateEditingActions() {
     const bool ready = editable();
     developDock_->setEnabled(ready);
-    // An export writes the working look, not the one on screen during a preview.
+    // An export writes the working settings, not the one on screen during a preview.
     exportAction_->setEnabled(hasPixels() && !previewing());
     exportPresetMenu_->menuAction()->setEnabled(hasPixels() && !previewing());
     cropAction_->setEnabled(ready);

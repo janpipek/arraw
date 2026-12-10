@@ -43,7 +43,7 @@ struct SettingDescriptor {
     /// @brief Earliest pass boundary the setting changes.
     Stage affects;
 
-    /// @brief Whether the setting is part of a look or the photograph's own.
+    /// @brief Whether the setting is part of copied settings or the photograph's own.
     SettingScope scope;
 
     friend bool operator==(const SettingDescriptor&, const SettingDescriptor&) = default;
@@ -263,9 +263,10 @@ void bindSettings(nb::module_& m) {
         .value("ALWAYS", Applicability::Always)
         .value("RAW_ONLY", Applicability::RawOnly);
 
-    nb::enum_<SettingScope>(m, "SettingScope",
-                            "Whether a setting is part of a look, or belongs to one photograph.")
-        .value("LOOK", SettingScope::Look)
+    nb::enum_<SettingScope>(
+        m, "SettingScope",
+        "Whether a setting is part of copied settings, or belongs to one photograph.")
+        .value("COPIED_SETTINGS", SettingScope::CopiedSettings)
         .value("PHOTO", SettingScope::Photo);
 
     nb::enum_<GrainModel>(m, "GrainModel", "Algorithm that draws the grain.")
@@ -372,7 +373,7 @@ void bindSettings(nb::module_& m) {
     bindFrozen<GrainSettings>(
         m, "GrainSettings",
         "Film-like grain anchored to the cropped frame and to a seed.\n\n"
-        "The seed is the photograph's own, not part of a look: 0 renders one fixed "
+        "The seed is the photograph's own, not part of copied settings: 0 renders one fixed "
         "pattern, and choose_grain_seed gives grain an edit turns on a seed of its own.",
         field("amount", &GrainSettings::amount), field("size", &GrainSettings::size),
         field("roughness", &GrainSettings::roughness), field("model", &GrainSettings::model),

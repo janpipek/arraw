@@ -678,7 +678,7 @@ void configure(QCommandLineParser& parser) {
         "With no develop settings an export is a faithful conversion of the image as\n"
         "captured, save for a gentle roll-off that bends the brightest values toward\n"
         "white instead of clipping them flat; --filmic-highlights 0 turns it off.\n"
-        "--snapshot ID exports the look of that snapshot of each photograph (`info` lists\n"
+        "--snapshot ID exports the settings of that snapshot of each photograph (`info` lists\n"
         "them) instead of its saved settings; the flags still apply on top.\n"
         "\n"
         "Each file renders through its own .xmp sidecar, if it has one: the develop\n"
@@ -1076,8 +1076,9 @@ std::optional<ExportRequest> buildRequest(const QCommandLineParser& parser, std:
             return std::nullopt;
         }
         if (parser.values("snapshot").size() > 1) {
-            code = usageError(err, "--snapshot is given twice; one export writes one look, so run "
-                                   "the command once per snapshot, each with its own --output");
+            code = usageError(
+                err, "--snapshot is given twice; one export writes one set of settings, so run "
+                     "the command once per snapshot, each with its own --output");
             return std::nullopt;
         }
         const std::string text = parser.value("snapshot").toStdString();

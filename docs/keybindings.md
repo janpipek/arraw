@@ -32,7 +32,7 @@ its rows from *Planned* to *Current* in the same change that wires them.
 | `R` `Y` `G` `B` `P` | Red, yellow, green, blue, purple colour label | Culling actions |
 | `F5` | Refresh Folder: walk the strip's folder again. F5 on every platform, plus the platform's own Refresh keys (`Ctrl+R` on GNOME, `Shift+Cmd+R` on macOS, the keyboard's Refresh key) | View menu (F5 and all of `QKeySequence::keyBindings(Refresh)`), the strip's context menu and its "not watched" notice |
 | `F7` | Toggle Snapshots and History panel | View menu |
-| `Ctrl+N` | New snapshot of the working look (asks for a name; off while a snapshot is previewed) | Photo menu |
+| `Ctrl+N` | New snapshot of the working settings (asks for a name; off while a snapshot is previewed) | Photo menu |
 | `F8` | Toggle Adjustments panel | View menu |
 | `F11` | Full screen | View menu |
 | `F12` | Hide panels (lights-out) | View menu |
@@ -81,7 +81,7 @@ tree or the rows have the focus. Selecting a row previews the snapshot; the prev
 
 | Key | Action |
 |---|---|
-| `Enter` / double-click | Restore the snapshot as the working look (one undoable step) |
+| `Enter` / double-click | Restore the snapshot as the working settings (one undoable step) |
 | `F2` | Rename the selected snapshot |
 | `Delete` | Delete the selected snapshot, after a confirmation |
 | `Menu` / right-click | Open the snapshot menu (the snapshot actions that fit the row) on the selected / clicked row; a right-click previews nothing |

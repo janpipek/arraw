@@ -247,7 +247,7 @@ template <detail::SettingValue T>
 /// @brief Sets one setting to the value another set of settings holds, with its key's rule.
 ///
 /// The twin of ::arraw::withValue for a front end that already holds the value
-/// in a ::arraw::DevelopSettings: the command line's flags, a pasted look, a
+/// in a ::arraw::DevelopSettings: the command line's flags, a pasted set of copied settings, a
 /// preset. The value is validated as ::arraw::withValue validates it, so the
 /// source need not be valid elsewhere.
 ///
@@ -290,7 +290,7 @@ template <detail::SettingValue T>
 /// refused, only fitted (review of plan step 1, L8).
 ///
 /// A key given twice is applied once. Every key is looked up before anything is
-/// applied. What ::arraw::withLook builds on: it passes the Look-scoped keys of
+/// applied. What ::arraw::withCopiedSettings builds on: it passes the CopiedSettings-scoped keys of
 /// the chosen ::arraw::CopySection values.
 /// @param photo Photograph the state belongs to; the geometry rules read its frame.
 /// @param state State to edit.
@@ -423,15 +423,15 @@ template <detail::SettingValue T>
 
 /// @}
 
-/// @brief Copy sections ::arraw::withLook carries, in enumeration order.
+/// @brief Copy sections ::arraw::withCopiedSettings carries, in enumeration order.
 ///
 /// Every section. The geometry sections, ::arraw::CopySection::RotateAndFlip and
 /// ::arraw::CopySection::Crop, are carried by the rules of ::arraw::withValue
 /// (looks-and-history plan, step 2), so a crop frames the same content on a
-/// photograph of another size or orientation, as ::arraw::withLook describes.
+/// photograph of another size or orientation, as ::arraw::withCopiedSettings describes.
 /// ::arraw::CopySection::Demosaic and ::arraw::CopySection::Lens belong to the negative, not to a
-/// ::arraw::DevelopState, so only the overload of ::arraw::withLook over a ::arraw::Photo carries
-/// them (ADR 049, ADR 050).
+/// ::arraw::DevelopState, so only the overload of ::arraw::withCopiedSettings over a ::arraw::Photo
+/// carries them (ADR 049, ADR 050).
 inline constexpr auto copyableSections = std::to_array<CopySection>({
     CopySection::WhiteBalance,
     CopySection::Exposure,
@@ -479,40 +479,43 @@ inline constexpr auto defaultCopySections = std::to_array<CopySection>({
 /// @brief Settings taken from one photograph, to be carried onto others.
 ///
 /// What a copy holds, and later what a preset reads into: all of the
-/// settings, of which ::arraw::withLook takes the chosen sections, and the one
+/// settings, of which ::arraw::withCopiedSettings takes the chosen sections, and the one
 /// thing about the photograph they came from that decides which sections can
 /// cross, whether it was a RAW (ADR 008).
-struct Look {
-    /// @brief Settings of the photograph the look was taken from.
+struct CopiedSettings {
+    /// @brief Settings of the photograph the copied settings were taken from.
     DevelopSettings settings{};
 
-    /// @brief Whether the photograph the look was taken from is a RAW, its encoding its camera's
-    /// own.
+    /// @brief Whether the photograph the copied settings were taken from is a RAW, its encoding its
+    /// camera's own.
     bool fromRaw = false;
 
-    /// @brief Negative settings of the photograph the look was taken from (ADR 049).
+    /// @brief Negative settings of the photograph the copied settings were taken from (ADR 049).
     ///
     /// What ::arraw::CopySection::Demosaic and ::arraw::CopySection::Lens carry (the latter the
     /// corrections only). A preset file carries the sections when it holds a `"negative"`
-    /// object (::arraw::negativeToJson); a look built from settings alone holds the default.
+    /// object (::arraw::negativeToJson); copied settings built from settings alone hold the
+    /// default.
     NegativeSettings negative{};
 
-    friend bool operator==(const Look&, const Look&) = default;
+    friend bool operator==(const CopiedSettings&, const CopiedSettings&) = default;
 };
 
-/// @brief Takes the look of a photograph.
+/// @brief Takes the copied settings of a photograph.
 ///
 /// A RAW is a photograph whose ::arraw::ImageMetadata::encoding is not a
 /// ::arraw::NamedEncoding, as everywhere else in arraw.
 /// @param photo Photograph the settings belong to.
 /// @param settings Its settings, usually those of its current state.
 /// @return The settings, with whether @p photo is a RAW.
-[[nodiscard]] Look lookOf(const ImageMetadata& photo, const DevelopSettings& settings);
+[[nodiscard]] CopiedSettings copiedSettingsOf(const ImageMetadata& photo,
+                                              const DevelopSettings& settings);
 
-/// @brief Takes the look of a photograph, its negative settings included.
-/// @param photo Document the look is taken from: its settings, those of its current state.
+/// @brief Takes the copied settings of a photograph, its negative settings included.
+/// @param photo Document the copied settings are taken from: its settings, those of its current
+/// state.
 /// @return The settings and the negative of @p photo, with whether it is a RAW.
-[[nodiscard]] Look lookOf(const Photo& photo);
+[[nodiscard]] CopiedSettings copiedSettingsOf(const Photo& photo);
 
 /// @brief Tells whether a section can be taken from, or given to, a photograph of a kind.
 ///
@@ -524,13 +527,15 @@ struct Look {
 /// @param raw Whether the photograph is a RAW.
 [[nodiscard]] bool sectionApplies(CopySection section, bool raw) noexcept;
 
-/// @brief Outcome of carrying a look onto a photograph: the new state, and what was left out.
-struct AppliedLook {
-    /// @brief State with the look's sections carried onto it.
+/// @brief Outcome of carrying copied settings onto a photograph: the new state, and what was left
+/// out.
+struct AppliedCopiedSettings {
+    /// @brief State with the copied settings' sections carried onto it.
     DevelopState state;
 
-    /// @brief Negative settings after the look: the look's demosaic when
-    /// ::arraw::CopySection::Demosaic was chosen and carried, the look's lens corrections when
+    /// @brief Negative settings after the copied settings: the copied settings' demosaic when
+    /// ::arraw::CopySection::Demosaic was chosen and carried, the copied settings' lens corrections
+    /// when
     /// ::arraw::CopySection::Lens was, else the photograph's own. The lens recorded is always the
     /// photograph's own: it is per shot, and the session records the target's match when it
     /// commits the paste (::arraw::EditSession::setLensDatabase). Always the target's own from the
@@ -545,34 +550,34 @@ struct AppliedLook {
     /// tells the user: nothing was wrong, but something they chose did not arrive.
     std::vector<CopySection> skipped;
 
-    friend bool operator==(const AppliedLook&, const AppliedLook&) = default;
+    friend bool operator==(const AppliedCopiedSettings&, const AppliedCopiedSettings&) = default;
 };
 
-/// @brief Carries chosen sections of a look onto a photograph's state.
+/// @brief Carries chosen sections of copied settings onto a photograph's state.
 ///
 /// The one function behind pasting settings and applying a preset
-/// (looks-and-history plan, §3). Every ::arraw::SettingScope::Look setting of
-/// each chosen section is copied from @p look through ::arraw::withValues, so
+/// (looks-and-history plan, §3). Every ::arraw::SettingScope::CopiedSettings setting of
+/// each chosen section is copied from @p copiedSettings through ::arraw::withValues, so
 /// the rules of ::arraw::withValue apply as if each had been set by hand:
 ///
-/// - **A section is replaced, not merged.** All of its Look settings take the
-///   look's values, defaults included: a look with the tone curves flat
+/// - **A section is replaced, not merged.** All of its copyable settings take the
+///   copied settings' values, defaults included: copied settings with the tone curves flat
 ///   flattens the target's curves.
 /// - **The photograph's own settings stay.** ::arraw::SettingScope::Photo
 ///   settings (the grain seed) are never copied, whatever the sections.
-/// - **Grain turned on gets a seed.** When the look's grain amount turns the
+/// - **Grain turned on gets a seed.** When the copied settings' grain amount turns the
 ///   target's grain on and the target has no seed, one is drawn from
 ///   @p entropy (::arraw::chooseGrainSeed); a target that had a seed keeps it,
 ///   so its pattern does not change.
 /// - **Settings that apply on one side only do not cross (ADR 008).** A
 ///   setting is copied only when it applies (::arraw::Applicability) both to
-///   the photograph the look came from and to @p photo. A chosen section that
+///   the photograph the copied settings came from and to @p photo. A chosen section that
 ///   loses a setting because it applies on one side and not the other is
-///   listed in AppliedLook::skipped, and the target keeps its own values of
+///   listed in AppliedCopiedSettings::skipped, and the target keeps its own values of
 ///   what was not copied. Today this means the white balance does not cross
 ///   between a RAW and a photograph that is not one; between two that are
 ///   not RAWs it applies to neither, is not copied, and is not reported.
-/// - **The white balance is carried as the look's mode means it.** A look in
+/// - **The white balance is carried as the copied settings' mode means it.** Copied settings in
 ///   As Shot gives As Shot, whatever it has left in its temperature and tint
 ///   (::arraw::withValueFrom). Between two RAWs, As Shot means each camera's
 ///   own reading, not the source's Kelvin.
@@ -585,24 +590,24 @@ struct AppliedLook {
 /// rarely suits another photograph, so they are carried only when chosen.
 /// They are carried as follows.
 ///
-/// - **Rotate & Flip** sets the look's `rotation`, flips and `straighten`
+/// - **Rotate & Flip** sets the copied settings' `rotation`, flips and `straighten`
 ///   through their setters, in that order. The target's own explicit crop is
 ///   carried by each: turned, mirrored, then shrunk about its centre as far as
-///   the straighten requires. When Crop is chosen too, the look's crop then
+///   the straighten requires. When Crop is chosen too, the copied settings' crop then
 ///   replaces it.
 /// - **Crop: normalised, then fitted** (ADR 014, amended 2026-10-07). The
-///   look's ::arraw::UprightCropRect is normalised already: its edges are
+///   copied settings' ::arraw::UprightCropRect is normalised already: its edges are
 ///   fractions of the source's uncropped upright frame. The same fractions are
 ///   taken of the target's uncropped upright frame, as it stands once Rotate &
 ///   Flip (if chosen) is applied, with the aspect free; ::arraw::fittedCrop
 ///   then puts the rectangle inside the target's valid content, keeping it
 ///   exactly when it is inside, else shrinking it about its centre with its
-///   proportions in that frame, or moving it. The look's aspect is then set by
+///   proportions in that frame, or moving it. The copied settings' aspect is then set by
 ///   ::arraw::withAspect: Free keeps the fitted rectangle; a ratio keeps its
 ///   literal value, landscape or portrait as stored, and fits the largest crop
 ///   of that ratio inside the rectangle, about its centre; the Original aspect
-///   resolves against the target's own frame. A look with an automatic crop
-///   gives automatic framing with the look's aspect. These are the setters'
+///   resolves against the target's own frame. Copied settings with an automatic crop
+///   give automatic framing with the copied settings' aspect. These are the setters'
 ///   rules for `cropRectangle` then `cropAspect` (::arraw::withValues); Crop
 ///   adds none of its own.
 /// - **What that means for a free crop.** Between frames of different
@@ -610,49 +615,52 @@ struct AppliedLook {
 ///   square free crop on a 3:2 landscape is not square on a 2:3 portrait. A
 ///   locked ratio keeps them. ADR 014's earlier transfer rule (the crop's
 ///   centre and long-edge fraction, its physical aspect kept) needs the source
-///   frame, which a Look does not carry (review of plan step 1, U1, option a).
+///   frame, which a CopiedSettings does not carry (review of plan step 1, U1, option a).
 ///
 /// A crop the command line names wins over a preset's: `export --preset`
 /// applies the preset first and the flags after (looks-and-history plan, §3).
 ///
 /// **Errors.** Every section is checked before anything is applied, and the
 /// result is a new state, so a throw leaves the caller's state as it was. The
-/// look's values are validated as ::arraw::withValue validates them, so a look
+/// copied settings' values are validated as ::arraw::withValue validates them, so settings
 /// read from a damaged file is refused rather than pasted.
 /// @param photo Photograph the state belongs to, as ::arraw::readImageMetadata describes it:
 /// whether it is a RAW decides what crosses, and the geometry rules read its frame.
-/// @param state State to carry the look onto.
-/// @param look Settings to carry, and whether they came from a RAW.
-/// @param sections Sections of @p look to carry, in any order.
+/// @param state State to carry the copied settings onto.
+/// @param copiedSettings Settings to carry, and whether they came from a RAW.
+/// @param sections Sections of @p copiedSettings to carry, in any order.
 /// @param entropy Where a new grain seed's bits come from; empty for `std::random_device`.
 /// @return @p state with the sections carried onto it, and the sections left out.
 /// @throws std::invalid_argument naming the section if @p sections holds one not in
 /// ::arraw::copyableSections, or ::arraw::CopySection::Demosaic or ::arraw::CopySection::Lens,
-/// which need a photograph (use the overload below); as ::arraw::withValue if a value of @p look is
-/// not valid, or, with a geometry section chosen, if @p photo declares no size or @p state's
-/// geometry is not valid for its frame.
-[[nodiscard]] AppliedLook withLook(const ImageMetadata& photo, DevelopState state, const Look& look,
-                                   std::span<const CopySection> sections,
-                                   const GrainEntropy& entropy = {});
+/// which need a photograph (use the overload below); as ::arraw::withValue if a value of @p
+/// copiedSettings is not valid, or, with a geometry section chosen, if @p photo declares no size or
+/// @p state's geometry is not valid for its frame.
+[[nodiscard]] AppliedCopiedSettings withCopiedSettings(const ImageMetadata& photo,
+                                                       DevelopState state,
+                                                       const CopiedSettings& copiedSettings,
+                                                       std::span<const CopySection> sections,
+                                                       const GrainEntropy& entropy = {});
 
-/// @brief Carries chosen sections of a look onto a photograph, its negative included.
+/// @brief Carries chosen sections of copied settings onto a photograph, its negative included.
 ///
 /// As the overload over a state, applied to `photo.state()`, and also
-/// ::arraw::CopySection::Demosaic, which replaces the photograph's demosaic by the look's
+/// ::arraw::CopySection::Demosaic, which replaces the photograph's demosaic by the copied settings'
 /// (ADR 049), and ::arraw::CopySection::Lens, which replaces its lens corrections and leaves
 /// the lens recorded for it alone (ADR 050). Between a RAW and a photograph that is not one each
-/// is skipped and listed in ::arraw::AppliedLook::skipped, as the white balance is; between two
-/// that are not RAWs it applies to neither, is not carried, and is not reported. A caller makes a
-/// single history step of the result (::arraw::EditSession::setState), and re-decodes only when the
-/// negative differs from the one the photograph was decoded with.
-/// @param photo Document to carry the look onto.
-/// @param look Settings and negative to carry.
-/// @param sections Sections of @p look to carry, in any order.
+/// is skipped and listed in ::arraw::AppliedCopiedSettings::skipped, as the white balance is;
+/// between two that are not RAWs it applies to neither, is not carried, and is not reported. A
+/// caller makes a single history step of the result (::arraw::EditSession::setState), and
+/// re-decodes only when the negative differs from the one the photograph was decoded with.
+/// @param photo Document to carry the copied settings onto.
+/// @param copiedSettings Settings and negative to carry.
+/// @param sections Sections of @p copiedSettings to carry, in any order.
 /// @param entropy Where a new grain seed's bits come from; empty for `std::random_device`.
 /// @return The state and negative to give @p photo, and the sections left out.
 /// @throws std::invalid_argument as the overload over a state, except for Demosaic and Lens.
-[[nodiscard]] AppliedLook withLook(const Photo& photo, const Look& look,
-                                   std::span<const CopySection> sections,
-                                   const GrainEntropy& entropy = {});
+[[nodiscard]] AppliedCopiedSettings withCopiedSettings(const Photo& photo,
+                                                       const CopiedSettings& copiedSettings,
+                                                       std::span<const CopySection> sections,
+                                                       const GrainEntropy& entropy = {});
 
 } // namespace arraw

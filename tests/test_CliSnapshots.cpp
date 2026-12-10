@@ -72,7 +72,7 @@ std::string bytesOf(const fs::path& path) {
 }
 
 /// A RAW with a sidecar of two snapshots: 1 "Warm look" (exposure +1) and 2 `Dark "quoted"`
-/// (exposure -1, a child of 1); the saved look is a third state, the defaults, based on 2.
+/// (exposure -1, a child of 1); the saved settings are a third state, the defaults, based on 2.
 struct Rig {
     test::TempDir directory;
     fs::path photo = directory.file("IMG_1.dng");
@@ -278,7 +278,7 @@ TEST_CASE("Info escapes snapshot names in JSON", "[cli][info][snapshots]") {
           "Dark \"quoted\"");
 }
 
-TEST_CASE("Export --snapshot renders the snapshot's look", "[cli][export][snapshots]") {
+TEST_CASE("Export --snapshot renders the snapshot's settings", "[cli][export][snapshots]") {
     const Rig rig;
     const QImage saved(QString::fromStdString(rig.exportTo("saved", {}).string()));
     const QImage warm(QString::fromStdString(rig.exportTo("warm", {"--snapshot", "1"}).string()));
@@ -289,7 +289,7 @@ TEST_CASE("Export --snapshot renders the snapshot's look", "[cli][export][snapsh
     CHECK(warm != saved);
     CHECK(dark != saved);
 
-    // A snapshot is the look an ordinary photograph with that state exports as.
+    // A snapshot is the rendering an ordinary photograph with that state exports as.
     const test::TempDir other;
     const fs::path twin = other.file("IMG_1.dng");
     fs::copy_file(test::fixture("linear-32x24-neutral.dng"), twin);
@@ -310,7 +310,7 @@ TEST_CASE("Export flags apply on top of the snapshot", "[cli][export][snapshots]
     const QImage onSaved(
         QString::fromStdString(rig.exportTo("saved", {"--contrast", "20"}).string()));
     CHECK(over != plain);
-    CHECK(over != onSaved); // the snapshot, not the saved look, is the base
+    CHECK(over != onSaved); // the snapshot, not the saved settings, is the base
 
     // The same as a photograph whose own recipe is snapshot 1's with contrast 20.
     const test::TempDir other;

@@ -63,7 +63,7 @@ struct Snapshot {
     /// @brief Identity, nonzero.
     SnapshotId id;
 
-    /// @brief Snapshot the working look was based on when this one was captured, if any.
+    /// @brief Snapshot the working settings were based on when this one was captured, if any.
     std::optional<SnapshotId> parent;
 
     /// @brief Name, 1 to ::arraw::maximumSnapshotNameBytes bytes of storable UTF-8; not unique.
@@ -178,7 +178,7 @@ struct OpenDocument {
 [[nodiscard]] OpenDocument openDocument(const std::filesystem::path& path,
                                         DiagnosticLog& log = discardedDiagnostics());
 
-/// @brief Gives a photograph the look of a snapshot: the one path every surface selects a
+/// @brief Gives a photograph the settings of a snapshot: the one path every surface selects a
 /// snapshot for rendering or export through (ADR 056, decision 10).
 ///
 /// The snapshot's state and negative are copied exactly: no lens is rematched, nothing is read

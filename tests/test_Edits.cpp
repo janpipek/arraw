@@ -670,19 +670,20 @@ const CopySection allCopyable[] = {
 
 } // namespace
 
-TEST_CASE("A look is taken with whether its photograph is a RAW", "[Edits][Look]") {
-    CHECK(lookOf(rawPhoto, {}).fromRaw);
-    CHECK_FALSE(lookOf(photo, {}).fromRaw);
+TEST_CASE("Copied settings are taken with whether their photograph is a RAW",
+          "[Edits][CopiedSettings]") {
+    CHECK(copiedSettingsOf(rawPhoto, {}).fromRaw);
+    CHECK_FALSE(copiedSettingsOf(photo, {}).fromRaw);
     DevelopSettings settings;
     settings.tone.exposure = 1.0F;
-    CHECK(lookOf(photo, settings).settings == settings);
+    CHECK(copiedSettingsOf(photo, settings).settings == settings);
 }
 
-TEST_CASE("The copyable sections are consistent with the table", "[Edits][Look]") {
+TEST_CASE("The copyable sections are consistent with the table", "[Edits][CopiedSettings]") {
     for (const CopySection section : copyableSections) {
         const bool hasRow =
             std::ranges::any_of(developSettingDescriptors, [&](const FieldDescriptor& d) {
-                return d.section == section && d.scope == SettingScope::Look;
+                return d.section == section && d.scope == SettingScope::CopiedSettings;
             });
         // The negative's demosaic and lens switches have no row: the overload over a photograph
         // carries them.
@@ -701,7 +702,8 @@ TEST_CASE("The copyable sections are consistent with the table", "[Edits][Look]"
           defaultCopySections.end());
 }
 
-TEST_CASE("A look replaces the sections chosen and leaves the others", "[Edits][Look]") {
+TEST_CASE("Copied settings replace the sections chosen and leave the others",
+          "[Edits][CopiedSettings]") {
     DevelopSettings source;
     source.tone.exposure = 1.5F;
     source.tone.contrast = 20.0F;
@@ -710,11 +712,12 @@ TEST_CASE("A look replaces the sections chosen and leaves the others", "[Edits][
     target.tone.exposure = -1.0F;
     target.tone.contrast = -30.0F;
     target.color.saturation = -40.0F;
-    const Look look = lookOf(photo, source);
+    const CopiedSettings copiedSettings = copiedSettingsOf(photo, source);
 
     SECTION("exposure alone leaves the contrast") {
         const CopySection sections[] = {CopySection::Exposure};
-        const AppliedLook applied = withLook(photo, withSettings(target), look, sections);
+        const AppliedCopiedSettings applied =
+            withCopiedSettings(photo, withSettings(target), copiedSettings, sections);
         CHECK(applied.state.settings.tone.exposure == 1.5F);
         CHECK(applied.state.settings.tone.contrast == -30.0F);
         CHECK(applied.state.settings.color.saturation == -40.0F);
@@ -722,7 +725,8 @@ TEST_CASE("A look replaces the sections chosen and leaves the others", "[Edits][
     }
     SECTION("tone alone leaves the exposure") {
         const CopySection sections[] = {CopySection::Tone};
-        const AppliedLook applied = withLook(photo, withSettings(target), look, sections);
+        const AppliedCopiedSettings applied =
+            withCopiedSettings(photo, withSettings(target), copiedSettings, sections);
         CHECK(applied.state.settings.tone.exposure == -1.0F);
         CHECK(applied.state.settings.tone.contrast == 20.0F);
     }
@@ -730,31 +734,37 @@ TEST_CASE("A look replaces the sections chosen and leaves the others", "[Edits][
         DevelopSettings curved = target;
         curved.toneCurve.luma.points = {{0.0F, 0.0F}, {0.5F, 0.3F}, {1.0F, 1.0F}};
         const CopySection sections[] = {CopySection::ToneCurve};
-        const AppliedLook applied = withLook(photo, withSettings(curved), look, sections);
+        const AppliedCopiedSettings applied =
+            withCopiedSettings(photo, withSettings(curved), copiedSettings, sections);
         CHECK(applied.state.settings.toneCurve == ToneCurveSettings{});
     }
     SECTION("order and duplicates do not matter") {
         const CopySection one[] = {CopySection::Exposure, CopySection::Tone, CopySection::Exposure};
         const CopySection two[] = {CopySection::Tone, CopySection::Exposure};
-        CHECK(withLook(photo, withSettings(target), look, one) ==
-              withLook(photo, withSettings(target), look, two));
+        CHECK(withCopiedSettings(photo, withSettings(target), copiedSettings, one) ==
+              withCopiedSettings(photo, withSettings(target), copiedSettings, two));
     }
     SECTION("no sections change nothing") {
-        const AppliedLook applied = withLook(photo, withSettings(target), look, {});
-        CHECK(applied == AppliedLook{withSettings(target), {}, {}});
+        const AppliedCopiedSettings applied =
+            withCopiedSettings(photo, withSettings(target), copiedSettings, {});
+        CHECK(applied == AppliedCopiedSettings{withSettings(target), {}, {}});
     }
 }
 
-TEST_CASE("A look never carries the grain seed of its photograph", "[Edits][Look][Grain]") {
-    const auto grainOf = [](const AppliedLook& a) { return a.state.settings.effects.grain; };
+TEST_CASE("Copied settings never carry the grain seed of their photograph",
+          "[Edits][CopiedSettings][Grain]") {
+    const auto grainOf = [](const AppliedCopiedSettings& a) {
+        return a.state.settings.effects.grain;
+    };
     DevelopSettings source;
     source.effects.grain.amount = 30.0F;
     source.effects.grain.seed = 77U;
-    const Look look = lookOf(photo, source);
+    const CopiedSettings copiedSettings = copiedSettingsOf(photo, source);
     const CopySection sections[] = {CopySection::Grain};
 
     SECTION("a target with no grain and no seed draws one") {
-        const AppliedLook applied = withLook(photo, DevelopState{}, look, sections, drawn);
+        const AppliedCopiedSettings applied =
+            withCopiedSettings(photo, DevelopState{}, copiedSettings, sections, drawn);
         CHECK(grainOf(applied).amount == 30.0F);
         CHECK(grainOf(applied).seed == entropyBits);
     }
@@ -762,24 +772,29 @@ TEST_CASE("A look never carries the grain seed of its photograph", "[Edits][Look
         DevelopSettings target;
         target.effects.grain.amount = 10.0F;
         target.effects.grain.seed = 5U;
-        CHECK(grainOf(withLook(photo, withSettings(target), look, sections, drawn)).seed == 5U);
+        CHECK(grainOf(
+                  withCopiedSettings(photo, withSettings(target), copiedSettings, sections, drawn))
+                  .seed == 5U);
     }
-    SECTION("a seed from the look is not copied with every section") {
-        const AppliedLook applied = withLook(photo, DevelopState{}, look, allCopyable, drawn);
+    SECTION("a seed from the copied settings is not copied with every section") {
+        const AppliedCopiedSettings applied =
+            withCopiedSettings(photo, DevelopState{}, copiedSettings, allCopyable, drawn);
         CHECK(grainOf(applied).seed == entropyBits);
     }
-    SECTION("a look without grain turns it off and keeps the seed") {
+    SECTION("copied settings without grain turn it off and keep the seed") {
         DevelopSettings target;
         target.effects.grain.amount = 10.0F;
         target.effects.grain.seed = 5U;
-        const Look none = lookOf(photo, {});
-        const AppliedLook applied = withLook(photo, withSettings(target), none, sections, drawn);
+        const CopiedSettings none = copiedSettingsOf(photo, {});
+        const AppliedCopiedSettings applied =
+            withCopiedSettings(photo, withSettings(target), none, sections, drawn);
         CHECK(grainOf(applied).amount == 0.0F);
         CHECK(grainOf(applied).seed == 5U);
     }
 }
 
-TEST_CASE("The white balance crosses only between photographs it applies to", "[Edits][Look]") {
+TEST_CASE("The white balance crosses only between photographs it applies to",
+          "[Edits][CopiedSettings]") {
     DevelopSettings custom;
     custom.color = {WhiteBalanceMode::Custom, 5000.0F, 7.0F};
     custom.color.saturation = 25.0F;
@@ -789,20 +804,20 @@ TEST_CASE("The white balance crosses only between photographs it applies to", "[
     const CopySection wb[] = {CopySection::WhiteBalance};
 
     SECTION("RAW to JPEG keeps the target's colour and reports it") {
-        const AppliedLook applied =
-            withLook(photo, withSettings(target), lookOf(rawPhoto, custom), wb);
+        const AppliedCopiedSettings applied =
+            withCopiedSettings(photo, withSettings(target), copiedSettingsOf(rawPhoto, custom), wb);
         CHECK(applied.state.settings.color == target.color);
         CHECK(applied.skipped == std::vector{CopySection::WhiteBalance});
     }
     SECTION("JPEG to RAW keeps the target's colour and reports it") {
-        const AppliedLook applied =
-            withLook(rawPhoto, withSettings(target), lookOf(photo, custom), wb);
+        const AppliedCopiedSettings applied =
+            withCopiedSettings(rawPhoto, withSettings(target), copiedSettingsOf(photo, custom), wb);
         CHECK(applied.state.settings.color == target.color);
         CHECK(applied.skipped == std::vector{CopySection::WhiteBalance});
     }
     SECTION("RAW to RAW carries Custom") {
-        const AppliedLook applied =
-            withLook(rawPhoto, withSettings(target), lookOf(rawPhoto, custom), wb);
+        const AppliedCopiedSettings applied = withCopiedSettings(
+            rawPhoto, withSettings(target), copiedSettingsOf(rawPhoto, custom), wb);
         CHECK(applied.state.settings.color.whiteBalance == WhiteBalanceMode::Custom);
         CHECK(applied.state.settings.color.temperature == 5000.0F);
         CHECK(applied.state.settings.color.tint == 7.0F);
@@ -811,20 +826,20 @@ TEST_CASE("The white balance crosses only between photographs it applies to", "[
     SECTION("an As Shot source with leftovers arrives as As Shot") {
         DevelopSettings leftovers;
         leftovers.color = {WhiteBalanceMode::AsShot, 3000.0F, 9.0F};
-        const AppliedLook applied =
-            withLook(rawPhoto, withSettings(target), lookOf(rawPhoto, leftovers), wb);
+        const AppliedCopiedSettings applied = withCopiedSettings(
+            rawPhoto, withSettings(target), copiedSettingsOf(rawPhoto, leftovers), wb);
         CHECK(applied.state.settings.color == ColorSettings{});
     }
     SECTION("JPEG to JPEG copies nothing and reports nothing") {
-        const AppliedLook applied =
-            withLook(photo, withSettings(target), lookOf(photo, custom), wb);
+        const AppliedCopiedSettings applied =
+            withCopiedSettings(photo, withSettings(target), copiedSettingsOf(photo, custom), wb);
         CHECK(applied.state == withSettings(target));
         CHECK(applied.skipped.empty());
     }
     SECTION("the colour section still crosses") {
         const CopySection sections[] = {CopySection::WhiteBalance, CopySection::Color};
-        const AppliedLook applied =
-            withLook(photo, withSettings(target), lookOf(rawPhoto, custom), sections);
+        const AppliedCopiedSettings applied = withCopiedSettings(
+            photo, withSettings(target), copiedSettingsOf(rawPhoto, custom), sections);
         CHECK(applied.state.settings.color.saturation == 25.0F);
         CHECK(applied.state.settings.color.vibrance == 15.0F);
         CHECK(applied.state.settings.color.temperature == 3000.0F);
@@ -832,7 +847,8 @@ TEST_CASE("The white balance crosses only between photographs it applies to", "[
     }
 }
 
-TEST_CASE("A look with every default section leaves the target's geometry alone", "[Edits][Look]") {
+TEST_CASE("Copied settings with every default section leave the target's geometry alone",
+          "[Edits][CopiedSettings]") {
     DevelopSettings source;
     source.tone.exposure = 1.0F;
     source.geometry.crop.rectangle = UprightCropRect{0.1, 0.1, 0.9, 0.9};
@@ -840,8 +856,8 @@ TEST_CASE("A look with every default section leaves the target's geometry alone"
     source.geometry.rotation = QuarterTurn::Clockwise90;
     DevelopSettings target;
     target.geometry.crop.rectangle = UprightCropRect{0.2, 0.2, 0.7, 0.8};
-    const AppliedLook applied =
-        withLook(photo, withSettings(target), lookOf(photo, source), allCopyable);
+    const AppliedCopiedSettings applied = withCopiedSettings(
+        photo, withSettings(target), copiedSettingsOf(photo, source), allCopyable);
     CHECK(applied.state.settings.geometry == target.geometry);
     CHECK(applied.state.settings.tone.exposure == 1.0F);
 }
@@ -852,10 +868,10 @@ const CopySection rotateSections[] = {CopySection::RotateAndFlip};
 const CopySection cropSections[] = {CopySection::Crop};
 const CopySection bothGeometrySections[] = {CopySection::RotateAndFlip, CopySection::Crop};
 
-Look geometryLook(const GeometrySettings& geometry) {
+CopiedSettings geometryCopiedSettings(const GeometrySettings& geometry) {
     DevelopSettings settings;
     settings.geometry = geometry;
-    return lookOf(wide, settings);
+    return copiedSettingsOf(wide, settings);
 }
 
 CropBox resolvedCrop(const ImageMetadata& on, const DevelopState& state) {
@@ -864,13 +880,15 @@ CropBox resolvedCrop(const ImageMetadata& on, const DevelopState& state) {
 
 } // namespace
 
-TEST_CASE("Rotate and Flip carries the target's crop with it", "[Edits][Look][Geometry]") {
+TEST_CASE("Rotate and Flip carries the target's crop with it",
+          "[Edits][CopiedSettings][Geometry]") {
     GeometrySettings wanted;
     wanted.rotation = QuarterTurn::Clockwise90;
     wanted.flipHorizontal = true;
     wanted.straighten = 2.0;
     const DevelopState target = lockedWideCrop();
-    const AppliedLook applied = withLook(wide, target, geometryLook(wanted), rotateSections);
+    const AppliedCopiedSettings applied =
+        withCopiedSettings(wide, target, geometryCopiedSettings(wanted), rotateSections);
     const GeometrySettings& got = applied.state.settings.geometry;
     CHECK(got.rotation == QuarterTurn::Clockwise90);
     CHECK(got.flipHorizontal);
@@ -883,18 +901,22 @@ TEST_CASE("Rotate and Flip carries the target's crop with it", "[Edits][Look][Ge
     CHECK(applied.skipped.empty());
 }
 
-TEST_CASE("Crop carries the look's fractions, fitted to the target", "[Edits][Look][Geometry]") {
+TEST_CASE("Crop carries the copied settings' fractions, fitted to the target",
+          "[Edits][CopiedSettings][Geometry]") {
     GeometrySettings wanted;
     wanted.crop.rectangle = UprightCropRect{0.1, 0.2, 0.9, 0.8};
 
     SECTION("inside valid content it is kept exactly") {
-        const AppliedLook applied = withLook(wide, {}, geometryLook(wanted), cropSections);
+        const AppliedCopiedSettings applied =
+            withCopiedSettings(wide, {}, geometryCopiedSettings(wanted), cropSections);
         CHECK(applied.state.settings.geometry.crop == wanted.crop);
     }
     SECTION("a frame of other proportions takes the same fractions") {
         const ImageMetadata tall{ImageSize{20, 40}, workingEncoding};
-        const AppliedLook onWide = withLook(wide, {}, geometryLook(wanted), cropSections);
-        const AppliedLook onTall = withLook(tall, {}, geometryLook(wanted), cropSections);
+        const AppliedCopiedSettings onWide =
+            withCopiedSettings(wide, {}, geometryCopiedSettings(wanted), cropSections);
+        const AppliedCopiedSettings onTall =
+            withCopiedSettings(tall, {}, geometryCopiedSettings(wanted), cropSections);
         CHECK(onTall.state.settings.geometry.crop == onWide.state.settings.geometry.crop);
         const CropBox wideBox = resolvedCrop(wide, onWide.state);
         const CropBox tallBox = resolvedCrop(tall, onTall.state);
@@ -904,7 +926,8 @@ TEST_CASE("Crop carries the look's fractions, fitted to the target", "[Edits][Lo
     SECTION("outside valid content it is shrunk to fit") {
         DevelopState target;
         target.settings.geometry.straighten = 10.0;
-        const AppliedLook applied = withLook(wide, target, geometryLook(wanted), cropSections);
+        const AppliedCopiedSettings applied =
+            withCopiedSettings(wide, target, geometryCopiedSettings(wanted), cropSections);
         const auto& rectangle = applied.state.settings.geometry.crop.rectangle;
         REQUIRE(rectangle);
         CHECK(rectangle != wanted.crop.rectangle);
@@ -917,14 +940,15 @@ TEST_CASE("Crop carries the look's fractions, fitted to the target", "[Edits][Lo
     }
 }
 
-TEST_CASE("Crop keeps the look's aspect", "[Edits][Look][Geometry]") {
+TEST_CASE("Crop keeps the copied settings' aspect", "[Edits][CopiedSettings][Geometry]") {
     GeometrySettings wanted;
     wanted.crop.rectangle = UprightCropRect{0.1, 0.1, 0.9, 0.9};
 
     SECTION("a ratio keeps its literal value, portrait or landscape") {
         for (const double ratio : {1.0, 0.5, 1.5}) {
             wanted.crop.aspect = CropRatio{ratio};
-            const AppliedLook applied = withLook(wide, {}, geometryLook(wanted), cropSections);
+            const AppliedCopiedSettings applied =
+                withCopiedSettings(wide, {}, geometryCopiedSettings(wanted), cropSections);
             CHECK(applied.state.settings.geometry.crop.aspect == CropAspect{CropRatio{ratio}});
             const CropBox box = resolvedCrop(wide, applied.state);
             CHECK(box.width / box.height == Catch::Approx(ratio).epsilon(1e-6));
@@ -932,70 +956,74 @@ TEST_CASE("Crop keeps the look's aspect", "[Edits][Look][Geometry]") {
     }
     SECTION("the Original aspect resolves against the target's frame") {
         wanted.crop.aspect = OriginalCropAspect{};
-        const AppliedLook applied = withLook(wide, {}, geometryLook(wanted), cropSections);
+        const AppliedCopiedSettings applied =
+            withCopiedSettings(wide, {}, geometryCopiedSettings(wanted), cropSections);
         CHECK(applied.state.settings.geometry.crop.aspect == CropAspect{OriginalCropAspect{}});
         const CropBox box = resolvedCrop(wide, applied.state);
         CHECK(box.width / box.height == Catch::Approx(2.0).epsilon(1e-6));
     }
-    SECTION("an automatic crop stays automatic, with the look's aspect") {
+    SECTION("an automatic crop stays automatic, with the copied settings' aspect") {
         wanted.crop.rectangle = std::nullopt;
         wanted.crop.aspect = CropRatio{1.5};
-        const AppliedLook applied =
-            withLook(wide, lockedWideCrop(), geometryLook(wanted), cropSections);
+        const AppliedCopiedSettings applied = withCopiedSettings(
+            wide, lockedWideCrop(), geometryCopiedSettings(wanted), cropSections);
         CHECK_FALSE(applied.state.settings.geometry.crop.rectangle);
         CHECK(applied.state.settings.geometry.crop.aspect == CropAspect{CropRatio{1.5}});
     }
 }
 
-TEST_CASE("With Crop and Rotate and Flip both chosen, the look's crop wins",
-          "[Edits][Look][Geometry]") {
+TEST_CASE("With Crop and Rotate and Flip both chosen, the copied settings' crop wins",
+          "[Edits][CopiedSettings][Geometry]") {
     GeometrySettings wanted;
     wanted.rotation = QuarterTurn::Clockwise90;
     wanted.crop.rectangle = UprightCropRect{0.1, 0.2, 0.9, 0.8};
-    const AppliedLook applied =
-        withLook(wide, lockedWideCrop(), geometryLook(wanted), bothGeometrySections);
+    const AppliedCopiedSettings applied = withCopiedSettings(
+        wide, lockedWideCrop(), geometryCopiedSettings(wanted), bothGeometrySections);
     CHECK(applied.state.settings.geometry.rotation == QuarterTurn::Clockwise90);
     CHECK(applied.state.settings.geometry.crop == wanted.crop);
 }
 
-TEST_CASE("Geometry is never skipped, and needs the photograph's size", "[Edits][Look][Geometry]") {
+TEST_CASE("Geometry is never skipped, and needs the photograph's size",
+          "[Edits][CopiedSettings][Geometry]") {
     GeometrySettings wanted;
     wanted.rotation = QuarterTurn::Clockwise180;
     wanted.crop.rectangle = UprightCropRect{0.1, 0.2, 0.9, 0.8};
     DevelopSettings settings;
     settings.geometry = wanted;
-    const Look fromRaw = lookOf(rawPhoto, settings);
+    const CopiedSettings fromRaw = copiedSettingsOf(rawPhoto, settings);
     REQUIRE(fromRaw.fromRaw);
-    CHECK(withLook(photo, {}, fromRaw, bothGeometrySections).skipped.empty());
+    CHECK(withCopiedSettings(photo, {}, fromRaw, bothGeometrySections).skipped.empty());
 
-    CHECK_THROWS_AS(withLook(sizeless, {}, fromRaw, cropSections), std::invalid_argument);
-    CHECK_THROWS_AS(withLook(sizeless, {}, fromRaw, bothGeometrySections), std::invalid_argument);
+    CHECK_THROWS_AS(withCopiedSettings(sizeless, {}, fromRaw, cropSections), std::invalid_argument);
+    CHECK_THROWS_AS(withCopiedSettings(sizeless, {}, fromRaw, bothGeometrySections),
+                    std::invalid_argument);
     const CopySection exposure[] = {CopySection::Exposure};
-    CHECK_NOTHROW(withLook(sizeless, {}, fromRaw, exposure));
+    CHECK_NOTHROW(withCopiedSettings(sizeless, {}, fromRaw, exposure));
 }
 
-TEST_CASE("A look refuses invalid values", "[Edits][Look]") {
+TEST_CASE("Copied settings refuse invalid values", "[Edits][CopiedSettings]") {
     DevelopSettings source;
     source.tone.exposure = 1.0F;
-    const Look look = lookOf(photo, source);
+    const CopiedSettings copiedSettings = copiedSettingsOf(photo, source);
     DevelopState state;
     state.settings.tone.exposure = -1.0F;
 
     SECTION("a value out of range throws") {
-        Look bad = look;
+        CopiedSettings bad = copiedSettings;
         bad.settings.tone.exposure = 1000.0F;
         const CopySection sections[] = {CopySection::Exposure};
-        CHECK_THROWS_AS(withLook(photo, state, bad, sections), std::invalid_argument);
+        CHECK_THROWS_AS(withCopiedSettings(photo, state, bad, sections), std::invalid_argument);
     }
     SECTION("an unknown enumerator throws") {
         const CopySection sections[] = {static_cast<CopySection>(99)};
-        CHECK_THROWS_AS(withLook(photo, state, look, sections), std::invalid_argument);
+        CHECK_THROWS_AS(withCopiedSettings(photo, state, copiedSettings, sections),
+                        std::invalid_argument);
     }
 }
 
 TEST_CASE("Only White Balance, Demosaic and Lens have nothing to carry from a photograph that is "
           "not a RAW",
-          "[Edits][Look]") {
+          "[Edits][CopiedSettings]") {
     for (const CopySection section : copyableSections) {
         CAPTURE(copySectionNames[static_cast<std::size_t>(section)]);
         CHECK(sectionApplies(section, true));
@@ -1007,7 +1035,7 @@ TEST_CASE("Only White Balance, Demosaic and Lens have nothing to carry from a ph
 
 namespace {
 
-/// @brief Documents over no file, since carrying a look reads none.
+/// @brief Documents over no file, since carrying a CopiedSettings reads none.
 Photo documentOf(const ImageMetadata& metadata, NegativeSettings negative = {}) {
     return {"photo", metadata, negative, DevelopState{}};
 }
@@ -1017,65 +1045,69 @@ const CopySection demosaicOnly[] = {CopySection::Demosaic};
 
 } // namespace
 
-TEST_CASE("A look of a photograph holds its negative", "[Edits][Look][negative]") {
-    const Look raw = lookOf(documentOf(rawPhoto, vngNegative));
+TEST_CASE("Copied settings of a photograph hold their negative",
+          "[Edits][CopiedSettings][negative]") {
+    const CopiedSettings raw = copiedSettingsOf(documentOf(rawPhoto, vngNegative));
     CHECK(raw.fromRaw);
     CHECK(raw.negative == vngNegative);
-    CHECK(lookOf(rawPhoto, {}).negative == NegativeSettings{});
-    CHECK_FALSE(lookOf(documentOf(photo)).fromRaw);
+    CHECK(copiedSettingsOf(rawPhoto, {}).negative == NegativeSettings{});
+    CHECK_FALSE(copiedSettingsOf(documentOf(photo)).fromRaw);
 }
 
 TEST_CASE("A paste with Demosaic carries the negative, one without leaves it",
-          "[Edits][Look][negative]") {
-    const Look look = lookOf(documentOf(rawPhoto, vngNegative));
+          "[Edits][CopiedSettings][negative]") {
+    const CopiedSettings copiedSettings = copiedSettingsOf(documentOf(rawPhoto, vngNegative));
     const Photo target = documentOf(rawPhoto, {Demosaic::Dcb});
 
-    const AppliedLook with = withLook(target, look, demosaicOnly);
+    const AppliedCopiedSettings with = withCopiedSettings(target, copiedSettings, demosaicOnly);
     CHECK(with.negative == vngNegative);
     CHECK(with.state == target.state());
     CHECK(with.skipped.empty());
 
     const CopySection exposure[] = {CopySection::Exposure};
-    const AppliedLook without = withLook(target, look, exposure);
+    const AppliedCopiedSettings without = withCopiedSettings(target, copiedSettings, exposure);
     CHECK(without.negative == target.negative());
     CHECK(without.skipped.empty());
 
-    CHECK(withLook(target, look, {}).negative == target.negative());
+    CHECK(withCopiedSettings(target, copiedSettings, {}).negative == target.negative());
 }
 
 TEST_CASE("A RAW to a photograph that is not a RAW skips Demosaic and says so",
-          "[Edits][Look][negative]") {
-    const Look fromRaw = lookOf(documentOf(rawPhoto, vngNegative));
+          "[Edits][CopiedSettings][negative]") {
+    const CopiedSettings fromRaw = copiedSettingsOf(documentOf(rawPhoto, vngNegative));
     const Photo jpeg = documentOf(photo);
-    const AppliedLook toJpeg = withLook(jpeg, fromRaw, demosaicOnly);
+    const AppliedCopiedSettings toJpeg = withCopiedSettings(jpeg, fromRaw, demosaicOnly);
     CHECK(toJpeg.negative == jpeg.negative());
     CHECK(toJpeg.skipped == std::vector<CopySection>{CopySection::Demosaic});
 
-    const Look fromJpeg = lookOf(jpeg);
+    const CopiedSettings fromJpeg = copiedSettingsOf(jpeg);
     const Photo raw = documentOf(rawPhoto, {Demosaic::Dcb});
-    const AppliedLook toRaw = withLook(raw, fromJpeg, demosaicOnly);
+    const AppliedCopiedSettings toRaw = withCopiedSettings(raw, fromJpeg, demosaicOnly);
     CHECK(toRaw.negative == raw.negative());
     CHECK(toRaw.skipped == std::vector<CopySection>{CopySection::Demosaic});
 
     // Neither side has a mosaic: nothing to carry, nothing to report.
-    const AppliedLook bothJpeg = withLook(jpeg, fromJpeg, demosaicOnly);
+    const AppliedCopiedSettings bothJpeg = withCopiedSettings(jpeg, fromJpeg, demosaicOnly);
     CHECK(bothJpeg.negative == jpeg.negative());
     CHECK(bothJpeg.skipped.empty());
 }
 
-TEST_CASE("The overload without a photograph refuses Demosaic", "[Edits][Look][negative]") {
-    CHECK_THROWS_AS(withLook(rawPhoto, DevelopState{}, lookOf(rawPhoto, {}), demosaicOnly),
-                    std::invalid_argument);
+TEST_CASE("The overload without a photograph refuses Demosaic",
+          "[Edits][CopiedSettings][negative]") {
+    CHECK_THROWS_AS(
+        withCopiedSettings(rawPhoto, DevelopState{}, copiedSettingsOf(rawPhoto, {}), demosaicOnly),
+        std::invalid_argument);
 }
 
 TEST_CASE("The overload over a photograph carries the settings as the other does",
-          "[Edits][Look][negative]") {
+          "[Edits][CopiedSettings][negative]") {
     DevelopSettings custom;
     custom.tone.exposure = 1.5F;
-    const Look look = lookOf(rawPhoto, custom);
+    const CopiedSettings copiedSettings = copiedSettingsOf(rawPhoto, custom);
     const Photo target = documentOf(rawPhoto);
     const CopySection sections[] = {CopySection::Exposure, CopySection::Demosaic};
-    const AppliedLook applied = withLook(target, look, sections);
-    CHECK(applied.state == withLook(rawPhoto, target.state(), look, {sections, 1}).state);
+    const AppliedCopiedSettings applied = withCopiedSettings(target, copiedSettings, sections);
+    CHECK(applied.state ==
+          withCopiedSettings(rawPhoto, target.state(), copiedSettings, {sections, 1}).state);
     CHECK(applied.state.settings.tone.exposure == 1.5F);
 }

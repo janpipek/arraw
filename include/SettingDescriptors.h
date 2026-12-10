@@ -54,7 +54,7 @@ enum class SettingGroup {
     Presence, ///< Texture, Clarity and Dehaze, which Lightroom shows in its Basic panel.
 };
 
-/// @brief Part of a look that is copied, pasted and saved as one unit.
+/// @brief Part of copied settings that is copied, pasted and saved as one unit.
 ///
 /// Finer than ::arraw::SettingGroup: exposure is apart from the rest of Tone, the white balance
 /// apart from Saturation and Vibrance, and the vignette apart from the grain.
@@ -104,10 +104,10 @@ enum class Applicability {
     RawOnly, ///< Needs a sensor to measure against (ADR 008).
 };
 
-/// @brief Whether a setting is part of a look, or belongs to one photograph.
+/// @brief Whether a setting is part of copied settings, or belongs to one photograph.
 enum class SettingScope {
-    /// @brief Part of the look: presets and copied settings carry it.
-    Look,
+    /// @brief Part of the copied settings: presets and copied settings carry it.
+    CopiedSettings,
 
     /// @brief The photograph's own, such as its grain seed: presets and copied settings leave
     /// it on the photograph they are applied to, and no panel shows it.
@@ -128,8 +128,8 @@ struct FieldDescriptor {
     /// @brief Panel the setting is shown in.
     SettingGroup group;
 
-    /// @brief Section of a look the setting is copied, pasted and saved with; absent for the
-    /// photograph's own settings, which no look carries.
+    /// @brief Section of copied settings the setting is copied, pasted and saved with; absent for
+    /// the photograph's own settings, which no copy carries.
     std::optional<CopySection> section;
 
     /// @brief Photographs the setting applies to.
@@ -138,9 +138,9 @@ struct FieldDescriptor {
     /// @brief Earliest pass boundary the setting changes.
     Stage affects;
 
-    /// @brief Whether the setting travels with a look; the rows of the many that do leave it
-    /// out.
-    SettingScope scope = SettingScope::Look;
+    /// @brief Whether the setting travels with copied settings; the rows of the many that do leave
+    /// it out.
+    SettingScope scope = SettingScope::CopiedSettings;
 };
 
 // Local to the table below: a captureless accessor to the leaf `path` of a

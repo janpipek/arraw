@@ -1,5 +1,5 @@
-// The spots of a state (ADR 058): the model, its validation, and the promise that a look never
-// carries them.
+// The spots of a state (ADR 058): the model, its validation, and the promise that copied settings
+// never carries them.
 
 #include "support/SpotStates.h"
 
@@ -213,24 +213,25 @@ TEST_CASE("Resetting clears the spots and keeps both counters", "[spots]") {
     CHECK(reset.settings == DevelopSettings{});
 }
 
-TEST_CASE("A look leaves the target's spots and counter alone", "[spots][look]") {
+TEST_CASE("Copied settings leave the target's spots and counter alone", "[spots][copied]") {
     std::vector<CopySection> sections(copyableSections.begin(), copyableSections.end());
     const DevelopState target = test::stateWithSpots();
     DevelopSettings source;
     source.tone.exposure = 1.5F;
-    const Look look = lookOf(photo, source);
+    const CopiedSettings copiedSettings = copiedSettingsOf(photo, source);
 
     const Photo spotted = Photo("p.dng", photo).with(target);
-    const AppliedLook applied = withLook(spotted, look, sections);
+    const AppliedCopiedSettings applied = withCopiedSettings(spotted, copiedSettings, sections);
     CHECK(applied.state.settings.tone.exposure == 1.5F);
     CHECK(applied.state.spots == target.spots);
     CHECK(applied.state.nextSpotId == target.nextSpotId);
 
-    // A look taken from a photograph that has spots carries none of them.
+    // Copied settings taken from a photograph that has spots carry none of them.
     DevelopState sourceState = test::stateWithSpots();
     sourceState.settings = source;
-    const Look fromSpotted = lookOf(Photo("p.dng", photo).with(sourceState));
-    const AppliedLook onPlain = withLook(Photo("p.dng", photo), fromSpotted, sections);
+    const CopiedSettings fromSpotted = copiedSettingsOf(Photo("p.dng", photo).with(sourceState));
+    const AppliedCopiedSettings onPlain =
+        withCopiedSettings(Photo("p.dng", photo), fromSpotted, sections);
     CHECK(onPlain.state.spots.empty());
     CHECK(onPlain.state.nextSpotId == SpotId{1});
 
