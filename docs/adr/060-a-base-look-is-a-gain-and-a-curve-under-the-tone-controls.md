@@ -1,6 +1,7 @@
 # A base look is a gain and a curve under the tone controls
 
-Status: proposed, 2026-12-08. The evidence is the
+Status: accepted, 2026-12-10 (proposed 2026-12-08). The open points of the study are settled in
+the sections marked "Decided" and "Deferred" below. The evidence is the
 [curve check review](../reviews/claude-sonnet-5-5_2026-12-08_curve-check.md).
 
 A RAW developed with default settings is a plain linear render: no baseline exposure and no base
@@ -25,8 +26,10 @@ These decisions are made by the user (2026-12-08):
   look with a new stable id (`standard-2`), and the display name is separate from the id. Old
   sidecars keep their id, and new photographs get the newest default. A sidecar that names a look
   this build does not know (from a newer build) falls back with a warning. It does not fail.
-- **Standard is fitted** to lie between the median of the other renderers and the camera JPG.
-  The fit is a later task. This ADR says only how a look is defined and fitted.
+- **Standard is fitted** to the camera JPG (the embedded preview), with as few parameters as
+  possible. The other editors are not a target (amended 2026-12-10; it was "between the median of
+  the other renderers and the camera JPG"). The fit is a later task. This ADR says only how a look
+  is defined and fitted.
 
 The question this ADR answers is **where the look sits in the chain**. The recommendation, the
 alternatives and the experiments that would settle what is still open follow.
@@ -203,8 +206,8 @@ controls away from.
   RAW files are not. The fit works like this:
   1. Render Linear in the working space through the Python bindings.
   2. Apply candidate `(b, points)` plus the default shoulder in NumPy.
-  3. Minimise the squared L\* error at quantiles p1 to p99 against
-     `camera + w·(median_others − camera)`, where `w` is chosen by the user.
+  3. Minimise the squared L\* error at quantiles p1 to p99 against the camera JPG, on non-adaptive
+     shots (no ALO, DRO or HDR), with the fewest parameters that fit. The other editors are not used.
   4. Verify by rendering the winning candidate through `arraw-cli` once it is in the catalogue.
 
 ### 5. Storage, defaults and unknown ids
@@ -291,6 +294,57 @@ ramps. No camera file is committed.
 - **Immutability.** The pin test of §4, and a catalogue check: ids unique and well formed,
   `L(0) = 0`, monotone, a positive slope at 1.
 
+## Deferred: Match Camera (decided 2026-12-10)
+
+A look fitted *per photograph* from the embedded preview (LightCraft's approach, study Q2) is
+recorded as a possible later extension. It is not part of v1, and nothing in v1 may make it harder.
+It is per photo and not per camera, so it does not conflict with "no per-camera looks". The
+constraints on this ADR's implementation:
+
+- **The plan holds numbers, not the id** (section 3). A fitted look is then just another source of
+  a scale, a `CurvePlan` and a pivot.
+- **A look's definition is separate from its catalogue lookup.** `baselineEv` and a `ToneCurve` of at
+  most 16 points are a value type that the resolver takes. The catalogue is one way to obtain one,
+  not the only way. A fitted look would be the same value stored with the photo.
+- **The sidecar token stays extensible.** `baseLook` is an id, and an id the build does not know
+  falls back with a notice (section 5). A later `match-camera` id may be accompanied by its stored
+  knots, so that a photo always renders the same and does not drift when the fit changes.
+- **No assumption that the catalogue is closed.** The panel, `baseLooks()`, the CLI and Python must
+  treat the list of looks as data, and the copy section carries whatever the state holds.
+- **The embedded preview stays reachable** from the develop pipeline's input side. Nothing in v1
+  removes it.
+
+Open for later: where the fit runs and how long it takes, how a RAW without a usable preview behaves,
+and how ALO and DRO in the preview are presented (a feature for some, an inconsistency across a shoot
+for others).
+
+## Deferred: DNG `BaselineExposure` (decided 2026-12-10)
+
+DNG files cannot be read at present, so there is nothing to honour yet. Noted for later, not
+developed now. When DNG import exists, the leaning (study Q3) is to add the file's
+`BaselineExposure` to the look's baseline for that file, as darktable and RapidRAW do. The baseline
+is a gain composed into `toWorking` (section 2a), so the addition is one more scalar there. v1
+needs nothing for it.
+
+## Decided: no EXIF exposure compensation (2026-12-10)
+
+The baseline does not cancel the photographer's exposure compensation. The compensation was a
+deliberate choice, and the camera JPG keeps it as well (study 5.4). A look is the same gain for every
+photograph, and it is not metered per shot. A "normalise to metered exposure" action may come later,
+as an explicit step and not as a default.
+
+## Decided: no makernote compensation (2026-12-10)
+
+ALO, DRO and Active D-Lighting are ignored. They are tone adjustments, not gains, and no baseline
+term is derived from them.
+
+## Decided: fit priority (2026-12-10)
+
+Standard is fitted for the Sony A6400 and A6700, the photographer's current cameras, and is
+validated on them first. Other bodies (the 400D, the 80D, the G16) get whatever match falls out of
+the same curve, and a poor match there is acceptable for now. They must not pull the fit away from
+the Sony bodies: weight the fit towards them, and report the per-body error separately.
+
 ## Experiments that settle what is open
 
 - **E1, shoulder.** Fit with the shoulder fixed at 25 and with it free. If p90–p99 miss by more
@@ -310,7 +364,8 @@ ramps. No camera file is committed.
   ALO on, and their p90-p95 deviation from one global fit spreads 8-12 L\* against about 2 L\* for the
   Sony and 400D shots, so that spread looks like ALO, not the body. The 400D JPEG is also far
   contrastier than every editor in the mid-tones, so for tone shape the camera JPEG alone is a weak
-  target there; the median of the other renderers is the safer second target.
+  target there. *Decided 2026-12-10:* a poor match on the 400D is acceptable, and the other renderers
+  are not used as a fallback target (see the fit priority below).
   *Result (2026-12-08, joint fit on 17 RAWs, 5 bodies, embedded previews as target):* per-body baselines
   are stable within a body (best gains span about 0.1 EV on the A6400 and G16) and the A6400 and A6700
   agree within 0.1 EV, but the Canon G16 sits about 0.9 EV below the Sony bodies; with no per-body gain

@@ -706,17 +706,17 @@ It reproduces the camera's picture style and ALO/DRO (a feature for some, a draw
 needs a usable preview (some RAWs lack one or have a tiny one). To avoid LightCraft's drift the fitted values should be
 stored (a small set of knots) in the sidecar so a photo always renders the same. It is per photo, not per camera, so
 compatible with "no per-camera looks". Recommendation: document as an extension, not in the first implementation.
-Open: yes or no in ADR 060; where the fit runs and how long it takes.
+**Decided 2026-12-10:** recorded in ADR 060 as a deferred extension, with constraints so that v1 does not make it harder. Still open: where the fit runs and how long it takes.
 
 **Q3. DNG `BaselineExposure`.** darktable and RapidRAW add it; LightCraft applies it only when there is no JPEG-fitted
 look; greycard ignores it. For Arraw: add to the look's baseline for DNG files? Open (the ADR does not address it); I
-would honour it.
+would honour it. **Decided 2026-12-10:** noted in ADR 060, not developed now, because DNGs cannot be read yet.
 
 **Q4. Exposure compensation (EXIF).** darktable cancels it by default; our data says the camera JPG does not (5.4).
-Recommendation: do not compensate by default; optionally a "normalise to metered exposure" action later.
+Recommendation: do not compensate by default; optionally a "normalise to metered exposure" action later. **Decided 2026-12-10:** no compensation, since it is a deliberate choice of the photographer; recorded in ADR 060.
 
 **Q5. Makernote compensation (ALO, DRO, ADL).** RapidRAW and darktable add a compensation from makernotes. For ALO shots
-(80D) it might explain +0.2 to +0.4 EV; ALO is a tone adjustment and not a pure gain, so only with measurements. Open.
+(80D) it might explain +0.2 to +0.4 EV; ALO is a tone adjustment and not a pure gain, so only with measurements. **Decided 2026-12-10:** ignore; recorded in ADR 060.
 
 **Q6. The curve's parametrisation and the top end.** Candidates: control points on a log axis; a few parameters (toe, slope
 in log, shoulder). The fit's top end (above -1.7 stops of Arraw default) needs a render at raised exposure. How does the
@@ -724,6 +724,10 @@ look's curve end at white relative to the sensor clip? (greycard maps the sensor
 baseline; ADR 060's look feeds the existing shoulder of 25 instead; the data says the shoulder setting does not matter at
 this level.) How is the curve defined: as a function of linear Arraw units after the baseline gain, or relative to a
 pivot? Contrast pivots on the look's grey in the ADR: which grey?
+
+**Priority 2026-12-10: the Sony A6400 and A6700 are the bodies that matter; a poor match on others (400D, 80D, G16) is acceptable (ADR 060).**
+
+**Decided 2026-12-10: the target is the camera JPG alone, with as few parameters as possible; the other editors are ignored (ADR 060). The text below is kept as history.**
 
 **Q7. The target: between the median and the camera.** Where exactly on that line? Suggestion (a plan only): fit against the
 camera/preview on non-adaptive shots; measure, on the 8 scenes that have all five renderings, where the median of the other

@@ -244,7 +244,9 @@ weights were remeasured, and the develop dock keeps every slider at least
 default develop is a plain linear render; a Base Look (a baseline exposure and a base curve under the
 tone controls, sliders at 0) is meant to fix that. The study with all measurements, the prior art and 15
 open questions is `docs/ideas/base-look-study.md`; the architecture draft is ADR 060 (Proposed). Order:
-1. Settle the open points of the study (per-model baseline, "Match Camera", DNG `BaselineExposure`, the
+1. (Done 2026-12-10: ADR 060 accepted; Match Camera and DNG `BaselineExposure` deferred, no EXIF or makernote
+   compensation, target is the camera JPG alone, priority bodies A6400 and A6700, per-model baseline not for now.)
+   Settle the open points of the study (per-model baseline, "Match Camera", DNG `BaselineExposure`, the
    target between the median and the camera) and amend ADR 060 (prior art, the joint-fit result, those
    points); accept it.
 2. Rename `arraw::Look` to `CopiedSettings` (and `lookOf`, `withLook`, `AppliedLook`,
