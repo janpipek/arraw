@@ -735,7 +735,7 @@ editors sits relative to the camera as a function of L\*; apply a fixed blend of
 transferability across scenes is unproven; check with 4-5 new RAWs on RapidRAW or greycard (LightCraft tracks the camera and
 adds nothing).
 
-**Q8. Colour (E2).** Not yet measured under tone matching. Plan: fit tone first, re-measure chroma per hue sector, accept a
+**Q8. Colour (E2).** *Decided 2026-12-10: Sony Neutral is the target, no colour term in v1 (ADR 060).* Not yet measured under tone matching. Plan: fit tone first, re-measure chroma per hue sector, accept a
 colour term only if outside ±10%. Reds, magentas, cyans and skin are missing from the samples. LightCraft's chroma-versus-lightness
 curve (shadows up to 1.4x, highlights drop to 0.1-0.3x) is a hint about what cameras do.
 
@@ -750,7 +750,7 @@ with both test suites; the user prefers to commit themselves.
 table is a new look id (`standard-2`); that is acceptable but makes tables expensive to improve. Alternative: the baseline
 table is part of the look's identity and changes only with it. Open.
 
-**Q12. Behaviour for non-RAW inputs.** The ADR applies the look to RAW files only (JPEG and TIFF unaffected). What about DNG
+**Q12. Behaviour for non-RAW inputs.** *Postponed 2026-12-11: DNG cannot be read yet (ADR 060).* The ADR applies the look to RAW files only (JPEG and TIFF unaffected). What about DNG
 with an embedded profile and linear DNGs? Open.
 
 **Q13. Interaction with other planned features.** Lens corrections (the in-camera JPGs have lens corrections applied; Arraw's

@@ -389,6 +389,36 @@ exactly 1.0 **whatever Exposure is**, so that lowering Exposure darkens everythi
   It follows masks, Presence, curves and white balance by itself. The goal above is unchanged; a wider
   bridge band (0.5 to 1 EV) is accepted.
 
+- **Prototype result, 2026-12-11** ([review](../reviews/claude-opus-5-5_2026-12-11_clip-signal.md)):
+  option B holds clipped areas at exactly 255 at every Exposure, and under Dehaze, masks and white
+  balance. Chosen: a band of **1.0 EV**, active **only for RAW (camera-native) sources**, where a value
+  of 1 means sensor saturation. The band is lifted at every Exposure, so lowering Exposure no longer
+  recovers the last stop below clipping; only Filmic Highlights 0 turns that off. The mechanism is
+  [ADR 061](061-blown-areas-stay-white-a-clip-signal-from-the-source-blends-to-white-after-the-shoulder.md).
+- **Accepted limitation: vignetting correction.** The lens stage (ADR 050) runs before the chain and
+  multiplies the source by a gain that is not clipped, so in a corner with a gain above 1 a pixel that
+  is not clipped can read as saturated. With a lowered Exposure, bright smooth corners then turn white.
+  The remedy is a lower vignetting amount (0 to 150 %).
+- **Postponed, not rejected: a per-pixel sensor white.** The lens stage would pass each pixel's own
+  gain `g` on, as option (a) of the review: it writes `g` into alpha for RAW sources (today a
+  synthesised 1), and the chain reads `s = smoothstep(lo·g, g, min(source))` and writes alpha 1. The
+  alternative is a separate one-channel plane, bound as a second texture (option b). It would remove
+  the limitation above. It is **not done**, for its complexity: alpha gets a second meaning for RAW,
+  it touches ADR 050, and spots, the preview and the GPU texture must carry it. Revisit if the corner
+  whitening is reported in practice. It would also be the home of a per-pixel "unrecoverable" weight
+  when highlight reconstruction exists.
+
+## Decided: colour target, curve overlay, non-RAW (2026-12-10 to 12-11)
+
+- **Colour (E2): Sony Neutral is the target, and v1 has no colour term** (section 2d stands). Standard
+  matches Sony Neutral in colour; a photographer who wants more uses Vibrance or Saturation. A
+  more saturated look, or a hue-dependent term, would be a later look (`standard-2` or a new id) once the
+  same scenes exist in both Creative Styles and with reds, skin, cyan and magenta.
+- **The curve editor shows the base curve** as a faint, non-editable overlay. The histogram includes
+  the look (section 2e).
+- **Non-RAW and linear DNG (Q12): postponed.** DNG cannot be read yet. The look stays RAW-only
+  (section 5), and the question returns with DNG import.
+
 ## Experiments that settle what is open
 
 - **E1, shoulder.** Fit with the shoulder fixed at 25 and with it free. If p90–p99 miss by more
