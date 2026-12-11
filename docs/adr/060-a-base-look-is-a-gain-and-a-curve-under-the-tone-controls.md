@@ -81,8 +81,9 @@ source ─ toWorking·2^b ─ [local Temp/Tint] ─ ×2^exposure ─┐
   └─ Presence ─ [curve input tap] ─ user curves ─ shoulder ─ colour block (ADR 027) ─ output
 ```
 
-`b` is the look's baseline exposure, `L` is its curve, and `P = L(greyPivot · 2^(b/2.2))` is where
-the look puts a metered grey.
+`b` is the look's baseline exposure, `L` is its curve, and `P = L(greyPivot)` is the look's image of
+the value that Linear pivots Contrast on (amended 2026-12-10; the draft had
+`P = L(greyPivot · 2^(b/2.2))`, see E5).
 
 **(a) The baseline is a gain composed into `toWorking`.** Below the crossing every step is
 linear, so a scalar commutes with the white balance, the matrix, the local Temp/Tint gain and
@@ -112,8 +113,10 @@ tests hold.
 | b4: as base *values* of Contrast and Blacks, `resolveTone(look + user)` | Base plus user clamps, so a slider has a dead end. Masks lose range through the same clamp (ADR 044). | n/a | None | Rejected. It cannot make the toe (see the review). Still useful as a zero-code calibration probe. |
 | b5: after the shoulder (a display LUT) | The colour block judges chroma before the look, and a curve there could clip, which belongs to the output alone (ADR 033). | Excludes the look | One table read | Rejected |
 
-Under b1, **Contrast pivots on `P`**, the look's grey, and not on `greyPivot`. Otherwise Contrast
-would shift the mid-tones under every look but Linear. `P` is a plan field (`TonePlan` gains
+Under b1, **Contrast pivots on `P = L(greyPivot)`** and not on the constant `greyPivot`. Otherwise
+Contrast would shift the mid-tones under every look but Linear. The draft's pivot, where the look
+puts a metered grey, is rejected: under Standard it lands at L\* 76, near p95 of the fitted scenes, so
+Contrast +50 darkened the median by 5.4 L\* and acted as a brightness control. `P` is a plan field (`TonePlan` gains
 `contrastPivot`), and the shader's local path reads it in place of its constant. Linear resolves
 `P` to the constant itself, not through `L`, so its bits do not change.
 
@@ -283,7 +286,7 @@ ramps. No camera file is committed.
   the newest default.
 - **Exposure is unchanged by the look.** At the `AfterExposure` probe, Standard at `e` equals Linear
   at `e + b`.
-- **The pivot holds.** Contrast ±100 leaves `P` fixed.
+- **The pivot holds.** Contrast ±100 leaves `P = L(greyPivot)` fixed.
 - **Monotonicity.** ADR 013's corners pass under every shipped look.
 - **Masks.** ADR 044's "mask k on g equals global g + k" passes under Standard.
 - **The picker.** The white-balance picker returns the same Kelvin under both looks.
@@ -345,6 +348,47 @@ validated on them first. Other bodies (the 400D, the 80D, the G16) get whatever 
 the same curve, and a poor match there is acceptable for now. They must not pull the fit away from
 the Sony bodies: weight the fit towards them, and report the per-body error separately.
 
+## Decided: Filmic Highlights stays at 25 (2026-12-10)
+
+The shoulder default stays at 25, for Linear and for Standard, so Linear stays bit-identical. A check
+on blown regions ([review](../reviews/claude-opus-5-5_2026-12-10_filmic-highlights.md)) found that a
+shoulder of 0 is worse under Standard: the baseline pushes about 1.6 stops past white, which then clip
+flat and colourless. The shoulder and the look's curve do not fight in the fit, and refitting the
+curve with the shoulder off did not help. A shoulder of 50 is closer to the camera (rms 1.66 / 1.63
+against 1.70 / 1.81 L\* on the A6400 / A6700). It is left to a later look (`standard-2`), as ADR
+option c3, together with the roll-off above L\* 75 that all candidate curves miss.
+
+The photographer said that Linear with a shoulder of 0 would also be acceptable, since there are few
+historical images to lose. That latitude is available if a later change needs it, but nothing needs it
+now.
+
+## Decided: blown areas stay white, so the shoulder anchors to the clip (2026-12-10)
+
+The shoulder never reaches 1.0, so a sensor-clipped pixel renders light grey whenever the chain does
+not lift it far above 1: 248 of 255 at a clipped value of 1.0, 253 at 2. A render that lowers
+Exposure, pulls a curve down or applies a mask shows grey where the photograph is blown. That is not
+wanted. Decided (option 1 of the discussion): the roll **anchors to the clip level** `c`, the
+luminance a sensor-saturated pixel has where it reaches the shoulder, and a pixel at `c` renders as
+exactly 1.0 **whatever Exposure is**, so that lowering Exposure darkens everything except blown areas
+(greycard's behaviour, study Q6; Lightroom's grey is not wanted).
+
+- `c` is computed by the plan from the sensor white through `toWorking`, the exposure gain, the
+  baseline and the Basic Tone steps and curves. Under masks it is per pixel (one scalar).
+- The knee scales with `c` (it is a fraction of it), so Exposure below 0 does not collapse the roll.
+  The roll between the knee and `c` has slope 1 at the knee and slope 0 at `c`, and ends on exactly 1.0.
+- `c` is kept above the knee by a margin, so the roll never degenerates to a hard clip.
+- The luminance is anchored, and the existing chroma fade neutralises a clipped white's cast.
+- This changes ADR 010's shoulder and its mirror in the shader, so it is its own change with its own
+  ADR once prototyped. Linear's bits change too (accepted: few historical images). The colour block
+  stays after the shoulder (ADR 027).
+- **Mechanism, amended 2026-12-11** ([review](../reviews/claude-opus-5-5_2026-12-11_shoulder-anchor.md)).
+  The prototype of a per-photograph `c` gave white at every Exposure, but it leaves a blown sky grey
+  under Dehaze and under masks, and its bridge below the clip was too steep at Exposure below 0. The
+  mechanism now to be prototyped is option B: a clip signal from the *source* pixel (a smoothstep of
+  the minimum channel near saturation, over a band of 0.5 to 1 EV), blended to white after the roll.
+  It follows masks, Presence, curves and white balance by itself. The goal above is unchanged; a wider
+  bridge band (0.5 to 1 EV) is accepted.
+
 ## Experiments that settle what is open
 
 - **E1, shoulder.** Fit with the shoulder fixed at 25 and with it free. If p90–p99 miss by more
@@ -376,6 +420,10 @@ the Sony bodies: weight the fit towards them, and report the per-body error sepa
   colour term.
 - **E5, pivot.** Under Standard, compare Contrast ±50 about `P` and about `greyPivot`, and check
   the change in median L\*.
+  *Result (2026-12-10, [fit review](../reviews/claude-opus-5-5_2026-12-10_base-look-fit.md), 7 Sony
+  shots, low-key scenes):* the median moves by about ±5.3 L\* about the draft's `P`, ±2.8 about the
+  constant `greyPivot`, and ±1.2 about `L(greyPivot)`, which is what Contrast does under Linear.
+  `P = L(greyPivot)` is adopted. Linear resolves to the constant, so its bits do not change.
 
 ## Consequences
 
