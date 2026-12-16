@@ -321,7 +321,7 @@ CoverageTextures coverageOnGpu(GpuContext& context, const LocalPlan& local, Imag
 
 /// @brief Runs the Pointwise pass on a device image.
 ///
-/// Uploads the curves' tables when a curve is active and the probe reads them,
+/// Uploads the curves' tables (the base look's too) when a curve is active and the probe reads it,
 /// works out the Presence context, makes the brush masks' coverage, and renders the chain
 /// (or a tap's prefix of it).
 /// @param probe What the pass writes: the developed colour, or a tap's.
@@ -340,8 +340,10 @@ DeviceImage pointwiseOnGpu(GpuContext& context, const DeviceImage& image,
     const ToneCurvePlan& tones = plan.pointwise.toneCurves;
     const bool anyCurve =
         tones.luma.active || tones.red.active || tones.green.active || tones.blue.active;
-    const DeviceImage curves =
-        anyCurve && probeReadsCurves(probe) ? context.upload(packToneCurves(tones)) : image;
+    const CurvePlan& base = plan.pointwise.baseCurve;
+    const bool needsTable =
+        (anyCurve && probeReadsCurves(probe)) || (base.active && probeReadsBaseCurve(probe));
+    const DeviceImage curves = needsTable ? context.upload(packToneCurves(tones, base)) : image;
     // The Presence context is worked out from this pass's input every time
     // the pass runs, rather than kept with a checkpoint (ADR 041); with
     // Presence off nothing is rendered and the image stands in for every grid.

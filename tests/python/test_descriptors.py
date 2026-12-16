@@ -6,7 +6,7 @@ import arraw
 
 # RANGES and UNRANGED are a deliberate golden copy of the descriptor table: a change
 # to a bound or a new setting must be made here on purpose.
-RAW_ONLY = {"temperature", "tint"}
+RAW_ONLY = {"temperature", "tint", "base_look"}
 RANGES = {
     "exposure": (-5.0, 5.0),
     "contrast": (-100.0, 100.0),
@@ -43,7 +43,7 @@ RANGES.update(PRESENCE)
 CURVES = {"tone_curve_luma", "tone_curve_red", "tone_curve_green", "tone_curve_blue"}
 UNRANGED = {"white_balance", "rotation", "flip_horizontal", "flip_vertical",
             "crop_rectangle", "crop_aspect", "convert_to_grayscale", "grain_model",
-            "luminance_noise_filter"} | CURVES
+            "luminance_noise_filter", "base_look"} | CURVES
 
 
 def snake(key: str) -> str:
@@ -56,8 +56,8 @@ def descriptors():
 
 
 def test_one_row_per_leaf(descriptors):
-    assert len(descriptors) == len(RANGES) + len(UNRANGED) == 79
-    assert len({d.name for d in descriptors}) == len(RANGES) + len(UNRANGED) == 79
+    assert len(descriptors) == len(RANGES) + len(UNRANGED) == 80
+    assert len({d.name for d in descriptors}) == len(RANGES) + len(UNRANGED) == 80
     assert {d.name for d in descriptors} == set(RANGES) | UNRANGED
 
 
@@ -75,7 +75,7 @@ def test_ranges_match_cpp_constants(descriptors):
             assert d.range is None, d.name
 
 
-def test_only_temperature_and_tint_are_raw_only(descriptors):
+def test_only_temperature_tint_and_base_look_are_raw_only(descriptors):
     raw_only = {d.name for d in descriptors if d.applies == arraw.Applicability.RAW_ONLY}
     assert raw_only == RAW_ONLY
     assert all(d.applies == arraw.Applicability.ALWAYS
@@ -84,7 +84,7 @@ def test_only_temperature_and_tint_are_raw_only(descriptors):
 
 def test_groups_and_stages(descriptors):
     by_name = {d.name: d for d in descriptors}
-    for name in ("exposure", "contrast", "filmic_highlights"):
+    for name in ("exposure", "contrast", "filmic_highlights", "base_look"):
         assert by_name[name].group == arraw.SettingGroup.TONE
         assert by_name[name].affects == arraw.Stage.POINTWISE
     for name in ("white_balance", "temperature", "tint"):

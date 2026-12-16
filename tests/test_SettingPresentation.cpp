@@ -53,7 +53,7 @@ std::vector<std::string_view> slidingKeys() {
 }
 
 /// Settings the combo box of the White Balance group edits; they have no row of their own.
-constexpr std::array<std::string_view, 1> shownByCombo{"whiteBalance"};
+constexpr std::array<std::string_view, 2> shownByCombo{"whiteBalance", "baseLook"};
 
 bool isNumber(const FieldDescriptor& descriptor) {
     return std::visit(

@@ -43,9 +43,11 @@ def test_default_state_depends_on_the_kind(dng, fixtures):
     assert arraw.default_state(arraw.read_metadata(card)) == arraw.DevelopState()
     assert arraw.default_state(arraw.load(card)) == arraw.DevelopState()
     raw = arraw.default_state(arraw.read_metadata(dng))
-    assert raw.settings == arraw.DevelopSettings().with_(color_noise_reduction=25.0)
+    assert raw.settings == arraw.DevelopSettings().with_(
+        color_noise_reduction=25.0, base_look="standard")
     # The descriptor default stays neutral.
     assert arraw.DevelopSettings().noise_reduction.color == 0.0
+    assert arraw.DevelopSettings().tone.base_look == "linear"
     # What open() gives, with or without reading a sidecar, when there is none.
     assert arraw.open(dng).state == raw
     assert arraw.open(dng, sidecar=False).state == raw
@@ -83,9 +85,9 @@ def test_output_is_rgba_with_opaque_alpha(dng):
 
 def test_exposure_plus_one_doubles_linear_values(dng):
     # Filmic roll-off only bends values near white, so turn it off and look at
-    # pixels well below it.
+    # pixels well below it. Linear, because a base look's curve is not a doubling.
     def developed(exposure):
-        photo = arraw.open(dng).with_(exposure=exposure, filmic_highlights=0)
+        photo = arraw.open(dng).with_(exposure=exposure, filmic_highlights=0, base_look="linear")
         return arraw.develop(photo).pixels[..., :3]
 
     base, bright = developed(0.0), developed(1.0)

@@ -2,6 +2,7 @@
 
 from ._arraw import (
     Applicability,
+    BaseLookInfo,
     BlackAndWhiteSettings,
     BrushMask,
     CameraNative,
@@ -89,6 +90,7 @@ from ._arraw import (
     VignetteSettings,
     WhiteBalanceMode,
     __version__,
+    base_looks,
     choose_grain_seed,
     config_directory,
     curve_histogram,
@@ -158,6 +160,7 @@ __all__ = [
     "lensfun_version",
     "record_lens_match",
     "Applicability",
+    "BaseLookInfo",
     "BlackAndWhiteSettings",
     "BrushMask",
     "CameraNative",
@@ -245,6 +248,7 @@ __all__ = [
     "VignetteSettings",
     "WhiteBalanceMode",
     "__version__",
+    "base_looks",
     "choose_grain_seed",
     "config_directory",
     "curve_histogram",

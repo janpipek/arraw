@@ -75,3 +75,11 @@ chain: the colour block of ADR 027 (saturation, vibrance, HSL, Black & White)
 runs after the shoulder, as it did on `main`. The shoulder still ends the tone
 stages, and it still comes before the output transform, which stays the only
 place values are clipped.
+
+## Note, 2026-12-11 (the base look)
+
+[ADR 060](060-a-base-look-is-a-gain-and-a-curve-under-the-tone-controls.md) puts a base look beneath the tone controls: a baseline exposure folded into `toWorking`
+and a base curve applied first in the perceptual block. A RAW's default is now the Standard look,
+which has a toe and an S, so the default rendering is no longer the plain linear one. The neutral
+this ADR argues for is kept: the Linear look has no baseline and no curve, is bit-identical to
+the render before base looks, and is what every sidecar written before version 4 reads as.

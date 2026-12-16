@@ -1,5 +1,7 @@
 #include "SettingCodec.h"
 
+#include "BaseLookCatalogue.h"
+
 #include <ShortestDecimal.h>
 
 #include <algorithm>
@@ -45,6 +47,14 @@ struct Reporter {
     /// @brief Reports a value the row cannot take.
     void reportMalformed() const {
         arraw::reportMalformed(descriptor, log, subject);
+    }
+
+    /// @brief Reports a base look id this build does not know, and the look it renders as.
+    void reportBaseLookUnknown(const std::string& token) const {
+        log.record({.notice = Notice::BaseLookUnknown,
+                    .severity = Severity::Warning,
+                    .subject = subject,
+                    .values = {token, std::string(resolveBaseLook(token).id)}});
     }
 
     /// @brief Reports a number that was brought into range.
@@ -264,6 +274,8 @@ std::string arraw::expectation(const FieldDescriptor& descriptor) {
             return listOf(grainModelNames);
         } else if constexpr (std::is_same_v<T, LuminanceNoiseFilter>) {
             return listOf(luminanceNoiseFilterNames);
+        } else if constexpr (std::is_same_v<T, BaseLookId>) {
+            return "a base look id: lower-case letters, digits and hyphens, at most 32 characters";
         } else if constexpr (std::is_same_v<T, std::uint32_t>) {
             const double most = descriptor.range ? descriptor.range->maximum : maximumGrainSeed;
             return "a whole number from 0 to " + std::to_string(static_cast<std::uint64_t>(most));
@@ -321,6 +333,8 @@ Encoded arraw::encode(const FieldDescriptor& descriptor, const DevelopSettings& 
             return std::string(nameOf(grainModelNames, field));
         } else if constexpr (std::is_same_v<T, LuminanceNoiseFilter>) {
             return std::string(nameOf(luminanceNoiseFilterNames, field));
+        } else if constexpr (std::is_same_v<T, BaseLookId>) {
+            return field.token;
         } else if constexpr (std::is_same_v<T, std::optional<float>>) {
             return field ? Encoded{shortestDouble(*field)} : Encoded{};
         } else if constexpr (std::is_same_v<T, WhiteBalanceMode>) {
@@ -403,6 +417,19 @@ void arraw::decode(const FieldDescriptor& descriptor, const Encoded& encoded,
         } else if constexpr (std::is_same_v<T, LuminanceNoiseFilter>) {
             if (const auto filter = valueNamed(luminanceNoiseFilterNames, encoded)) {
                 field = *filter;
+            } else {
+                report.reportMalformed();
+            }
+        } else if constexpr (std::is_same_v<T, BaseLookId>) {
+            // An id from a newer build is kept as it is, so that it is written back unchanged;
+            // it is read with a warning and renders as the look it falls back to (ADR 060,
+            // section 5). Only one that cannot be an id at all is malformed.
+            const auto* token = std::get_if<std::string>(&encoded);
+            if (token != nullptr && isWellFormedBaseLookId(*token)) {
+                field.token = *token;
+                if (!resolveBaseLook(*token).known) {
+                    report.reportBaseLookUnknown(*token);
+                }
             } else {
                 report.reportMalformed();
             }

@@ -118,7 +118,7 @@ TEST_CASE("A curve-input sample is the chain up to Basic Tone, perceptually enco
                 colour = {colour[0] * plan.pointwise.tone.exposureGain,
                           colour[1] * plan.pointwise.tone.exposureGain,
                           colour[2] * plan.pointwise.tone.exposureGain};
-                colour = shapeTone(plan.pointwise.tone, colour);
+                colour = shapeTone(plan.pointwise.tone, plan.pointwise.baseCurve, colour);
                 for (std::size_t channel = 0; channel < 3; ++channel) {
                     CAPTURE(pixel, channel);
                     REQUIRE(out[pixel * 4 + channel] == toPerceptualSigned(colour[channel]));

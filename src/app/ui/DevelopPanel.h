@@ -357,6 +357,18 @@ private:
     /// @brief Reports a combo entry the user chose, as one complete edit.
     void applyChoice(int index);
 
+    /// @brief Builds the Base Look row of the Tone group: a label and a combo of the looks.
+    QWidget* buildBaseLookRow(QWidget* parent);
+
+    /// @brief Shows the base look in its combo and the curve editor's overlay, without emitting
+    /// any signal.
+    /// @param context What the photograph is; a base look is a RAW's alone.
+    void showBaseLook(const PanelContext& context);
+
+    /// @brief Reports a base look the user chose, as one complete edit.
+    /// @param token Id of the look; the one shown does nothing.
+    void applyBaseLook(const QString& token);
+
     /// @brief Works out curveHistogramWanted() again, announcing a change.
     void updateCurveHistogramWanted();
 
@@ -374,6 +386,14 @@ private:
     std::vector<SettingSlider*> rows_;
 
     QComboBox* presetCombo_ = nullptr;
+    /// Row of the Tone group that chooses the base look (ADR 060); hidden for a camera JPEG/TIFF.
+    QWidget* baseLookRow_ = nullptr;
+    /// Label of the base look row; a double-click resets the look.
+    QLabel* baseLookLabel_ = nullptr;
+    /// Offered looks, and the photograph's own when it is not offered.
+    QComboBox* baseLookCombo_ = nullptr;
+    /// Id of the look a reset restores, from the photograph's defaults.
+    QString defaultBaseLook_;
     QPushButton* pickButton_ = nullptr;
 
     MasksPanel* masksPanel_ = nullptr;

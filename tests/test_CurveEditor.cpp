@@ -1,6 +1,7 @@
 #include "CurveEditing.h"
 #include "ui/CurveEditor.h"
 
+#include <BaseLooks.h>
 #include <ToneCurveSettings.h>
 
 #include <QCoreApplication>
@@ -383,4 +384,28 @@ TEST_CASE("A double-click on the empty plot adds a point and keeps it", "[app][c
     release(fixture.editor, where);
     mouse(fixture.editor, QEvent::MouseButtonDblClick, where);
     CHECK(fixture.editor.curves().luma.points.size() == 2);
+}
+
+TEST_CASE("The base curve overlay is faint, luma only, and changes nothing else",
+          "[app][curve][editor][baselook]") {
+    CurveEditor editor;
+    editor.resize(240, 240);
+    Recorder recorder(editor);
+    const QImage plain = editor.grab().toImage();
+    CHECK_FALSE(editor.hasBaseCurveOverlay());
+
+    editor.setBaseCurve(baseLookCurve("standard"));
+    CHECK(editor.hasBaseCurveOverlay());
+    CHECK(editor.grab().toImage() != plain);
+    // The identity (Linear) draws nothing.
+    editor.setBaseCurve(baseLookCurve("linear"));
+    CHECK_FALSE(editor.hasBaseCurveOverlay());
+
+    // Not editable: a click on the overlay adds a point to the user's curve like any empty spot,
+    // and the user's curves are untouched by showing it.
+    editor.setBaseCurve(baseLookCurve("standard"));
+    CHECK(editor.curves() == ToneCurveSettings{});
+    editor.setChannel(CurveChannel::Red);
+    CHECK_FALSE(editor.hasBaseCurveOverlay());
+    CHECK(recorder.events.empty());
 }

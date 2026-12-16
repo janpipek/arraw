@@ -17,6 +17,7 @@
 #include <nanobind/stl/vector.h>
 // clang-format on
 
+#include <BaseLooks.h>
 #include <BrushStrokes.h>
 #include <DevelopSettings.h>
 #include <DevelopState.h>
@@ -27,9 +28,11 @@
 #include <Spots.h>
 #include <ToneCurveSettings.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -205,6 +208,31 @@ template <> struct nanobind::detail::type_caster<arraw::SpotId> {
     }
 };
 
+/// @brief Caster of a base look's id to and from a Python `str`.
+///
+/// Reading takes any str; whether it is an id of the right form is for the rules of an edit to
+/// say (ADR 060, section 5).
+template <> struct nanobind::detail::type_caster<arraw::BaseLookId> {
+    NB_TYPE_CASTER(arraw::BaseLookId, const_name("str"))
+
+    /// @brief Reads a str.
+    bool from_python(nanobind::handle source, uint8_t flags, cleanup_list* cleanup) noexcept {
+        make_caster<std::string> text;
+        if (!text.from_python(source, flags & ~static_cast<uint8_t>(cast_flags::convert),
+                              cleanup)) {
+            return false;
+        }
+        value.token = std::move(text.value);
+        return true;
+    }
+
+    /// @brief Makes a str.
+    static handle from_cpp(const arraw::BaseLookId& id, rv_policy, cleanup_list*) noexcept {
+        return PyUnicode_FromStringAndSize(id.token.data(),
+                                           static_cast<Py_ssize_t>(id.token.size()));
+    }
+};
+
 namespace arraw {
 class LensDatabase;
 class Photo;
@@ -302,6 +330,24 @@ template <class Function> decltype(auto) withoutGil(Function&& function) {
 template <class V> struct IsOptionalEnum : std::false_type {};
 template <class V> struct IsOptionalEnum<std::optional<V>> : std::is_enum<V> {};
 
+/// @brief Refuses a base look id this build does not know, for a script that sets one by hand.
+///
+/// A document keeps such an id (it may come from a newer build); a typed value in a script is
+/// more likely a typo, so it is a ValueError rather than a silent fallback (ADR 060, section 5).
+/// @throws std::invalid_argument naming the ids this build knows.
+inline void requireKnownBaseLook(const arraw::BaseLookId& id) {
+    const auto looks = arraw::baseLooks();
+    if (std::ranges::any_of(looks,
+                            [&](const arraw::BaseLookInfo& info) { return info.id == id.token; })) {
+        return;
+    }
+    std::string known;
+    for (const arraw::BaseLookInfo& info : looks) {
+        known += (known.empty() ? "" : ", ") + std::string(info.id);
+    }
+    throw std::invalid_argument("unknown base look '" + id.token + "'; this build knows " + known);
+}
+
 /// @brief Casts a Python value to a C++ type, naming the setting on failure.
 ///
 /// Stricter than nanobind's own casts, which read a bool as a number and an
@@ -397,10 +443,12 @@ template <class V> struct IsOptional<std::optional<V>> : std::true_type {};
 /// A default that is an instance of a bound class would be held by the
 /// constructor's function object for the life of the interpreter, and nanobind
 /// reports that at exit as a leak. Such fields therefore default to None,
-/// which the constructor reads as the C++ default.
+/// which the constructor reads as the C++ default. A base look's id is a plain string, so it
+/// shows its own default.
 template <class M>
-using ConstructorParam =
-    std::conditional_t<std::is_class_v<M> && !IsOptional<M>::value, std::optional<M>, M>;
+using ConstructorParam = std::conditional_t<std::is_class_v<M> && !IsOptional<M>::value &&
+                                                !std::is_same_v<M, arraw::BaseLookId>,
+                                            std::optional<M>, M>;
 
 /// @brief Default of a constructor parameter: the C++ default (a float as its shortest decimal),
 /// or None for class types.

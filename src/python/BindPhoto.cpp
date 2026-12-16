@@ -126,8 +126,11 @@ DevelopState editedState(const ImageMetadata& metadata, DevelopState state,
                     return;
                 }
             }
-            state =
-                withValue(metadata, std::move(state), match->key, convertValue<Leaf>(value, name));
+            Leaf converted = convertValue<Leaf>(value, name);
+            if constexpr (std::is_same_v<Leaf, BaseLookId>) {
+                requireKnownBaseLook(converted);
+            }
+            state = withValue(metadata, std::move(state), match->key, std::move(converted));
         });
     }
     return state;

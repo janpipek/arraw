@@ -20,9 +20,13 @@ CENTER = {
     "grain_model": arraw.GrainModel.VALUE_NOISE,
     # Likewise the one luminance noise filter.
     "luminance_noise_filter": arraw.LuminanceNoiseFilter.BILATERAL,
+    # Not the descriptor's default (linear); it is what a RAW starts with.
+    "base_look": "standard",
 }
 # The only rows whose one valid value is their default.
 SOLE_VALUE = {"grain_model", "luminance_noise_filter"}
+# Rows whose sample is what a RAW photograph starts with, so it changes nothing on one.
+RAW_START = {"base_look"}
 # Flat keyword to field of DevelopSettings.noise_reduction.
 NOISE_REDUCTION = {
     "luminance_noise_reduction": "luminance",
@@ -106,7 +110,7 @@ def test_every_descriptor_name_lands_in_its_field(photo, descriptor):
     changed = photo.with_(**{descriptor.name: value})
     after = leaves(changed.state.settings)
     assert same(after[descriptor.name], value)
-    if descriptor.name not in SOLE_VALUE:
+    if descriptor.name not in SOLE_VALUE | RAW_START:
         assert after[descriptor.name] != default[descriptor.name]
     for name in default:
         if name != descriptor.name:

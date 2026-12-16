@@ -30,9 +30,10 @@ CopySettingsDialog::CopySettingsDialog(std::span<const CopySection> checked, boo
         } else {
             box->setEnabled(false);
             box->setToolTip(
-                section == CopySection::Demosaic ? tr("Only a RAW has a demosaic to copy.")
-                : section == CopySection::Lens   ? tr("Only a RAW has lens corrections to copy.")
-                                                 : tr("Only a RAW has a white balance to copy."));
+                section == CopySection::Demosaic   ? tr("Only a RAW has a demosaic to copy.")
+                : section == CopySection::Lens     ? tr("Only a RAW has lens corrections to copy.")
+                : section == CopySection::BaseLook ? tr("Only a RAW has a base look to copy.")
+                                                   : tr("Only a RAW has a white balance to copy."));
         }
         given_.push_back(given);
         connect(box, &QCheckBox::toggled, this, &CopySettingsDialog::updateAccept);

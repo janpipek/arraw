@@ -82,6 +82,8 @@ QString noticeName(Notice notice) {
         return QStringLiteral("SpotDropped");
     case Notice::SpotFieldIgnored:
         return QStringLiteral("SpotFieldIgnored");
+    case Notice::BaseLookUnknown:
+        return QStringLiteral("BaseLookUnknown");
     case Notice::ExifUnreadable:
         return QStringLiteral("ExifUnreadable");
     case Notice::NoPhotographs:

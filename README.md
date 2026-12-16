@@ -100,7 +100,10 @@ Every input is attempted, so one bad frame does not abandon an overnight batch.
 See [ADR 006](docs/adr/006-the-command-line.md) for the full contract.
 
 Tone flags are `--exposure`, `--contrast`, `--shadows`, `--highlights`,
-`--blacks`, `--whites`, and `--filmic-highlights`. Colour flags are
+`--blacks`, `--whites`, and `--filmic-highlights`. `--base-look ID` picks the
+base look under them (`linear` or `standard`; `--help` lists the offered ids).
+A RAW with no sidecar starts on `standard`, other files ignore the flag, and an
+unknown id is a usage error. Colour flags are
 `--white-balance as-shot|custom`, `--temperature`, and `--tint`. Specifying
 temperature or tint implies custom white balance; combining either with an
 explicit `as-shot` is an error. Custom with neither value retains the applied

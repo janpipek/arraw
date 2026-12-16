@@ -29,7 +29,9 @@ struct PointwisePlan {
     ///
     /// White balance, the camera matrix, and any change of primaries are all
     /// linear, so they compose into one transform and cost one multiply per
-    /// pixel between them.
+    /// pixel between them. A RAW's base look composes its baseline exposure in as a gain, so
+    /// that a scalar costs nothing here and Linear resolves to the gain of exactly 1 (ADR 060,
+    /// section 2a).
     Matrix3 toWorking = Matrix3::identity();
 
     /// @brief The local adjustments, resolved against the size of the source (ADR 044).
@@ -42,6 +44,14 @@ struct PointwisePlan {
 
     /// @brief Exposure and Basic Tone, resolved.
     TonePlan tone{};
+
+    /// @brief The base look's curve, resolved.
+    ///
+    /// First in the perceptual block, before Contrast (ADR 060, section 2b). Not in
+    /// ::arraw::TonePlan, which is copied per pixel as ::arraw::PixelAmounts: the look is global.
+    /// Inactive for Linear and for a source that is not a RAW; when active,
+    /// ::arraw::TonePlan::shapesTone is true.
+    CurvePlan baseCurve{};
 
     /// @brief Texture, Clarity and Dehaze, resolved, and the context they read.
     ///
@@ -157,7 +167,7 @@ struct PixelAmounts {
     if (sum(LocalControl::Contrast) != 0.0F) {
         tone.contrastSlope =
             contrastSlopeFor(effective(LocalControl::Contrast, flattestContrast, steepestContrast));
-        tone.contrastScale = contrastScaleFor(tone.contrastSlope);
+        tone.contrastScale = contrastScaleFor(tone.contrastSlope, tone.contrastPivot);
         tone.shapesTone = true;
     }
     if (sum(LocalControl::Highlights) != 0.0F) {
@@ -303,7 +313,7 @@ inline constexpr float curveRatioFloor = 0x1p-14F;
     }
     colour = {colour[0] * at.tone.exposureGain, colour[1] * at.tone.exposureGain,
               colour[2] * at.tone.exposureGain};
-    colour = shapeTone(at.tone, colour);
+    colour = shapeTone(at.tone, plan.baseCurve, colour);
     return applyPresence(plan.presence, at.presence, colour, logLuminance, context);
 }
 
@@ -359,6 +369,28 @@ inline constexpr float curveRatioFloor = 0x1p-14F;
     return developPixel(plan, colour, PixelContext{});
 }
 
+/// @brief Applies the pointwise stages up to the base look's curve.
+///
+/// The prefix the `AfterBaseLook` probe stops at: white balance, the matrix with the baseline in
+/// it, the local Temperature and Tint, Exposure, and the base curve alone on the luminance, with
+/// none of Basic Tone. Mirrored by the shader's `probeAfterBaseLook` stop.
+/// @param plan Resolved settings.
+/// @param at The amounts that are the pixel's own.
+/// @param colour Source colour, in the encoding the plan was built for.
+/// @return The colour in the working encoding.
+[[nodiscard]] inline Colour developToBaseLook(const PointwisePlan& plan, const PixelAmounts& at,
+                                              Colour colour) {
+    colour = plan.toWorking * colour;
+    if (at.balances) {
+        colour = {colour[0] * at.balance[0], colour[1] * at.balance[1], colour[2] * at.balance[2]};
+    }
+    colour = {colour[0] * at.tone.exposureGain, colour[1] * at.tone.exposureGain,
+              colour[2] * at.tone.exposureGain};
+    // Basic Tone left out: a tone plan that shapes and leaves every control at its neutral.
+    const TonePlan neutral{.shapesTone = true};
+    return plan.baseCurve.active ? shapeTone(neutral, plan.baseCurve, colour) : colour;
+}
+
 /// @brief Applies the pointwise stages up to a tap, in their fixed order.
 ///
 /// Taps are named positions inside the chain (ADR 011), and each is a prefix
@@ -398,12 +430,14 @@ inline constexpr float curveRatioFloor = 0x1p-14F;
 /// prefix starts reading must join this list, or ::arraw::sameAtTap would call
 /// a stale sample current.
 /// @param plan Pointwise block to view.
-/// @return White balance and the matrix, exposure, Basic Tone and Presence by reference, and
+/// @return White balance and the matrix, exposure, Basic Tone, the base look's curve and Presence
+/// by reference, and
 /// the local fields before the tap by value (::arraw::preTapLocalFieldsOf): the masks that carry
 /// one of the eleven controls before the tap and the globals they add to.
 [[nodiscard]] inline auto curveInputFieldsOf(const PointwisePlan& plan) {
-    return std::tuple<const Matrix3&, const TonePlan&, const PresencePlan&, PreTapLocal>(
-        plan.toWorking, plan.tone, plan.presence, preTapLocalFieldsOf(plan.local));
+    return std::tuple<const Matrix3&, const TonePlan&, const CurvePlan&, const PresencePlan&,
+                      PreTapLocal>(plan.toWorking, plan.tone, plan.baseCurve, plan.presence,
+                                   preTapLocalFieldsOf(plan.local));
 }
 
 } // namespace arraw

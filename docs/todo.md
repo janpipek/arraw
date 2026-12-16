@@ -254,8 +254,11 @@ open questions is `docs/ideas/base-look-study.md`; the architecture draft is ADR
    (decided 2026-12-08, not started).
 3. Fit "Standard" from the data (curve and per-model baselines; more RAWs wanted: other bodies, skin and
    reds, ALO and DRO off), extending the fit to the top end with a raised-exposure render.
-4. Implement per ADR 060: sidecar version 4, the CLI's `--base-look`, Python's `base_look`, the panel; the
+4. Implement per ADR 060 (done on the base-look branch: sidecar version 4, the chain, the GPU, the CLI's
+   `--base-look`, Python's `base_look` and `base_looks()`, the panel and the curve overlay); the
    existing edits stay Linear, new photos get Standard, Reset moves an old Linear photo to Standard.
+   Open: the CPU cost of the Pointwise pass alone and of the Contrast power at slope 1 (ADR 060 E4;
+   a whole-export figure is recorded there: about +0.85 s at 24 MP).
 
 The order and the decisions are in `docs/ideas/architecture-roadmap.md`;
 loose ideas are in `docs/ideas/parked-ideas.md`. Of step (a), planned in

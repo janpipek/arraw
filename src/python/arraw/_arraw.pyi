@@ -874,7 +874,7 @@ class Stage(enum.Enum):
 class ToneSettings:
     """Photographic tone adjustments."""
 
-    def __init__(self, *, exposure: float | None = 0.0, contrast: float | None = 0.0, shadows: float | None = 0.0, highlights: float | None = 0.0, blacks: float | None = 0.0, whites: float | None = 0.0, filmic_highlights: float | None = 25.0) -> None: ...
+    def __init__(self, *, exposure: float | None = 0.0, contrast: float | None = 0.0, shadows: float | None = 0.0, highlights: float | None = 0.0, blacks: float | None = 0.0, whites: float | None = 0.0, filmic_highlights: float | None = 25.0, base_look: str = 'linear') -> None: ...
 
     @property
     def exposure(self) -> float: ...
@@ -896,6 +896,9 @@ class ToneSettings:
 
     @property
     def filmic_highlights(self) -> float: ...
+
+    @property
+    def base_look(self) -> str: ...
 
     def __eq__(self, arg: ToneSettings, /) -> bool: ...
 
@@ -1730,6 +1733,31 @@ class SettingDescriptor:
     def __repr__(self) -> str: ...
 
     __hash__: None = None
+
+class BaseLookInfo:
+    """
+    One base look this build knows: its `id`, the `name` a front end shows, and whether it is `offered` for choosing (false once a newer look supersedes it).
+    """
+
+    @property
+    def id(self) -> str: ...
+
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def offered(self) -> bool: ...
+
+    def __eq__(self, arg: BaseLookInfo, /) -> bool: ...
+
+    def __repr__(self) -> str: ...
+
+    __hash__: None = None
+
+def base_looks() -> list[BaseLookInfo]:
+    """
+    List the base looks this build knows, oldest first, superseded ones included.
+    """
 
 def setting_descriptors() -> list[SettingDescriptor]:
     """

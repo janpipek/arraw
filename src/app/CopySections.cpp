@@ -21,6 +21,9 @@ const char* const demosaicMigratedKey = "copySettings/demosaicMigrated";
 /// As ::demosaicMigratedKey, for Lens (ADR 050).
 const char* const lensMigratedKey = "copySettings/lensMigrated";
 
+/// As ::demosaicMigratedKey, for Base Look (ADR 060).
+const char* const baseLookMigratedKey = "copySettings/baseLookMigrated";
+
 QString tr(const char* text, int count = -1) {
     return QCoreApplication::translate("CopySections", text, nullptr, count);
 }
@@ -88,6 +91,8 @@ QString copySectionLabel(CopySection section) {
         return tr("Demosaic");
     case CopySection::Lens:
         return tr("Lens Corrections");
+    case CopySection::BaseLook:
+        return tr("Base Look");
     }
     return {};
 }
@@ -97,6 +102,7 @@ std::vector<CopySection> restoreCopySections(QSettings& store) {
     // while the default is to carry it: add it to such a selection, once (ADR 049, ADR 050).
     migrate(store, demosaicMigratedKey, CopySection::Demosaic);
     migrate(store, lensMigratedKey, CopySection::Lens);
+    migrate(store, baseLookMigratedKey, CopySection::BaseLook);
     if (!store.contains(settingsKey)) {
         return {defaultCopySections.begin(), defaultCopySections.end()};
     }
@@ -121,6 +127,7 @@ void saveCopySections(std::span<const CopySection> sections, QSettings& store) {
     store.setValue(settingsKey, names);
     store.setValue(demosaicMigratedKey, true);
     store.setValue(lensMigratedKey, true);
+    store.setValue(baseLookMigratedKey, true);
 }
 
 QString skippedMessage(std::span<const CopySection> skipped) {

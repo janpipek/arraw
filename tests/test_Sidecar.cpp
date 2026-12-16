@@ -4,6 +4,7 @@
 #include "support/SpotStates.h"
 #include "support/TempDir.h"
 
+#include <BaseLooks.h>
 #include <DevelopState.h>
 #include <ImageImport.h>
 #include <LocalAdjustmentEdits.h>
@@ -439,9 +440,11 @@ TEST_CASE("A photograph without a sidecar opens with what its kind starts from",
     const fs::path path = copyRaw(directory, "IMG_1.dng");
     REQUIRE_FALSE(readSidecar(path));
     const Photo photo = openPhoto(path);
-    // A RAW: colour noise reduction at Lightroom's 25, everything else neutral.
+    // A RAW: colour noise reduction at Lightroom's 25 and the newest base look, everything else
+    // neutral.
     DevelopState expected;
     expected.settings.noiseReduction.color = rawDefaultColorNoiseReduction;
+    expected.settings.tone.baseLook.token = std::string(defaultBaseLook());
     REQUIRE(photo.state() == expected);
     REQUIRE(photo.state() == defaultStateFor(photo.metadata().encoding));
     REQUIRE(photo.state() == Photo(path, readImageMetadata(path)).state());

@@ -8,6 +8,7 @@
 #include "ui/SettingSlider.h"
 #include "ui/StatusLine.h"
 
+#include <BaseLooks.h>
 #include <DevelopState.h>
 #include <ImageImport.h>
 #include <LocalAdjustmentEdits.h>
@@ -575,6 +576,7 @@ void writeEditedSidecar(const Window& w) {
     DevelopState state = withLocalAdjustmentAdded(bare.state(), Mask{LinearMask{}});
     state = withSpotAdded(std::move(state), Spot{});
     state.settings.tone.exposure = 1.0F;
+    state.settings.tone.baseLook = BaseLookId{std::string(linearBaseLook)};
     NegativeSettings negative{Demosaic::Vng};
     negative.lens.distortion = true;
     writeSidecar(Photo(w.folder.file("a.dng"), bare.metadata(), negative, state));
@@ -648,6 +650,7 @@ TEST_CASE("Reset All returns settings, masks and negative in one undoable step",
     {
         const Photo undone = openPhoto(w.folder.file("a.dng"));
         CHECK(undone.state().settings.tone.exposure == 1.0F);
+        CHECK(undone.state().settings.tone.baseLook.token == linearBaseLook);
         CHECK(undone.negative().lens.distortion);
     }
     w.action("redoAction").trigger();
@@ -662,6 +665,7 @@ TEST_CASE("Reset All returns settings, masks and negative in one undoable step",
     CHECK(saved.state().spots.empty());
     CHECK(saved.state().nextLocalAdjustmentId.value == 2);
     CHECK(saved.state().settings == defaultStateFor(saved.metadata().encoding).settings);
+    CHECK(saved.state().settings.tone.baseLook.token == defaultBaseLook());
     CHECK_FALSE(saved.negative().lens.any());
 }
 

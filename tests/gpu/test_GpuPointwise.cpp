@@ -1,16 +1,22 @@
+#include "BaseLookCatalogue.h"
 #include "ColorAdjustments.h"
 #include "GpuDevelop.h"
 #include "GpuPlan.h"
 #include "GpuTesting.h"
+#include "PointwisePlan.h"
 #include "ProcessingPlan.h"
 #include "SampleConversion.h"
 #include "ToneCurve.h"
 
+#include <BaseLooks.h>
 #include <Develop.h>
 #include <DevelopSettings.h>
+#include <DevelopState.h>
 #include <ImageBuffer.h>
 #include <ImageImport.h>
 #include <ImageOrientation.h>
+#include <LocalAdjustmentEdits.h>
+#include <LocalAdjustments.h>
 #include <RenderCheckpoint.h>
 
 #include <catch2/catch_test_macros.hpp>
@@ -998,14 +1004,15 @@ TEST_CASE("The pointwise pass writes the CPU's value after each stage", "[gpu][p
              c = p.pointwise.toWorking * c;
              c = {c[0] * p.pointwise.tone.exposureGain, c[1] * p.pointwise.tone.exposureGain,
                   c[2] * p.pointwise.tone.exposureGain};
-             return shapeTone(p.pointwise.tone, c);
+             return shapeTone(p.pointwise.tone, p.pointwise.baseCurve, c);
          }},
         {"after the curves", PointwiseProbe::AfterCurves,
          [](const ProcessingPlan& p, Colour c) {
              c = p.pointwise.toWorking * c;
              c = {c[0] * p.pointwise.tone.exposureGain, c[1] * p.pointwise.tone.exposureGain,
                   c[2] * p.pointwise.tone.exposureGain};
-             return applyToneCurves(p.pointwise.toneCurves, shapeTone(p.pointwise.tone, c));
+             return applyToneCurves(p.pointwise.toneCurves,
+                                    shapeTone(p.pointwise.tone, p.pointwise.baseCurve, c));
          }},
         {"after the shoulder", PointwiseProbe::AfterShoulder,
          [](const ProcessingPlan& p, Colour c) {
@@ -1014,7 +1021,8 @@ TEST_CASE("The pointwise pass writes the CPU's value after each stage", "[gpu][p
                   c[2] * p.pointwise.tone.exposureGain};
              return rollHighlights(
                  p.pointwise.shoulderKnee,
-                 applyToneCurves(p.pointwise.toneCurves, shapeTone(p.pointwise.tone, c)));
+                 applyToneCurves(p.pointwise.toneCurves,
+                                 shapeTone(p.pointwise.tone, p.pointwise.baseCurve, c)));
          }},
         {"developed", PointwiseProbe::Developed,
          [](const ProcessingPlan& p, Colour c) { return developPixel(p.pointwise, c); }},
@@ -1051,4 +1059,133 @@ TEST_CASE("The pointwise pass writes the CPU's value after each stage", "[gpu][p
                                                                   : pointwiseRelativeTolerance);
         }
     }
+}
+
+TEST_CASE("The GPU agrees with the CPU under every base look", "[gpu][pointwise][baselook]") {
+    // Values below and above white, so that the curve, its continuation at slope one and the
+    // shoulder all have pixels. A RAW source, which is what a look is for.
+    const ImageBuffer source =
+        sweep({60, 40}, false, cameraWithMatrix(Matrix3::identity()), 11, 1.0);
+    for (const BaseLookInfo& info : baseLooks()) {
+        DYNAMIC_SECTION(info.id << ", as it starts") {
+            DevelopSettings settings;
+            settings.tone.baseLook = {std::string(info.id)};
+            requireMatchesCpu(source, settings);
+        }
+        DYNAMIC_SECTION(info.id << ", under tone, curves and Presence off") {
+            DevelopSettings settings = withTone({0.3F, 35.0F, 30.0F, -25.0F, 20.0F, 15.0F, 25.0F});
+            settings.tone.baseLook = {std::string(info.id)};
+            settings.toneCurve.luma = curveOf({{0.0F, 0.0F}, {0.5F, 0.55F}, {1.0F, 1.0F}});
+            requireMatchesCpu(source, settings);
+        }
+    }
+}
+
+TEST_CASE("The GPU's local Contrast pivots on the look's image of grey",
+          "[gpu][pointwise][baselook]") {
+    const ImageBuffer source =
+        sweep({60, 40}, false, cameraWithMatrix(Matrix3::identity()), 5, 1.0);
+    DevelopSettings settings;
+    settings.tone.baseLook = {"standard"};
+    settings.tone.contrast = 15.0F;
+    LocalAdjustment adjustment;
+    adjustment.shape = RadialMask{.centre = {0.5F, 0.5F},
+                                  .radiusX = maximumMaskRadius,
+                                  .radiusY = maximumMaskRadius,
+                                  .angle = 0.0F,
+                                  .feather = 0.0F};
+    adjustment.deltas = {.exposure = 0.4F, .contrast = 50.0F, .shadows = -30.0F};
+    const DevelopState state = withLocalAdjustmentAdded(DevelopState{settings}, adjustment);
+    const ImageBuffer expected =
+        developUntil(source, state, LensCorrection{}, Stage::Pointwise).readBack();
+    const ImageBuffer actual =
+        developOnGpu(gpuContext(), source, state, LensCorrection{}, Stage::Pointwise).readBack();
+    requireSameAlpha(expected, actual);
+    requireClose(expected, actual);
+}
+
+TEST_CASE("The pointwise pass writes the CPU's value at the exposure and base look stops",
+          "[gpu][pointwise][probe][baselook]") {
+    GpuContext& context = gpuContext();
+    const ImageBuffer source =
+        sweep({60, 40}, false, cameraWithMatrix(Matrix3::identity()), 3, 1.0);
+    const DeviceImage input = context.upload(source);
+    const std::span<const float> in = source.samples<float>();
+
+    for (const BaseLookInfo& info : baseLooks()) {
+        DevelopSettings settings;
+        settings.tone.baseLook = {std::string(info.id)};
+        settings.tone.exposure = 0.6F;
+        settings.tone.contrast = 30.0F;
+        const ProcessingPlan plan = planFor(source, DevelopState{settings}, LensCorrection{});
+        const DeviceImage curves =
+            context.upload(packToneCurves(plan.pointwise.toneCurves, plan.pointwise.baseCurve));
+        const PixelAmounts amounts = globalAmountsOf(plan.pointwise);
+
+        struct Probe {
+            const char* name;
+            PointwiseProbe probe;
+            Colour (*stage)(const ProcessingPlan&, const PixelAmounts&, Colour);
+        };
+        const std::array<Probe, 2> probes{{
+            {"after exposure", PointwiseProbe::AfterExposure,
+             [](const ProcessingPlan& p, const PixelAmounts& at, Colour c) {
+                 c = p.pointwise.toWorking * c;
+                 return Colour{c[0] * at.tone.exposureGain, c[1] * at.tone.exposureGain,
+                               c[2] * at.tone.exposureGain};
+             }},
+            {"after the base look", PointwiseProbe::AfterBaseLook,
+             [](const ProcessingPlan& p, const PixelAmounts& at, Colour c) {
+                 return developToBaseLook(p.pointwise, at, c);
+             }},
+        }};
+        for (const Probe& probe : probes) {
+            DYNAMIC_SECTION(info.id << ", " << probe.name) {
+                ImageBuffer expected(source.size(), PixelFormat::RgbaF32, workingEncoding);
+                const std::span<float> want = expected.samples<float>();
+                for (std::size_t pixel = 0; pixel < in.size() / 4; ++pixel) {
+                    const Colour colour = probe.stage(
+                        plan, amounts, {in[pixel * 4], in[pixel * 4 + 1], in[pixel * 4 + 2]});
+                    want[pixel * 4] = colour[0];
+                    want[pixel * 4 + 1] = colour[1];
+                    want[pixel * 4 + 2] = colour[2];
+                    want[pixel * 4 + 3] = in[pixel * 4 + 3];
+                }
+                const GpuPointwiseBlock block =
+                    packPointwise(plan.pointwise, source.size(), probe.probe);
+                const std::array inputs{input, curves, input, input, input, input,
+                                        input, input,  input, input, input};
+                const ImageBuffer actual = context
+                                               .render(GpuPass::Pointwise, bytesOf(block), inputs,
+                                                       source.size(), workingEncoding)
+                                               .readBack();
+                requireSameAlpha(expected, actual);
+                requireClose(expected, actual);
+            }
+        }
+    }
+}
+
+TEST_CASE("Standard at e on the GPU is Linear at e plus the baseline, at the exposure stop",
+          "[gpu][pointwise][probe][baselook]") {
+    GpuContext& context = gpuContext();
+    const ImageBuffer source =
+        sweep({60, 40}, false, cameraWithMatrix(Matrix3::identity()), 4, 1.0);
+    const DeviceImage input = context.upload(source);
+    const float baseline = findBaseLook("standard")->baselineEv;
+    const auto stop = [&](std::string_view look, float exposure) {
+        DevelopSettings settings;
+        settings.tone.baseLook = {std::string(look)};
+        settings.tone.exposure = exposure;
+        const ProcessingPlan plan = planFor(source, DevelopState{settings}, LensCorrection{});
+        const DeviceImage curves = context.upload(packToneCurves(plan.pointwise.toneCurves));
+        const GpuPointwiseBlock block =
+            packPointwise(plan.pointwise, source.size(), PointwiseProbe::AfterExposure);
+        const std::array inputs{input, curves, input, input, input, input,
+                                input, input,  input, input, input};
+        return context
+            .render(GpuPass::Pointwise, bytesOf(block), inputs, source.size(), workingEncoding)
+            .readBack();
+    };
+    requireClose(stop("linear", 0.5F + baseline), stop("standard", 0.5F));
 }

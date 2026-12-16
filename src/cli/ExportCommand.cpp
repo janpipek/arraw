@@ -15,6 +15,7 @@
 #include "TerminalStyle.h"
 #include "TimingTrace.h"
 
+#include <BaseLooks.h>
 #include <Develop.h>
 #include <DevelopSettings.h>
 #include <DevelopState.h>
@@ -401,6 +402,18 @@ std::string limit(double value) {
     return QString::number(value).toStdString();
 }
 
+/// @brief Lists the base looks that are offered for choosing.
+/// @return Their ids, joined by commas.
+std::string offeredBaseLooks() {
+    std::string names;
+    for (const BaseLookInfo& info : baseLooks()) {
+        if (info.offered) {
+            names += (names.empty() ? "" : ", ") + std::string(info.id);
+        }
+    }
+    return names;
+}
+
 /// @brief Reads every numeric setting option into edits.
 ///
 /// Names and limits come from ::arraw::developSettingDescriptors. Out of range
@@ -646,6 +659,21 @@ bool readEdits(const QCommandLineParser& parser, cli::ExportEdits& edits, std::o
         given.noiseReduction.luminanceFilter = entry->first;
         addEdit(edits.settings, "luminanceNoiseFilter", given);
     }
+    if (parser.isSet("base-look")) {
+        const std::string id = parser.value("base-look").trimmed().toStdString();
+        // Every known id is accepted, a superseded one included (to re-export an old edit); only
+        // an unknown one is a usage error, and the message lists the offered ones. The option is
+        // written by hand because the descriptor of a string setting has no list of choices.
+        const auto known = std::ranges::find_if(
+            baseLooks(), [&](const BaseLookInfo& info) { return info.id == id; });
+        if (known == baseLooks().end()) {
+            code =
+                usageError(err, "unknown --base-look '" + id + "'; expected " + offeredBaseLooks());
+            return false;
+        }
+        given.tone.baseLook = BaseLookId{id};
+        addEdit(edits.settings, "baseLook", given);
+    }
     if (parser.isSet("convert-to-grayscale") && parser.isSet("no-convert-to-grayscale")) {
         code = usageError(err, "--convert-to-grayscale and --no-convert-to-grayscale contradict");
         return false;
@@ -775,6 +803,12 @@ void configure(QCommandLineParser& parser) {
     }
     parser.addOption(
         {"white-balance", "as-shot or custom. Temperature/tint imply custom.", "mode"});
+    parser.addOption(
+        {"base-look",
+         QString::fromStdString("The base look beneath the tone controls: " + offeredBaseLooks() +
+                                ". Default: the sidecar's, or " + std::string(defaultBaseLook()) +
+                                " for a RAW with none. Other files ignore it."),
+         "id"});
     parser.addOption({"demosaic",
                       "How a RAW's sensor mosaic becomes colour: linear, vng, ppg, ahd, dcb, dht "
                       "or aahd. Default: the sidecar's, or ahd. Other files ignore it.",
