@@ -37,6 +37,12 @@ void arraw::validate(const DevelopSettings& settings) {
             }
         });
     }
+    // An id of a base look has the form of one; whether this build knows it is not a fault, as
+    // one from a newer build is kept (ADR 060, section 5).
+    if (!isWellFormedBaseLookId(settings.tone.baseLook.token)) {
+        throw std::invalid_argument("baseLook needs lower-case letters, digits and hyphens, at "
+                                    "most 32 characters");
+    }
     // The curves have no range either: each coordinate lies from 0 to 1, and a
     // curve that breaks its invariants could resolve into no plan.
     for (const ToneCurve* curve : {&settings.toneCurve.luma, &settings.toneCurve.red,

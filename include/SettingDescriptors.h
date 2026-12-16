@@ -26,7 +26,7 @@ using SettingAccessor =
                  std::optional<UprightCropRect>& (*)(DevelopSettings&),
                  CropAspect& (*)(DevelopSettings&), ToneCurve& (*)(DevelopSettings&),
                  GrainModel& (*)(DevelopSettings&), std::uint32_t& (*)(DevelopSettings&),
-                 LuminanceNoiseFilter& (*)(DevelopSettings&)>;
+                 LuminanceNoiseFilter& (*)(DevelopSettings&), BaseLookId& (*)(DevelopSettings&)>;
 
 /// @brief Inclusive numeric limits of a setting, in its own units.
 struct SettingRange {
@@ -74,7 +74,8 @@ enum class CopySection {
     RotateAndFlip,  ///< Quarter-turn rotation, flips and straightening.
     Crop,           ///< Crop rectangle and aspect.
     Demosaic,       ///< The demosaic of the negative (ADR 049); no row of the table, a RAW only.
-    Lens, ///< The lens corrections (ADR 050); never the recorded lens. No row, a RAW only.
+    Lens,     ///< The lens corrections (ADR 050); never the recorded lens. No row, a RAW only.
+    BaseLook, ///< The base look beneath the tone controls (ADR 060); a RAW only.
 };
 
 /// @brief Stable names of the copy sections, in enumeration order, as documents and the
@@ -96,6 +97,7 @@ inline constexpr auto copySectionNames = std::to_array<std::string_view>({
     "crop",
     "demosaic",
     "lens",
+    "baseLook",
 });
 
 /// @brief Whether a setting means anything for every photograph.
@@ -220,6 +222,9 @@ inline constexpr std::array developSettingDescriptors{
     FieldDescriptor{"filmicHighlights", ARRAW_ACCESSOR(float, tone.filmicHighlights),
                     SettingRange{noFilmicHighlights, fullFilmicHighlights}, SettingGroup::Tone,
                     CopySection::Tone, Applicability::Always, Stage::Pointwise},
+    FieldDescriptor{"baseLook", ARRAW_ACCESSOR(BaseLookId, tone.baseLook), std::nullopt,
+                    SettingGroup::Tone, CopySection::BaseLook, Applicability::RawOnly,
+                    Stage::Pointwise},
     FieldDescriptor{"texture", ARRAW_ACCESSOR(float, presence.texture),
                     SettingRange{weakestPresence, strongestPresence}, SettingGroup::Presence,
                     CopySection::Presence, Applicability::Always, Stage::Pointwise},

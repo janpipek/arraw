@@ -144,6 +144,17 @@ void CurveEditor::setHistogram(std::optional<CurveHistogram> histogram) {
     refresh();
 }
 
+void CurveEditor::setBaseCurve(std::optional<ToneCurve> curve) {
+    if (curve && curve->isIdentity()) {
+        curve.reset();
+    }
+    if (curve == baseCurve_) {
+        return;
+    }
+    baseCurve_ = std::move(curve);
+    refresh();
+}
+
 void CurveEditor::resetChannel() {
     if (curve().isIdentity()) {
         return;
@@ -324,6 +335,29 @@ void CurveEditor::paintEvent(QPaintEvent* /*event*/) {
                             std::floor(plot.top() * ratio) / ratio + 0.5 / ratio,
                             std::floor(plot.width() * ratio) / ratio,
                             std::floor(plot.height() * ratio) / ratio));
+
+    if (hasBaseCurveOverlay()) {
+        // The look beneath the sliders: faint, dashed, and below the editable curve.
+        try {
+            const auto samples = static_cast<std::size_t>(std::max(64.0, plot.width() * ratio));
+            const std::vector<float> base = sampleCurve(*baseCurve_, samples);
+            QColor faint = colours.color(QPalette::Text);
+            faint.setAlpha(70);
+            painter.save();
+            painter.setClipRect(plot.adjusted(-1.0, -1.0, 1.0, 1.0));
+            painter.setPen(QPen(faint, 1.5, Qt::DashLine));
+            QPolygonF baseLine;
+            baseLine.reserve(static_cast<qsizetype>(base.size()));
+            for (std::size_t i = 0; i < base.size(); ++i) {
+                const float x = static_cast<float>(i) / static_cast<float>(samples - 1);
+                baseLine.append(toWidget({x, base[i]}));
+            }
+            painter.drawPolyline(baseLine);
+            painter.restore();
+        } catch (const std::exception&) {
+            // A curve this build cannot resolve: no overlay.
+        }
+    }
 
     const ToneCurve& shown = curve();
     const auto count = static_cast<std::size_t>(std::max(64.0, plot.width() * ratio));

@@ -4,6 +4,7 @@
 #include "support/SpotStates.h"
 #include "support/TempDir.h"
 
+#include <BaseLooks.h>
 #include <DevelopState.h>
 #include <Diagnostics.h>
 #include <NegativeSettings.h>
@@ -201,6 +202,19 @@ TEST_CASE("A snapshot is checked on its own", "[snapshots]") {
     SECTION("the recipe is validated") {
         good.state.settings.tone.exposure = 99.0F;
         CHECK_THROWS_AS(validate(good), std::invalid_argument);
+    }
+}
+
+TEST_CASE("A snapshot keeps its base look", "[snapshots][baselook]") {
+    const Bench bench;
+    for (const char* id : {"linear", "standard"}) {
+        Snapshot snapshot = draft(id);
+        snapshot.state.settings.tone.baseLook = BaseLookId{id};
+        const SnapshotUpdate update = addSnapshot(
+            bench.photo, openDocument(bench.photo).snapshots.revision, std::move(snapshot));
+        CHECK(openDocument(bench.photo)
+                  .snapshots.find(update.id)
+                  ->state.settings.tone.baseLook.token == id);
     }
 }
 

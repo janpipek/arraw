@@ -4,6 +4,7 @@
 #include "SettingPresentation.h"
 #include "SpotPresentation.h"
 
+#include <BaseLooks.h>
 #include <LocalAdjustmentEdits.h>
 #include <SpotEdits.h>
 
@@ -12,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -41,6 +43,16 @@ QString wordSingle(std::string_view key, const DevelopState& after) {
         return groupDisplayName(descriptor.group);
     }
     const std::optional<double> value = displayedValue(descriptor, after);
+    if (key == "baseLook") {
+        // A choice, worded with the look's name: "Base look: Standard".
+        const std::string& token = after.settings.tone.baseLook.token;
+        const auto look = std::ranges::find(baseLooks(), token, &BaseLookInfo::id);
+        return presentation->label + QStringLiteral(": ") +
+               (look == baseLooks().end()
+                    ? QString::fromStdString(token)
+                    : QString::fromUtf8(look->name.data(),
+                                        static_cast<qsizetype>(look->name.size())));
+    }
     if (!descriptor.range || !value) {
         return presentation->label;
     }

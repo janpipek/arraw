@@ -270,6 +270,12 @@ The alternative is copyable but not in the defaults. It stays one checkbox away,
   - `defaultBaseLook()`.
 
   The definitions stay private, so ADR 018 binds ids and names only.
+
+  *Amended 2026-12-11:* the one exception is `baseLookCurve(id)`, the curve alone, which the curve
+  editor draws as its overlay. The widget library (`arraw-app-ui`) does not include `src/core`, so a
+  private header is no way for it to read the curve. The function is for display: a
+  look fitted some other way (Match Camera) must still be able to give a sampled `ToneCurve` of its
+  shape, and the baseline exposure and the definition stay private.
 - **Command line.** `export --base-look ID` comes from the descriptor. `--help` lists the offered
   ids, so no new command name is reserved (ADR 006). `info` prints the id and name, and marks a
   superseded look.
@@ -448,6 +454,9 @@ exactly 1.0 **whatever Exposure is**, so that lowering Exposure darkens everythi
   shot each for the A6700 and the 400D, none for the 80D).
 - **E4, cost.** Time the CPU Pointwise pass at 24 MP, Linear against Standard, with and without a
   colour term.
+  *Provisional result (2026-12-16, whole 24 MP CPU export, loaded machine):* Standard costs about
+  +0.85 s wall and +33 % CPU over Linear. The Pointwise pass alone, and the skip of the slope-1 `pow`,
+  are not yet measured and stay open.
 - **E5, pivot.** Under Standard, compare Contrast ±50 about `P` and about `greyPivot`, and check
   the change in median L\*.
   *Result (2026-12-10, [fit review](../reviews/claude-opus-5-5_2026-12-10_base-look-fit.md), 7 Sony

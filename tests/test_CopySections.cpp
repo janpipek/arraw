@@ -49,11 +49,11 @@ TEST_CASE("Unknown section names are dropped, the geometry is kept", "[app][sett
     QSettings store = scratch(directory);
     store.setValue("copySettings/sections", QStringList{"tone", "nonsense", "crop", "rotateAndFlip",
                                                         "whiteBalance", "tone"});
-    // A selection from before the demosaic or the lens existed also gets them, once.
+    // A selection from before the demosaic, the lens or the base look existed also gets them, once.
     CHECK(restoreCopySections(store) ==
-          std::vector<CopySection>{CopySection::WhiteBalance, CopySection::Tone,
-                                   CopySection::RotateAndFlip, CopySection::Crop,
-                                   CopySection::Demosaic, CopySection::Lens});
+          std::vector<CopySection>{
+              CopySection::WhiteBalance, CopySection::Tone, CopySection::RotateAndFlip,
+              CopySection::Crop, CopySection::Demosaic, CopySection::Lens, CopySection::BaseLook});
 }
 
 TEST_CASE("Every copy section has a label", "[app][copy]") {
@@ -74,7 +74,7 @@ TEST_CASE("A remembered selection from before Demosaic gets it, once", "[app][se
     store.setValue("copySettings/sections", QStringList{"tone", "exposure"});
     CHECK(restoreCopySections(store) ==
           std::vector<CopySection>{CopySection::Exposure, CopySection::Tone, CopySection::Demosaic,
-                                   CopySection::Lens});
+                                   CopySection::Lens, CopySection::BaseLook});
 
     // Unchecked afterwards, it stays unchecked.
     saveCopySections(std::vector<CopySection>{CopySection::Tone}, store);

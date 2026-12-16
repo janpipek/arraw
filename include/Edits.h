@@ -449,6 +449,7 @@ inline constexpr auto copyableSections = std::to_array<CopySection>({
     CopySection::Crop,
     CopySection::Demosaic,
     CopySection::Lens,
+    CopySection::BaseLook,
 });
 
 /// @brief Copy sections chosen until someone chooses otherwise, in enumeration order.
@@ -458,7 +459,9 @@ inline constexpr auto copyableSections = std::to_array<CopySection>({
 /// frame, so the geometry is carried only when chosen (looks-and-history
 /// plan, §3). ::arraw::CopySection::Demosaic is in: copying within one shoot is the usual case,
 /// and the same camera wants the same demosaic (ADR 049). So is ::arraw::CopySection::Lens, for
-/// the same reason (ADR 050).
+/// the same reason (ADR 050). So is ::arraw::CopySection::BaseLook: every tone slider is relative
+/// to the look, so pasting the sliders without it reproduces the numbers and not the picture
+/// (ADR 060, section 6).
 inline constexpr auto defaultCopySections = std::to_array<CopySection>({
     CopySection::WhiteBalance,
     CopySection::Exposure,
@@ -474,6 +477,7 @@ inline constexpr auto defaultCopySections = std::to_array<CopySection>({
     CopySection::Grain,
     CopySection::Demosaic,
     CopySection::Lens,
+    CopySection::BaseLook,
 });
 
 /// @brief Settings taken from one photograph, to be carried onto others.

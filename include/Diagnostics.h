@@ -188,6 +188,11 @@ enum class Notice {
     /// @brief A field of a spot read from a document is not one arraw knows, and was ignored: the
     /// spot's position (from 1), its id, then the key.
     SpotFieldIgnored,
+
+    /// @brief A document names a base look this build does not know, which comes from a newer
+    /// build. It is read with the look that stands in for it and the id is kept as it is: the id,
+    /// then the id of the look used instead (ADR 060, section 5).
+    BaseLookUnknown,
 };
 
 /// @brief One detail of a diagnostic, kept as a value rather than as prose.

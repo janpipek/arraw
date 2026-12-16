@@ -75,6 +75,8 @@ std::string nameOf(Notice notice) {
         return "spot_dropped";
     case Notice::SpotFieldIgnored:
         return "spot_field_ignored";
+    case Notice::BaseLookUnknown:
+        return "base_look_unknown";
     case Notice::ExifUnreadable:
         return "exif_unreadable";
     case Notice::PreviewUnreadable:

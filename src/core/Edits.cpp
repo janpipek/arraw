@@ -55,6 +55,11 @@ void validateField(const FieldDescriptor& descriptor, const DevelopSettings& val
                 throw std::invalid_argument(std::string("a tone curve needs ") +
                                             toneCurveRequirements);
             }
+        } else if constexpr (std::is_same_v<T, BaseLookId>) {
+            if (!isWellFormedBaseLookId(field.token)) {
+                throw std::invalid_argument("baseLook needs lower-case letters, digits and "
+                                            "hyphens, at most 32 characters");
+            }
         } else if constexpr (std::is_same_v<T, std::optional<UprightCropRect>>) {
             if (field && !isWellFormed(*field)) {
                 throw std::invalid_argument("cropRectangle needs finite edges within 0 to 1, "

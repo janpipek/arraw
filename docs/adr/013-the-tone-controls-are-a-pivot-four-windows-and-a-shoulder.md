@@ -121,3 +121,10 @@ misleads.
   the working encoding throughout. So `NamedEncoding` does not gain a member
   here after all — the name ADR 011 asks for belongs to the curve-input tap,
   whose samples really are a buffer in that coordinate, and arrives with it.
+
+## Note, 2026-12-11 (the base look)
+
+[ADR 060](060-a-base-look-is-a-gain-and-a-curve-under-the-tone-controls.md) gives the default rendering a toe and an S through a base curve under the controls in this
+ADR. Contrast pivots on the look's image of middle grey, `P = L(greyPivot)`, so that it leaves
+grey where it was under any look; under Linear `P` is the constant of this ADR. The Linear look
+keeps the true neutral the argument here needs, and the shoulder is unchanged.

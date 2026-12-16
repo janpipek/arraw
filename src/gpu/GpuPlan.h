@@ -3,6 +3,7 @@
 #include "Denoise.h"
 #include "GrainModels.h"
 #include "Presence.h"
+#include "ToneCurve.h"
 
 #include <Develop.h>
 #include <ImageBuffer.h>
@@ -27,7 +28,8 @@ struct ToneCurvePlan;
 /// comparing each stage says which of the matrix, the gain or the tone chain
 /// is responsible. Development itself always asks for ::Developed. The values
 /// are stable identifiers shared with the shader, not the order of the
-/// pipeline: the tone curves (5) run before the shoulder (4).
+/// pipeline: the tone curves (5) run before the shoulder (4), and the base look (6) is the
+/// earliest stop inside Basic Tone.
 enum class PointwiseProbe : std::uint32_t {
     Developed = 0,   ///< The whole chain: what development writes.
     AfterMatrix = 1, ///< After the source-to-working transform and the local Temperature and Tint.
@@ -35,6 +37,7 @@ enum class PointwiseProbe : std::uint32_t {
     AfterTone = 3,     ///< After the tone controls, before the tone curves: the curve input tap.
     AfterShoulder = 4, ///< After the shoulder, before the colour controls.
     AfterCurves = 5,   ///< After the tone curves, before the shoulder.
+    AfterBaseLook = 6, ///< After the exposure gain and the base look's curve, before Basic Tone.
 };
 
 /// @brief Gives the probe that makes the pointwise shader write a tap.
@@ -55,6 +58,13 @@ enum class PointwiseProbe : std::uint32_t {
 /// @param probe Probe to ask about.
 /// @return `true` for every probe at or after the tone curves; `false` for those before.
 [[nodiscard]] bool probeReadsCurves(PointwiseProbe probe);
+
+/// @brief Tells whether a probe's result depends on the base look's curve.
+///
+/// @param probe Probe to ask about.
+/// @return `true` for every probe from the base look's stop on, the curve input tap included,
+/// which has the curve applied; `false` for the matrix and the exposure gain.
+[[nodiscard]] bool probeReadsBaseCurve(PointwiseProbe probe);
 
 /// @brief Most masks the pointwise block holds: ::arraw::maximumLocalAdjustments.
 inline constexpr std::size_t gpuLocalMaskCapacity = maximumLocalAdjustments;
@@ -169,7 +179,7 @@ struct GpuPointwiseBlock {
 
     /// @brief Whether the luma curve changes anything: 0 or 1.
     ///
-    /// The four curves' tables travel in a texture (::arraw::packToneCurves);
+    /// The four curves' tables and the base look's travel in a texture (::arraw::packToneCurves);
     /// a flag that is 0 keeps the shader from reading it.
     std::uint32_t curvesLuma = 0;
 
@@ -182,8 +192,15 @@ struct GpuPointwiseBlock {
     /// @brief Whether the blue curve changes anything: 0 or 1.
     std::uint32_t curvesBlue = 0;
 
+    /// @brief Whether the base look has a curve: 0 or 1; its table is row 1 of the curves texture.
+    std::uint32_t baseCurve = 0;
+
+    /// @brief The perceptual value Contrast leaves fixed (::arraw::TonePlan::contrastPivot), read
+    /// where a mask resolves a pixel's own Contrast.
+    float contrastPivot = 0.0F;
+
     /// @brief Rounds the scalars up to the `vec4` boundary the band sets start on.
-    std::array<std::uint32_t, 3> padding{};
+    std::uint32_t padding = 0;
 
     /// @brief Hue shift of each band, as two `vec4`s.
     std::array<float, 8> hueShift{};
@@ -286,7 +303,9 @@ static_assert(offsetof(GpuPointwiseBlock, curvesLuma) == 116);
 static_assert(offsetof(GpuPointwiseBlock, curvesRed) == 120);
 static_assert(offsetof(GpuPointwiseBlock, curvesGreen) == 124);
 static_assert(offsetof(GpuPointwiseBlock, curvesBlue) == 128);
-static_assert(offsetof(GpuPointwiseBlock, padding) == 132);
+static_assert(offsetof(GpuPointwiseBlock, baseCurve) == 132);
+static_assert(offsetof(GpuPointwiseBlock, contrastPivot) == 136);
+static_assert(offsetof(GpuPointwiseBlock, padding) == 140);
 static_assert(offsetof(GpuPointwiseBlock, hueShift) == 144);
 static_assert(offsetof(GpuPointwiseBlock, bandSaturation) == 176);
 static_assert(offsetof(GpuPointwiseBlock, bandLuminance) == 208);
@@ -754,16 +773,19 @@ static_assert(maximumPresenceRadius <= maximumDenoiseRadius,
 /// @pre @p plan has a geometry and a resize (see ::arraw::frameMappingOf).
 [[nodiscard]] GpuEffectsBlock packEffects(const ProcessingPlan& plan);
 
-/// @brief Packs the four tone curves of a plan as an image the pointwise shader reads.
+/// @brief Packs the four tone curves and the base look's curve of a plan as an image the
+/// pointwise shader reads.
 ///
-/// Texel `i` holds entry `i` of each table: red the luma curve, green the red
-/// curve, blue the green curve and alpha the blue curve. Inactive curves are
-/// zeros, which the shader never reads. The result is labelled RGBA float in
-/// the working encoding only so that it can be uploaded; it holds curve
-/// values, not colour.
+/// Row 0, texel `i`, holds entry `i` of each table: red the luma curve, green the red
+/// curve, blue the green curve and alpha the blue curve. Row 1 holds the base look's curve
+/// in red, and zeros elsewhere. Inactive curves are zeros, which the shader never reads. The
+/// result is labelled RGBA float in the working encoding only so that it can be uploaded; it
+/// holds curve values, not colour.
 /// @param curves Resolved curves to pack.
-/// @return An image ::arraw::toneCurveSamples pixels wide and one tall.
-[[nodiscard]] ImageBuffer packToneCurves(const ToneCurvePlan& curves);
+/// @param baseCurve The base look's resolved curve.
+/// @return An image ::arraw::toneCurveSamples pixels wide and two tall.
+[[nodiscard]] ImageBuffer packToneCurves(const ToneCurvePlan& curves,
+                                         const CurvePlan& baseCurve = {});
 
 /// @brief Fills the geometry block from a resolved geometry.
 /// @param plan Geometry to pack.

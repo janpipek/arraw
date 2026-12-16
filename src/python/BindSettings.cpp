@@ -65,6 +65,29 @@ std::string snakeCase(std::string_view key) {
     return result;
 }
 
+/// @brief One base look as Python sees it.
+struct BaseLookEntry {
+    /// @brief Stable id.
+    std::string id;
+
+    /// @brief Name a front end shows.
+    std::string name;
+
+    /// @brief Whether the look is offered for choosing.
+    bool offered;
+
+    friend bool operator==(const BaseLookEntry&, const BaseLookEntry&) = default;
+};
+
+/// @brief Lists the base looks as Python objects.
+std::vector<BaseLookEntry> listBaseLooks() {
+    std::vector<BaseLookEntry> result;
+    for (const BaseLookInfo& info : baseLooks()) {
+        result.push_back({std::string(info.id), std::string(info.name), info.offered});
+    }
+    return result;
+}
+
 /// @brief Lists the descriptor table as Python objects.
 std::vector<SettingDescriptor> listDescriptors() {
     std::vector<SettingDescriptor> result;
@@ -230,6 +253,9 @@ void applyFlatSettings(DevelopSettings& settings, const nb::kwargs& keywords) {
                 }
             }
             leaf = convertValue<Leaf>(value, name);
+            if constexpr (std::is_same_v<Leaf, BaseLookId>) {
+                requireKnownBaseLook(leaf);
+            }
         });
     }
 }
@@ -290,7 +316,8 @@ void bindSettings(nb::module_& m) {
         field("exposure", &ToneSettings::exposure), field("contrast", &ToneSettings::contrast),
         field("shadows", &ToneSettings::shadows), field("highlights", &ToneSettings::highlights),
         field("blacks", &ToneSettings::blacks), field("whites", &ToneSettings::whites),
-        field("filmic_highlights", &ToneSettings::filmicHighlights));
+        field("filmic_highlights", &ToneSettings::filmicHighlights),
+        field("base_look", &ToneSettings::baseLook));
 
     bindFrozen<ColorSettings>(m, "ColorSettings", "Photographic colour adjustments.",
                               field("white_balance", &ColorSettings::whiteBalance),
@@ -530,6 +557,23 @@ void bindSettings(nb::module_& m) {
             return "SettingDescriptor(name='" + d.name + "', key='" + d.key + "')";
         });
     nb::cast<nb::object>(m.attr("SettingDescriptor")).attr("__hash__") = nb::none();
+
+    nb::class_<BaseLookEntry>(m, "BaseLookInfo",
+                              "One base look this build knows: its `id`, the `name` a front end "
+                              "shows, and whether it is `offered` for choosing (false once a "
+                              "newer look supersedes it).")
+        .def_ro("id", &BaseLookEntry::id)
+        .def_ro("name", &BaseLookEntry::name)
+        .def_ro("offered", &BaseLookEntry::offered)
+        .def(nb::self == nb::self)
+        .def("__repr__", [](const BaseLookEntry& e) {
+            return "BaseLookInfo(id='" + e.id + "', name='" + e.name +
+                   "', offered=" + (e.offered ? "True" : "False") + ")";
+        });
+    nb::cast<nb::object>(m.attr("BaseLookInfo")).attr("__hash__") = nb::none();
+
+    m.def("base_looks", &listBaseLooks,
+          "List the base looks this build knows, oldest first, superseded ones included.");
 
     m.def("setting_descriptors", &listDescriptors,
           "List the develop settings: key, snake_case name, range, group, applicability, stage, "

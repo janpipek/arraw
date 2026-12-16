@@ -2,6 +2,7 @@
 #include "support/Fixtures.h"
 #include "support/TempDir.h"
 
+#include <BaseLooks.h>
 #include <DevelopState.h>
 #include <ImageImport.h>
 #include <NoiseReductionSettings.h>
@@ -42,9 +43,11 @@ TEST_CASE("A photograph opens as a coherent document", "[photo]") {
 TEST_CASE("A photograph's defaults depend on its kind", "[photo]") {
     const ImageMetadata raw = readImageMetadata(test::fixture(neutralFixture));
     const ImageMetadata card = readImageMetadata(test::fixture(testCard));
-    // A RAW starts with colour noise reduction, as Lightroom; everything else is neutral.
+    // A RAW starts with colour noise reduction, as Lightroom, and the newest base look (ADR 060);
+    // everything else is neutral.
     DevelopState rawDefaults;
     rawDefaults.settings.noiseReduction.color = rawDefaultColorNoiseReduction;
+    rawDefaults.settings.tone.baseLook.token = std::string(defaultBaseLook());
     REQUIRE(defaultStateFor(raw.encoding) == rawDefaults);
     REQUIRE(defaultStateFor(card.encoding) == DevelopState{});
     // The descriptor table's default stays neutral.

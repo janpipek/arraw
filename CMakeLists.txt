@@ -247,6 +247,9 @@ add_library(arraw STATIC
         src/core/ToneCurveSettings.cpp
         src/core/ToneCurve.h
         src/core/ToneCurve.cpp
+        include/BaseLooks.h
+        src/core/BaseLookCatalogue.h
+        src/core/BaseLooks.cpp
         include/ToneSettings.h
         src/core/TonePlan.cpp
         src/core/ColorSpaces.h

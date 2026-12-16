@@ -221,3 +221,9 @@ cached stage after noise reduction, not in the decode.
 Vignetting is an amount, 0 to 150 percent of the profile's stops (`NegativeSettings::lens`,
 `LensSettings::vignettingAmount`), kept outside the descriptor table like the
 switches.
+
+## Note, 2026-12-11 (the base look)
+
+[ADR 060](060-a-base-look-is-a-gain-and-a-curve-under-the-tone-controls.md) reuses the rule of section 2 for its id: an id this build does not know is read with a
+warning, rendered as the look it falls back to (the newest of its family, else the default), and
+kept as it was so that it is written back unchanged until the photographer picks a look.

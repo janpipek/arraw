@@ -9,6 +9,7 @@
 #include "StreamDiagnostics.h"
 #include "TerminalStyle.h"
 
+#include <BaseLooks.h>
 #include <ColorEncoding.h>
 #include <DevelopSettings.h>
 #include <Diagnostics.h>
@@ -761,6 +762,18 @@ std::string snapshotsJson(const FileReport& report) {
            ", \"unreadableSnapshots\": " + std::to_string(report.unreadableSnapshots);
 }
 
+/// @brief Gives the note that follows a base look's id: its name, and whether it is superseded.
+/// @param id Id as stored.
+/// @return For example ` (Standard)`, or ` (unknown to this build)`.
+std::string baseLookNote(const std::string& id) {
+    for (const BaseLookInfo& info : baseLooks()) {
+        if (info.id == id) {
+            return " (" + std::string(info.name) + (info.offered ? ")" : ", superseded)");
+        }
+    }
+    return " (unknown to this build)";
+}
+
 /// @brief Writes one file as lines of text.
 void writeText(std::ostream& out, const FileReport& report, bool all) {
     const Photo& photo = report.photo;
@@ -827,7 +840,11 @@ void writeText(std::ostream& out, const FileReport& report, bool all) {
     } else {
         out << "  develop settings:\n";
         for (const auto& [descriptor, value] : listed) {
-            out << "    " << descriptor->key << ": " << cli::terminalText(textOf(value)) << '\n';
+            out << "    " << descriptor->key << ": " << cli::terminalText(textOf(value));
+            if (descriptor->key == "baseLook") {
+                out << baseLookNote(textOf(value));
+            }
+            out << '\n';
         }
     }
     writeMasks(out, photo.state());

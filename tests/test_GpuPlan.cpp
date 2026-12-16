@@ -283,18 +283,21 @@ TEST_CASE("The pointwise block flags and carries the active tone curves", "[gpu]
     REQUIRE(block.curvesBlue == 1U);
 }
 
-TEST_CASE("The tone curves pack as one row, a curve to a channel", "[gpu][plan][curve]") {
+TEST_CASE("The tone curves pack as one row, a curve to a channel, and the base look as the next",
+          "[gpu][plan][curve]") {
     DevelopSettings settings;
     settings.toneCurve.luma.points = {{0.0F, 0.0F}, {0.5F, 0.7F}, {1.0F, 1.0F}};
     settings.toneCurve.green.points = {{0.0F, 0.1F}, {1.0F, 0.8F}};
     const ProcessingPlan plan = planFor(workingEncoding, DevelopState{settings});
 
     const ImageBuffer packed = packToneCurves(plan.pointwise.toneCurves);
-    REQUIRE(packed.size() == ImageSize{static_cast<std::uint32_t>(toneCurveSamples), 1});
+    REQUIRE(packed.size() == ImageSize{static_cast<std::uint32_t>(toneCurveSamples), 2});
     REQUIRE(packed.format() == PixelFormat::RgbaF32);
 
     const std::span<const float> texels = packed.samples<float>();
     for (std::size_t index = 0; index < toneCurveSamples; ++index) {
+        // Row 1 is the base look's: nothing here, so zeros.
+        REQUIRE(texels[(toneCurveSamples + index) * 4] == 0.0F);
         REQUIRE(texels[index * 4] == plan.pointwise.toneCurves.luma.table[index]);
         REQUIRE(texels[index * 4 + 1] == 0.0F); // red: identity, so off and zero
         REQUIRE(texels[index * 4 + 2] == plan.pointwise.toneCurves.green.table[index]);

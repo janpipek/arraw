@@ -622,6 +622,8 @@ TEST_CASE("Every setting can be copied from a source that differs from the defau
                 field = static_cast<GrainModel>(1);
             } else if constexpr (std::is_same_v<T, LuminanceNoiseFilter>) {
                 field = static_cast<LuminanceNoiseFilter>(1);
+            } else if constexpr (std::is_same_v<T, BaseLookId>) {
+                field.token = "standard";
             } else if constexpr (std::is_same_v<T, std::uint32_t>) {
                 field += 7U;
             } else {
@@ -1021,15 +1023,15 @@ TEST_CASE("Copied settings refuse invalid values", "[Edits][CopiedSettings]") {
     }
 }
 
-TEST_CASE("Only White Balance, Demosaic and Lens have nothing to carry from a photograph that is "
-          "not a RAW",
+TEST_CASE("Only White Balance, Demosaic, Lens and Base Look have nothing to carry from a "
+          "photograph that is not a RAW",
           "[Edits][CopiedSettings]") {
     for (const CopySection section : copyableSections) {
         CAPTURE(copySectionNames[static_cast<std::size_t>(section)]);
         CHECK(sectionApplies(section, true));
         CHECK(sectionApplies(section, false) ==
               (section != CopySection::WhiteBalance && section != CopySection::Demosaic &&
-               section != CopySection::Lens));
+               section != CopySection::Lens && section != CopySection::BaseLook));
     }
 }
 

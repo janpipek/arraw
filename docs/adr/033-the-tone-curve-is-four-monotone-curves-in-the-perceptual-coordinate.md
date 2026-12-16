@@ -131,8 +131,8 @@ its own lifted-black branch, which is unchanged.
 each on its own channel in the perceptual coordinate, and may shift hue, which
 is their purpose.
 
-**A texture on the GPU.** The four tables travel as one 1024x1 RGBA32F texture
-(R luma, G red, B green, A blue), bound as a second input of the Pointwise
+**A texture on the GPU.** The four tables travel as one 1024x2 RGBA32F texture
+(row 0: R luma, G red, B green, A blue; row 1, since ADR 060, R the base look's table), bound as a second input of the Pointwise
 pass beside the source. The uniform block grows from 256 to 272 bytes with four
 flags. The shader's lookup uses `texelFetch` and hand interpolation with the
 CPU's index, weight and extension arithmetic, rather
@@ -170,3 +170,10 @@ an `AfterCurves` stop.
 - Curves in XMP use this engine's own attribute and 0 to 1 coordinates, not
   Lightroom's `ToneCurvePV2012` in 0 to 255. Reading Lightroom's is a matter of
   conversion, and out of scope for now.
+
+## Note, 2026-12-11 (the base look)
+
+[ADR 060](060-a-base-look-is-a-gain-and-a-curve-under-the-tone-controls.md) changes two things here. The order inside the perceptual block is now the base look's curve,
+then Contrast, then the windows. And the curve input is sampled after the look, so the curve
+editor's axes and histogram show the picture with the look applied; the look's own curve is drawn
+dashed in the editor, luma only. The texture is 1024x2 for the base table.

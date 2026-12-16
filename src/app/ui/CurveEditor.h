@@ -77,6 +77,18 @@ public:
     /// @param histogram Counts to draw; nothing clears the plot behind the curves.
     void setHistogram(std::optional<CurveHistogram> histogram);
 
+    /// @brief Shows the base look's curve as a faint overlay on the luma plot, or none.
+    ///
+    /// The overlay is not editable and takes no part in hit testing (ADR 060). An identity curve
+    /// is not drawn.
+    /// @param curve Curve of the photograph's base look; nothing hides the overlay.
+    void setBaseCurve(std::optional<ToneCurve> curve);
+
+    /// @brief Tells whether the base curve overlay is drawn.
+    [[nodiscard]] bool hasBaseCurveOverlay() const noexcept {
+        return baseCurve_.has_value() && channel_ == CurveChannel::Luma;
+    }
+
     /// @brief Tells whether a histogram is drawn.
     [[nodiscard]] bool hasHistogram() const noexcept {
         return histogram_.has_value();
@@ -181,6 +193,8 @@ private:
     ToneCurveSettings curves_;
     CurveChannel channel_ = CurveChannel::Luma;
     std::optional<CurveHistogram> histogram_;
+    /// Base look's curve, drawn faintly on the luma plot; never an identity.
+    std::optional<ToneCurve> baseCurve_;
     std::optional<std::size_t> selected_;
 
     /// Text of the selected point, as readout() gives it.

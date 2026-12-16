@@ -18,8 +18,9 @@
 // reach them:
 //   - toPerceptual is called with luminance > 0, with exactly 0 (the lifted
 //     black), with a tone curve anchor, or with the grade's clamp(Y, 0, 1),
-//     which can be 0 or NaN; the argument is never below 0, and the contrast
-//     power takes its result, so x >= 0.
+//     which can be 0 or NaN; the argument is never below 0. The contrast
+//     power takes L(toPerceptual(.)), the base look's curve of it, which is also
+//     >= 0: L(0) = 0 and evaluateCurve returns table[0] for an input <= 0.
 //   - toLinear takes max(value, 0), so x >= 0.
 //   - The exponents are 1/2.2, 2.2 and contrastSlope = exp2(c / 200) > 0.
 // So the only case that needs care is x == 0, where std::pow gives 0 and a
@@ -35,10 +36,11 @@ layout(location = 0) out vec4 fragColor;
 
 layout(binding = 0) uniform sampler2D source;
 
-// The tone curves' tables, ::arraw::packToneCurves: texel i holds entry i of
-// the luma (r), red (g), green (b) and blue (a) curves. Read with texelFetch
-// and blended by hand, never through the sampler's filtering, so that the
-// arithmetic is the CPU's. Bound even when no curve is active; not read then.
+// The tone curves' tables, ::arraw::packToneCurves: texel (i, 0) holds entry i of
+// the luma (r), red (g), green (b) and blue (a) curves, and texel (i, 1) entry i
+// of the base look's curve (r). Read with texelFetch and blended by hand, never
+// through the sampler's filtering, so that the arithmetic is the CPU's. Bound
+// even when no curve is active; not read then.
 layout(binding = 2) uniform sampler2D curves;
 
 // The Presence context's grids, ::arraw::PresenceContext: log2 luminance in r
@@ -101,7 +103,9 @@ layout(std140, binding = 1) uniform Pointwise {
     uint curvesRed;
     uint curvesGreen;
     uint curvesBlue;
-    // Three words of padding, which std140 does not need declared: the band
+    uint baseCurve;
+    float contrastPivot;
+    // One word of padding, which std140 does not need declared: the band
     // sets below start on the next vec4 boundary by themselves.
     vec4 hueShift[2];
     vec4 bandSaturation[2];
@@ -136,7 +140,7 @@ layout(std140, binding = 1) uniform Pointwise {
 
 
 // greyPivot, TonePlan.h. The shader does not use it: the plan carries
-// contrastScale, which is derived from it. It is kept so that the mirrored
+// contrastScale and contrastPivot, which are derived from it. It is kept so that the mirrored
 // constants stay in one place if a stage ever needs it.
 const float greyPivot = 0.45865646;
 
@@ -376,7 +380,7 @@ PixelAmounts amountsAt(ivec2 at) {
         amounts.tone.contrastSlope =
             exp2(EFFECTIVE(controlContrast, flattestContrast, steepestContrast) /
                  (2.0 * steepestContrast));
-        amounts.tone.contrastScale = pow0(greyPivot, 1.0 - amounts.tone.contrastSlope);
+        amounts.tone.contrastScale = pow0(plan.contrastPivot, 1.0 - amounts.tone.contrastSlope);
         amounts.tone.shapesTone = true;
     }
     if (sums[controlHighlights] != 0.0) {
@@ -429,8 +433,44 @@ PixelAmounts amountsAt(ivec2 at) {
     return amounts;
 }
 
+// toneCurveSamples, ToneCurve.h.
+const int toneCurveSamples = 1024;
+
+// One entry of one curve's table: channel 0 is luma, 1 red, 2 green, 3 blue, and 4 is the
+// base look's curve, which is row 1 of the texture.
+float curveEntry(int index, int channel) {
+    const vec4 texel = texelFetch(curves, ivec2(index, channel == 4 ? 1 : 0), 0);
+    return channel == 0 || channel == 4
+               ? texel.x
+               : (channel == 1 ? texel.y : (channel == 2 ? texel.z : texel.w));
+}
+
+// evaluateCurve, ToneCurve.h: the same index and weight, the same extension
+// at slope one above one, and the value at zero for anything not above it.
+float evaluateCurve(int channel, float x) {
+    const int last = toneCurveSamples - 1;
+    if (!(x > 0.0)) {
+        return curveEntry(0, channel);
+    }
+    if (x >= 1.0) {
+        return curveEntry(last, channel) + (x - 1.0);
+    }
+    const float position = x * float(last);
+    const int index = min(int(position), last - 1);
+    const float fraction = position - float(index);
+    const float low = curveEntry(index, channel);
+    const float high = curveEntry(index + 1, channel);
+    return low + fraction * (high - low);
+}
+
+// The base look's channel in curveEntry.
+const int baseCurveChannel = 4;
+
 float shapeLuminance(TonePlan tone, float luminance) {
     float value = toPerceptual(luminance);
+    if (plan.baseCurve != 0u) {
+        value = evaluateCurve(baseCurveChannel, value);
+    }
     value = tone.contrastScale * pow0(value, tone.contrastSlope);
 
     value += tone.shadowShift * shadowWeight(value);
@@ -459,33 +499,6 @@ vec3 shapeTone(TonePlan tone, vec3 colour) {
 
     const float ratio = shapeLuminance(tone, luminance) / luminance;
     return vec3(colour.x * ratio, colour.y * ratio, colour.z * ratio);
-}
-
-// toneCurveSamples, ToneCurve.h.
-const int toneCurveSamples = 1024;
-
-// One entry of one curve's table: channel 0 is luma, 1 red, 2 green, 3 blue.
-float curveEntry(int index, int channel) {
-    const vec4 texel = texelFetch(curves, ivec2(index, 0), 0);
-    return channel == 0 ? texel.x : (channel == 1 ? texel.y : (channel == 2 ? texel.z : texel.w));
-}
-
-// evaluateCurve, ToneCurve.h: the same index and weight, the same extension
-// at slope one above one, and the value at zero for anything not above it.
-float evaluateCurve(int channel, float x) {
-    const int last = toneCurveSamples - 1;
-    if (!(x > 0.0)) {
-        return curveEntry(0, channel);
-    }
-    if (x >= 1.0) {
-        return curveEntry(last, channel) + (x - 1.0);
-    }
-    const float position = x * float(last);
-    const int index = min(int(position), last - 1);
-    const float fraction = position - float(index);
-    const float low = curveEntry(index, channel);
-    const float high = curveEntry(index + 1, channel);
-    return low + fraction * (high - low);
 }
 
 // curveRatioFloor, PointwisePlan.h: luminance below which the luma curve's
@@ -949,6 +962,7 @@ const uint probeAfterExposure = 2u;
 const uint probeAfterTone = 3u;
 const uint probeAfterShoulder = 4u;
 const uint probeAfterCurves = 5u;
+const uint probeAfterBaseLook = 6u;
 
 void main() {
     const ivec2 at = ivec2(gl_FragCoord.xy);
@@ -981,6 +995,13 @@ void main() {
                   colour.z * amounts.tone.exposureGain);
     if (plan.probe == probeAfterExposure) {
         fragColor = vec4(colour, texel.a);
+        return;
+    }
+
+    if (plan.probe == probeAfterBaseLook) {
+        // The base look's curve alone: shapeTone with every control at its neutral.
+        const TonePlan neutral = TonePlan(1.0, plan.baseCurve != 0u, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0);
+        fragColor = vec4(shapeTone(neutral, colour), texel.a);
         return;
     }
 
