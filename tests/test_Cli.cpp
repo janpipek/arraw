@@ -757,9 +757,18 @@ TEST_CASE("Exposure reaches the exported pixels", "[cli]") {
     /// with, so that the look's baseline and curve are not what is measured. The output is
     /// encoded rather than linear, so the assertion is the direction and that it is a large
     /// move, not a ratio -- the ratio belongs to the tests that can see linear values.
-    const auto before = flat.pixelColor(24, 12);
-    const auto after = darker.pixelColor(24, 12);
+    /// Pixel 12 of the ramp is well below the band where a clipped source is held white
+    /// (ADR 061), so a stop down still darkens it; pixel 24 is in the band and is lifted
+    /// toward white, so a stop down darkens it by less, and pixel 31 (clipped) stays white.
+    const auto before = flat.pixelColor(12, 12);
+    const auto after = darker.pixelColor(12, 12);
     REQUIRE(after.greenF() < before.greenF() * 0.8F);
+
+    const auto bandBefore = flat.pixelColor(24, 12);
+    const auto bandAfter = darker.pixelColor(24, 12);
+    REQUIRE(bandAfter.greenF() <= bandBefore.greenF());
+    REQUIRE(bandAfter.greenF() / bandBefore.greenF() > after.greenF() / before.greenF());
+    REQUIRE(darker.pixelColor(31, 12).greenF() == 1.0F);
 }
 
 TEST_CASE("The highlight roll-off reaches the exported pixels", "[cli]") {

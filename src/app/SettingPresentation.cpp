@@ -141,7 +141,8 @@ const std::vector<Row>& table() {
               0,
               1.0,
               tr("Rolls the brightest values smoothly toward white instead of "
-                 "clipping them.")}},
+                 "clipping them, and keeps areas the sensor blew out white. "
+                 "0 turns both off.")}},
             {"baseLook",
              {tr("Base look"), {}, 0, 1.0, tr("The rendering the tone controls start from.")}},
             {"temperature",

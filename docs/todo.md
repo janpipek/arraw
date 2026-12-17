@@ -259,6 +259,15 @@ open questions is `docs/ideas/base-look-study.md`; the architecture draft is ADR
    existing edits stay Linear, new photos get Standard, Reset moves an old Linear photo to Standard.
    Open: the CPU cost of the Pointwise pass alone and of the Contrast power at slope 1 (ADR 060 E4;
    a whole-export figure is recorded there: about +0.85 s at 24 MP).
+5. Blown areas stay white (ADR 061, accepted and implemented 2026-12-17 on `clip-signal-impl`: `whitenClipped`
+   beside `rollHighlights`, `PointwisePlan::clipBandLow`, the shader's `clipBandLow`; a clipped RAW pixel
+   is exactly 255 at any Exposure, under Dehaze, a mask and 3000 K). Open: the vignetting limitation (a
+   corner whose lens gain is above 1 can read as saturated and whiten at a lowered Exposure; remedy now is
+   a lower vignetting amount), a per-pixel sensor white (postponed, see the ADR), a band driven by the
+   Filmic Highlights amount, the signal read after colour noise reduction (a few clipped pixels of a
+   RAW with it on miss exact white; ADR 061), and cached thumbnails (film strip and snapshots) that
+   keep the old render until the settings change, which wants an engine render version in
+   `ThumbnailCache::developedKey` and `snapshotThumbnailKey`.
 
 The order and the decisions are in `docs/ideas/architecture-roadmap.md`;
 loose ideas are in `docs/ideas/parked-ideas.md`. Of step (a), planned in

@@ -151,6 +151,11 @@ ProcessingPlan arraw::planFor(const ColorEncoding& encoding, const DevelopState&
     ProcessingPlan plan;
     plan.pointwise.tone = tonePlanFor(settings.tone);
     plan.pointwise.shoulderKnee = shoulderKneeFor(settings.tone);
+    // ADR 061: only a camera's own values say what saturation is, and only with a shoulder.
+    if (std::holds_alternative<CameraNative>(encoding) &&
+        std::isfinite(plan.pointwise.shoulderKnee)) {
+        plan.pointwise.clipBandLow = clipBandLowValue;
+    }
     plan.pointwise.toWorking = colorMatrixFor(encoding, settings.color);
     applyBaseLook(plan.pointwise, encoding, settings.tone);
     plan.denoise = denoisePlanFor(settings.noiseReduction, encoding, pixelScale);

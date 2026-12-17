@@ -83,3 +83,11 @@ and a base curve applied first in the perceptual block. A RAW's default is now t
 which has a toe and an S, so the default rendering is no longer the plain linear one. The neutral
 this ADR argues for is kept: the Linear look has no baseline and no curve, is bit-identical to
 the render before base looks, and is what every sidecar written before version 4 reads as.
+
+## Note, 2026-12-17 (blown areas)
+
+"Approaches white without reaching it" holds for the shoulder alone. [ADR 061](061-blown-areas-stay-white-a-clip-signal-from-the-source-blends-to-white-after-the-shoulder.md)
+blends a pixel the sensor clipped to white after the shoulder, for a camera-native source while Filmic
+Highlights is above 0: a clipped RAW pixel ends at exactly white whatever Exposure, a mask or Presence ask.
+Filmic Highlights 0 stays the true neutral, and every pixel more than one EV below saturation keeps the
+bits this ADR gives.

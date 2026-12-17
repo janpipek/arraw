@@ -199,8 +199,9 @@ struct GpuPointwiseBlock {
     /// where a mask resolves a pixel's own Contrast.
     float contrastPivot = 0.0F;
 
-    /// @brief Rounds the scalars up to the `vec4` boundary the band sets start on.
-    std::uint32_t padding = 0;
+    /// @brief Where the clip blend begins (::arraw::PointwisePlan::clipBandLow); 0 when it is off.
+    /// Also rounds the scalars up to the `vec4` boundary the band sets start on.
+    float clipBandLow = 0.0F;
 
     /// @brief Hue shift of each band, as two `vec4`s.
     std::array<float, 8> hueShift{};
@@ -305,7 +306,7 @@ static_assert(offsetof(GpuPointwiseBlock, curvesGreen) == 124);
 static_assert(offsetof(GpuPointwiseBlock, curvesBlue) == 128);
 static_assert(offsetof(GpuPointwiseBlock, baseCurve) == 132);
 static_assert(offsetof(GpuPointwiseBlock, contrastPivot) == 136);
-static_assert(offsetof(GpuPointwiseBlock, padding) == 140);
+static_assert(offsetof(GpuPointwiseBlock, clipBandLow) == 140);
 static_assert(offsetof(GpuPointwiseBlock, hueShift) == 144);
 static_assert(offsetof(GpuPointwiseBlock, bandSaturation) == 176);
 static_assert(offsetof(GpuPointwiseBlock, bandLuminance) == 208);

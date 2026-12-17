@@ -162,7 +162,8 @@ struct RenderRequest {
 /// values are rolled toward white: the shoulder is a stage of the chain rather
 /// than an effect a photographer switches on, because a real multiply puts
 /// values above white and something has to bring them back (ADR 010). Below
-/// its knee nothing else happens.
+/// its knee nothing else happens. The areas the sensor clipped stay white
+/// whatever the exposure, while the shoulder is on (ADR 061).
 ///
 /// Camera orientation and user geometry are applied after colour and tone,
 /// with one bilinear resample in linear working colour and premultiplied alpha.
