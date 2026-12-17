@@ -308,6 +308,17 @@ inline constexpr float liftedBlackThreshold = 1.0e-20F;
     return {colour[0] * ratio, colour[1] * ratio, colour[2] * ratio};
 }
 
+/// @brief The source's minimum channel at which a pixel starts to count as blown (ADR 061).
+///
+/// One stop below LibRaw's clip level of 1; the band that ends at ::arraw::clipBandHigh is one EV
+/// wide.
+inline constexpr float clipBandLowValue = 0.5F;
+
+/// @brief The source's minimum channel from which a pixel is wholly blown (ADR 061).
+///
+/// A little below 1, to absorb white levels that land a little short of it.
+inline constexpr float clipBandHigh = 0.99F;
+
 /// @brief Rolls a colour's brightest values toward white rather than clipping.
 ///
 /// The shoulder that ends the chain (ADR 010), as a bend in luminance: below
@@ -346,6 +357,34 @@ inline constexpr float liftedBlackThreshold = 1.0e-20F;
     return {rolled + chroma * (colour[0] * ratio - rolled),
             rolled + chroma * (colour[1] * ratio - rolled),
             rolled + chroma * (colour[2] * ratio - rolled)};
+}
+
+/// @brief Blends a pixel the sensor clipped to white, after the shoulder (ADR 061).
+///
+/// The clip signal is `s = smoothstep(low, high, min(source))`, from the pixel as it entered the
+/// pointwise chain, so masks, Presence, curves, Basic Tone and white balance cannot move it. The
+/// blend `colour + s * (1 - colour)` moves toward neutral white, so it never adds chroma, and a
+/// pixel with `s = 0` is returned untouched: everything more than one EV below saturation keeps
+/// ADR 010's bits.
+/// @param clipBandLow ::arraw::PointwisePlan::clipBandLow; 0 turns the blend off.
+/// @param source The pixel as it entered the chain, in the source's encoding.
+/// @param colour The developed colour after the shoulder, in the working encoding.
+/// @return The colour blended toward white by the clip signal.
+///
+/// Mirrored by `src/gpu/shaders/develop.frag`, which must change with it.
+[[nodiscard]] constexpr Colour whitenClipped(float clipBandLow, Colour source, Colour colour) {
+    if (!(clipBandLow > 0.0F)) {
+        return colour;
+    }
+    const float least = std::min({source[0], source[1], source[2]});
+    const float x =
+        std::clamp((least - clipBandLow) * (1.0F / (clipBandHigh - clipBandLow)), 0.0F, 1.0F);
+    const float s = x * x * (3.0F - 2.0F * x);
+    if (!(s > 0.0F)) {
+        return colour;
+    }
+    return {colour[0] + s * (1.0F - colour[0]), colour[1] + s * (1.0F - colour[1]),
+            colour[2] + s * (1.0F - colour[2])};
 }
 
 /// @brief Checks the tone settings are finite and clamps them into their ranges.

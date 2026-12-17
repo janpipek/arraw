@@ -174,6 +174,7 @@ GpuPointwiseBlock packPointwise(const PointwisePlan& plan, ImageSize source, Poi
     const bool rolls = std::isfinite(plan.shoulderKnee);
     block.rollsHighlights = rolls ? 1U : 0U;
     block.shoulderKnee = rolls ? plan.shoulderKnee : 0.0F;
+    block.clipBandLow = plan.clipBandLow;
     const ColorAdjustmentPlan& colour = plan.colorAdjustments;
     block.convertsToGrayscale = colour.convertsToGrayscale ? 1U : 0U;
     block.saturation = colour.chroma.saturation;

@@ -45,6 +45,7 @@ add_executable(arraw-tests
         test_CurveHistogramRefresh.cpp
         test_HistogramPresentation.cpp
         test_Develop.cpp
+        test_ClipSignal.cpp
         test_DevelopedFrame.cpp
         test_ToneCurve.cpp
         test_BaseLookRender.cpp

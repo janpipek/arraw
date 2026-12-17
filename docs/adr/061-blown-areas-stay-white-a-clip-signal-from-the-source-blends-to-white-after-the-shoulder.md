@@ -1,6 +1,7 @@
 # Blown areas stay white: a clip signal from the source blends to white after the shoulder
 
-Status: proposed, 2026-12-11. The evidence is the
+Status: accepted, 2026-12-17 (proposed 2026-12-11), on the user's "go on" after the implementation review
+(recorded by the implementer; Jan Pipek to confirm this is his decision). Implemented (CPU, GPU and tests) without the per-pixel sensor white. The evidence is the
 [shoulder-anchor review](../reviews/claude-opus-5-5_2026-12-11_shoulder-anchor.md) (a first prototype that
 failed) and the [clip-signal review](../reviews/claude-opus-5-5_2026-12-11_clip-signal.md) (the chosen one).
 It follows from a decision in [ADR 060](060-a-base-look-is-a-gain-and-a-curve-under-the-tone-controls.md).
@@ -58,8 +59,18 @@ exists.
 
 ## Consequences
 
+*Measured on the implementation (2026-12-17).* On the A6400 `XYW02519` and the A6700 `_A671547`, a
+clipped pixel (every channel at LibRaw's clip) exports as exactly 255 at Exposure 0, -1 and -2 under
+Standard. Against the commit before, at Exposure 0 a Standard render moves in luminance by at most 1.35
+levels (A6400) and 2.15 (A6700), which agrees with the "at most 2" below. The largest move of a single
+channel is 4 and 5 levels (6 with colour noise reduction off); it equals the largest rise of the
+minimum channel, because the blend makes near-white colours more neutral, which is its purpose. The
+chroma spread of a changed pixel never grows in the working space (tested); in 8-bit sRGB output it
+grows by at most one level, from rounding.
+
 - Linear's bits change only where the source's min channel is within 1 EV of saturation. At Exposure 0 that
-  band is lifted by about 10 levels (max 16). Under Standard it is at most 2. ADR 060 accepts this.
+  band is lifted in luminance by a mean of about 7 to 8 levels (max 17 on the A6400, 20 on the A6700; the
+  largest single channel moves 25 and 32). Under Standard the luminance moves by at most 2. ADR 060 accepts this.
 - **Exposure, Highlights and masks no longer darken the top stop of the sensor's range in proportion.** At
   Exposure -1 under Linear that band is lifted by a mean of 49 levels. Its detail survives, stretched, and at
   1:1 it shows a little more grain (tile sd about 0.5 to 2-3 levels at Linear -2). Filmic Highlights 0 is the
@@ -67,11 +78,25 @@ exists.
 - Pixels with one or two channels clipped and the third within the band are whitened, which removes coloured
   fringes. A future highlight reconstruction supplies its own "unrecoverable" weight in place of
   `smoothstep(m)`, and never computes `s` from reconstructed values.
+- **Colour noise reduction runs before the chain and can leave a few clipped pixels short of white.** It is
+  on by default for a RAW and moves colour from the surroundings into clipped pixels, so the chain's
+  input, which the signal reads, can have a minimum channel below 0.99 there. Measured on the A6700 at
+  Exposure -2: 78.2% of the decode's clipped pixels are exactly 65535 in 16 bits (91.3% of the interior
+  two pixels from the boundary), and in 8 bits 99.97% are 255, the lowest 253; with colour noise
+  reduction at 0, 100%. So "exactly white" holds for the chain's input, not the decode. Accepted; carrying
+  the signal from the decode is the same plumbing as the postponed per-pixel sensor white and would fix
+  this and the vignetting limitation together.
+- **Cached thumbnails stay as they were.** The film-strip key (`ThumbnailCache::developedKey`) and the
+  snapshot key (`snapshotThumbnailKey`) hash the file and the settings, not the engine's rendering, so
+  existing photographs keep grey-sky thumbnails until their settings change. This predates the change
+  (the Base Look has it too); an engine render version in both keys is a separate step (see `docs/todo.md`).
+- Filmic Highlights 0 turns the blend off with the shoulder; it is the way to see the sensor's top stop
+  unaltered.
 - ADR 010's "approaches white without reaching it" holds for the shoulder alone, and its note is annotated.
 - Tests: exactly white for a clipped RAW source at Exposure -2, 0 and +2, under Dehaze 60, under a mask with
   Exposure -1, and at 3000 K; bit-identical below the band; chroma spread never grows; a JPEG source is
-  unchanged; Filmic Highlights 0 is unchanged; GPU parity. The seven shoulder tests that feed mid-grey values
-  become properties of the band. Two end-to-end tests (`test_Cli.cpp`, `test_Develop.cpp`) use a neutral DNG
+  unchanged; Filmic Highlights 0 is unchanged; GPU parity. The source gate leaves the pure shoulder tests
+  (`test_Tone.cpp`, `test_ToneCurve.cpp`) alone. Two end-to-end tests (`test_Cli.cpp`, `test_Develop.cpp`) use a neutral DNG
   fixture whose bright patches sit in the band, and are rewritten the same way.
 
 ## Alternatives

@@ -78,6 +78,13 @@ struct PointwisePlan {
     /// costs a comparison rather than a branch on a setting (ADR 011).
     float shoulderKnee = std::numeric_limits<float>::infinity();
 
+    /// @brief The source's minimum channel where the clip blend begins; 0 when it is off.
+    ///
+    /// Set for a camera-native source whose shoulder is on (ADR 061): a blown pixel is blended to
+    /// white after the shoulder (::arraw::whitenClipped). Part of the plan so that the digest and
+    /// the checkpoint keys follow it.
+    float clipBandLow = 0.0F;
+
     /// @brief Saturation, vibrance, HSL, Black & White and Colour Grading, resolved.
     ///
     /// The last of the pointwise stages: it follows the shoulder, as the
@@ -335,9 +342,11 @@ inline constexpr float curveRatioFloor = 0x1p-14F;
 /// Mirrored by `src/gpu/shaders/develop.frag`, which must change with it.
 [[nodiscard]] inline Colour developPixel(const PointwisePlan& plan, const PixelAmounts& at,
                                          Colour colour, const PixelContext& context) {
+    const Colour source = colour;
     colour = developToCurveInput(plan, at, colour, context);
     colour = applyToneCurves(plan.toneCurves, colour);
     colour = rollHighlights(plan.shoulderKnee, colour);
+    colour = whitenClipped(plan.clipBandLow, source, colour);
     return adjustColor(plan.colorAdjustments, at.chroma, colour);
 }
 

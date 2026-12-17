@@ -1,4 +1,5 @@
 #include "Resample.h"
+#include "TonePlan.h"
 #include "support/Fixtures.h"
 #include "support/TestImages.h"
 
@@ -96,26 +97,43 @@ TEST_CASE("Highlights roll by default, and a whole photograph survives it", "[de
     /// The shoulder is a stage of the chain rather than an effect to switch
     /// on (ADR 010), so a photograph developed with nothing set still has its
     /// brightest values bent toward white -- and everything below the knee
-    /// arrives exactly as the conversion left it.
+    /// arrives exactly as the conversion left it. A pixel within a stop of the
+    /// sensor's clip is then blended toward white (ADR 061): never below what
+    /// the shoulder alone gives, and exactly white once the source is clipped.
+    /// The fixture is a neutral ramp, so a pixel's source value is the one the
+    /// conversion leaves.
     const auto source = loadImage(test::fixture(neutralFixture));
     const auto rolled = develop(source, {}, LensCorrection{});
     const auto clipping = develop(
         source, {.settings = {.tone = {.filmicHighlights = noFilmicHighlights}}}, LensCorrection{});
+    const float knee = shoulderKneeFor({});
 
     const auto width = rolled.size().width;
     bool anyRolled = false;
+    bool anyBlended = false;
     for (std::uint32_t x = 0; x < width; ++x) {
         const float straight = pixelAt(clipping, x, 0)[1];
         const float bent = pixelAt(rolled, x, 0)[1];
-        if (straight <= 0.875F) {
-            REQUIRE(bent == straight);
+        const float shoulder = rollHighlights(knee, {straight, straight, straight})[1];
+        CAPTURE(x, straight);
+        if (straight <= clipBandLowValue) {
+            // Below the band: ADR 010's bits, whatever the shoulder does there.
+            REQUIRE(bent == shoulder);
+            if (straight <= 0.875F) {
+                REQUIRE(bent == straight);
+            }
         } else {
-            REQUIRE(bent < straight);
-            REQUIRE(bent < 1.0F);
-            anyRolled = true;
+            REQUIRE(bent >= shoulder);
+            REQUIRE(bent <= 1.0F);
         }
+        if (straight >= 1.0F) {
+            REQUIRE(bent == 1.0F);
+        }
+        anyRolled = anyRolled || shoulder < straight;
+        anyBlended = anyBlended || bent > shoulder;
     }
     REQUIRE(anyRolled);
+    REQUIRE(anyBlended);
 }
 
 TEST_CASE("Exposure leaves alpha alone", "[develop]") {

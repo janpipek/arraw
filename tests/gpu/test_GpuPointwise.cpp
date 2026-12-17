@@ -181,6 +181,21 @@ ImageBuffer sweep(ImageSize size, bool withNegatives, ColorEncoding encoding = w
     return image;
 }
 
+/// @brief Overwrites pixels from @p first with colours whose smallest channel crosses the clip
+/// band (ADR 061): a grey ramp from 0.4 to 1.05, then a coloured one with the same minima.
+void fillClipBand(ImageBuffer& image, std::size_t first, std::size_t count) {
+    const std::span<float> samples = image.samples<float>();
+    for (std::size_t index = 0; index < count; ++index) {
+        const float least = 0.4F + 0.65F * static_cast<float>(index % (count / 2)) /
+                                       static_cast<float>(count / 2 - 1);
+        const bool coloured = index >= count / 2;
+        float* pixel = &samples[(first + index) * 4];
+        pixel[0] = coloured ? least * 1.1F : least;
+        pixel[1] = least;
+        pixel[2] = coloured ? least + 0.2F : least;
+    }
+}
+
 /// @brief Builds an integer image of pseudo-random codes, with a black and a white pixel first.
 template <typename Sample>
 ImageBuffer codes(ImageSize size, PixelFormat format, std::uint64_t seed = 11) {
@@ -959,11 +974,13 @@ TEST_CASE("The pointwise pass writes the CPU's value after each stage", "[gpu][p
     GpuContext& context = gpuContext();
     // Negatives and values above white, so that the matrix, the gain, the
     // tone and the shoulder each have something to do.
-    const ImageBuffer source = sweep({60, 40}, true,
-                                     cameraWithMatrix(Matrix3{{1.6F, -0.4F, -0.2F, //
-                                                               -0.3F, 1.5F, -0.2F, //
-                                                               -0.1F, -0.5F, 1.6F}}),
-                                     9, 1.5);
+    ImageBuffer source = sweep({60, 40}, true,
+                               cameraWithMatrix(Matrix3{{1.6F, -0.4F, -0.2F, //
+                                                         -0.3F, 1.5F, -0.2F, //
+                                                         -0.1F, -0.5F, 1.6F}}),
+                               9, 1.5);
+    // Pixels across the clip band, which the after-shoulder stop and the developed result blend.
+    fillClipBand(source, 100, 200);
 
     DevelopSettings settings = withTone({1.2F, 25.0F, 30.0F, -25.0F, 20.0F, 15.0F, 80.0F});
     settings.color = {WhiteBalanceMode::Custom, 3600.0F, 6.0F, 30.0F, -20.0F};
@@ -1016,13 +1033,16 @@ TEST_CASE("The pointwise pass writes the CPU's value after each stage", "[gpu][p
          }},
         {"after the shoulder", PointwiseProbe::AfterShoulder,
          [](const ProcessingPlan& p, Colour c) {
+             const Colour source = c;
              c = p.pointwise.toWorking * c;
              c = {c[0] * p.pointwise.tone.exposureGain, c[1] * p.pointwise.tone.exposureGain,
                   c[2] * p.pointwise.tone.exposureGain};
-             return rollHighlights(
-                 p.pointwise.shoulderKnee,
-                 applyToneCurves(p.pointwise.toneCurves,
-                                 shapeTone(p.pointwise.tone, p.pointwise.baseCurve, c)));
+             return whitenClipped(
+                 p.pointwise.clipBandLow, source,
+                 rollHighlights(
+                     p.pointwise.shoulderKnee,
+                     applyToneCurves(p.pointwise.toneCurves,
+                                     shapeTone(p.pointwise.tone, p.pointwise.baseCurve, c))));
          }},
         {"developed", PointwiseProbe::Developed,
          [](const ProcessingPlan& p, Colour c) { return developPixel(p.pointwise, c); }},
@@ -1188,4 +1208,56 @@ TEST_CASE("Standard at e on the GPU is Linear at e plus the baseline, at the exp
             .readBack();
     };
     requireClose(stop("linear", 0.5F + baseline), stop("standard", 0.5F));
+}
+
+TEST_CASE("The GPU whitens a clipped RAW as the CPU does", "[gpu][pointwise][clip]") {
+    ImageBuffer source = sweep({60, 40}, false, cameraWithMatrix(Matrix3::identity()), 21, 0.3);
+    fillClipBand(source, 100, 400);
+
+    const auto requireStateMatches = [&](const DevelopState& state) {
+        const ImageBuffer expected =
+            developUntil(source, state, LensCorrection{}, Stage::Pointwise).readBack();
+        const ImageBuffer actual =
+            developOnGpu(gpuContext(), source, state, LensCorrection{}, Stage::Pointwise)
+                .readBack();
+        requireSameAlpha(expected, actual);
+        requireClose(expected, actual);
+    };
+
+    SECTION("as it starts") {
+        requireMatchesCpu(source, DevelopSettings{});
+    }
+    SECTION("at Exposure -2 and +2") {
+        for (const float exposure : {-2.0F, 2.0F}) {
+            DevelopSettings settings;
+            settings.tone.exposure = exposure;
+            requireMatchesCpu(source, settings);
+        }
+    }
+    SECTION("under Dehaze") {
+        DevelopSettings settings;
+        settings.presence.dehaze = 60.0F;
+        requireStateMatches(DevelopState{settings});
+    }
+    SECTION("at 3000 K") {
+        DevelopSettings settings;
+        settings.color.whiteBalance = WhiteBalanceMode::Custom;
+        settings.color.temperature = 3000.0F;
+        requireMatchesCpu(source, settings);
+    }
+    SECTION("under a mask with Exposure -1") {
+        LocalAdjustment adjustment;
+        adjustment.shape = RadialMask{.centre = {0.5F, 0.5F},
+                                      .radiusX = maximumMaskRadius,
+                                      .radiusY = maximumMaskRadius,
+                                      .angle = 0.0F,
+                                      .feather = 0.0F};
+        adjustment.deltas.exposure = -1.0F;
+        requireStateMatches(withLocalAdjustmentAdded(DevelopState{}, adjustment));
+    }
+    SECTION("with Filmic Highlights 0 the blend is off on both") {
+        DevelopSettings settings;
+        settings.tone.filmicHighlights = 0.0F;
+        requireMatchesCpu(source, settings);
+    }
 }

@@ -105,8 +105,9 @@ layout(std140, binding = 1) uniform Pointwise {
     uint curvesBlue;
     uint baseCurve;
     float contrastPivot;
-    // One word of padding, which std140 does not need declared: the band
-    // sets below start on the next vec4 boundary by themselves.
+    // Where the clip blend begins (ADR 061); 0 when it is off. It also fills the
+    // word before the band sets, which start on the next vec4 boundary.
+    float clipBandLow;
     vec4 hueShift[2];
     vec4 bandSaturation[2];
     vec4 bandLuminance[2];
@@ -570,6 +571,26 @@ vec3 rollHighlights(vec3 colour) {
                 rolled + chroma * (colour.z * ratio - rolled));
 }
 
+// whitenClipped in TonePlan.h: a pixel the sensor clipped blends to white after the
+// shoulder. `source` is the texel as it entered the chain. `colour + s * (1 - colour)`,
+// not mix(), to round as the CPU does.
+const float clipBandHigh = 0.99;
+
+vec3 whitenClipped(vec3 source, vec3 colour) {
+    if (!(plan.clipBandLow > 0.0)) {
+        return colour;
+    }
+    const float least = min(source.x, min(source.y, source.z));
+    const float scale = 1.0 / (clipBandHigh - plan.clipBandLow);
+    const float x = clamp((least - plan.clipBandLow) * scale, 0.0, 1.0);
+    const float s = x * x * (3.0 - 2.0 * x);
+    if (!(s > 0.0)) {
+        return colour;
+    }
+    return vec3(colour.x + s * (1.0 - colour.x), colour.y + s * (1.0 - colour.y),
+                colour.z + s * (1.0 - colour.z));
+}
+
 // ColorAdjustments.h and ColorAdjustments.cpp, stage for stage. The colour
 // block follows the shoulder (ADR 027).
 
@@ -1019,6 +1040,7 @@ void main() {
     }
 
     colour = rollHighlights(colour);
+    colour = whitenClipped(texel.rgb, colour);
     if (plan.probe == probeAfterShoulder) {
         fragColor = vec4(colour, texel.a);
         return;
