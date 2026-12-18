@@ -46,7 +46,7 @@ constexpr double coverageDensity = 0.5;
 /// Largest number of cells of the tint grid.
 constexpr double coverageCells = 1048576.0;
 
-/// Duration of a tint above which a drag thins the grid, in milliseconds.
+/// Duration of a full-grid tint above which the next drag thins the grid, in milliseconds.
 constexpr double slowCoverageMilliseconds = 8.0;
 
 /// Opacity of the tint where the weight is 1.
@@ -392,10 +392,9 @@ void MaskOverlay::updateCoverage() {
         coverageImage_ = {};
         coveredFor_.reset();
     }
-    coverageMilliseconds_ = static_cast<double>(clock.nsecsElapsed()) / 1e6;
-    // Latched for the rest of the gesture, so that the grid does not change size within a drag.
-    if (gesture_ != Gesture::None && coverageMilliseconds_ > slowCoverageMilliseconds) {
-        reduced_ = true;
+    // Only the full grid's cost decides the next drag; a thinned one would understate it.
+    if (inputs->reduction == 1) {
+        coverageMilliseconds_ = static_cast<double>(clock.nsecsElapsed()) / 1e6;
     }
     refresh(true);
 }
@@ -559,6 +558,8 @@ void MaskOverlay::mousePressEvent(QMouseEvent* event) {
     const QPointF at = event->position();
     press_ = last_ = at;
     moved_ = false;
+    // Decided once, at the press: a grid that changed size within the drag would repaint all.
+    reduced_ = coverageMilliseconds_ > slowCoverageMilliseconds;
     lastReported_.reset();
     baseline_ = state_;
     if (painting()) {

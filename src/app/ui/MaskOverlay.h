@@ -345,9 +345,9 @@ private:
     QTimer coverageTimer_;
     QImage coverageImage_;
     std::optional<CoverageInputs> coveredFor_;
-    /// Duration of the last tint, in milliseconds, to thin the grid while dragging.
+    /// Duration of the last full-grid tint, in milliseconds, to thin the grid while dragging.
     double coverageMilliseconds_ = 0.0;
-    /// Whether the grid is thinned, latched for the rest of a gesture once the tint was slow.
+    /// Whether the grid is thinned, decided at a press for the whole gesture.
     bool reduced_ = false;
 };
 
