@@ -53,9 +53,10 @@ namespace {
 /// steep in hue as it gets, and the hue of a negative channel is itself
 /// ill-conditioned, so `pow`'s rounding moves the grey further than
 /// illConditionedRelativeTolerance allows elsewhere. Measured worst case:
-/// within that on lavapipe, 2.3e-3 on Mesa ANV (Intel HD Graphics 630). A
-/// wrong branch still disagrees by 1e-2 or more.
-constexpr double extremeGrayMixTolerance = 3e-3;
+/// within that on lavapipe, 2.3e-3 on Mesa ANV (Intel HD Graphics 630), 3.3e-3 on
+/// Mesa ANV (Intel UHD Graphics, CML GT2). A wrong branch still disagrees by 1e-2
+/// or more.
+constexpr double extremeGrayMixTolerance = 4e-3;
 
 /// @brief Views a uniform block as the bytes a pass takes.
 template <typename Block> std::span<const std::byte> bytesOf(const Block& block) {
