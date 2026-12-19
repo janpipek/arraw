@@ -183,6 +183,12 @@ public:
     [[nodiscard]] std::optional<std::filesystem::path>
     shotContaining(const std::filesystem::path& file) const;
 
+    /// @brief Lists the companions of a shot.
+    /// @param primary Primary file of a shot of the strip.
+    /// @return Its companions, empty when it has none or the strip does not hold it.
+    [[nodiscard]] std::vector<std::filesystem::path>
+    companionsOf(const std::filesystem::path& primary) const;
+
     /// @brief Finds the first shot the filter shows.
     /// @return Its primary file, or nothing when the strip shows none.
     [[nodiscard]] std::optional<std::filesystem::path> firstVisible() const;

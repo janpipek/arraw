@@ -992,3 +992,281 @@ groups follow CLAUDE.md. I could not run `clang-format` in this environment (not
 
 Verdict: ready to commit. Item 1 (choose and document the `ENOTDIR` behaviour, plus a test) should
 be done before a B-step calls `uniquePath`. The rest are nits.
+
+## A9 — Collisions and preflight in core (round 1)
+
+Scope: `git diff HEAD` plus untracked `include/ExportBatch.h`. I checked it against plan step A9,
+ADR 062 (Naming, CollisionPolicy, Preflight) and the answered open question 1 (companions
+protected). The app change does what was promised: a RAW+JPEG shot exported as JPEG into its own
+folder now skips the camera JPEG instead of overwriting it. The new app test covers this.
+
+Findings, most severe first:
+
+1. **The Duplicate check compares lower-cased path strings, not files (medium, latent).**
+   `preflightExports` uses `nameKey(destination)` (lower-cased `generic_u8string`, not normalised)
+   for "an earlier item has the same destination". This causes three problems:
+   - On a case-sensitive file system, `/out/X.png` and `/out/x.png` count as a Duplicate even
+     though they are different files.
+   - `/out/./x.png` or `/out/sub/../x.png` against `/out/x.png` is **not** caught, and neither is a
+     relative path against an absolute one, or two paths through a symlinked folder.
+   - The CLI's current rule uses `sameFileIn(destination, written)` keyed by `pathKey`
+     (weakly_canonical). It catches the second case and does not have the first.
+
+   No app caller hits this today: under `Number`, `targetPaths` already folds case, and the app
+   never sets its own destinations. A12 will move the CLI onto this function, and the CLI then
+   changes behaviour. Fix: key `written` by `pathKey` and use `sameFileIn` (as for the reads). If
+   case-folding duplicates on every OS is wanted for portability, document that in the
+   `PreflightState::Duplicate` brief and add a test.
+
+2. **Under `Number`, an item's own destination is not part of the numbering (low-medium,
+   latent).** `targetPaths` gets only the unnamed inputs. An item with `destination =
+   /out/x.png` next to an unnamed `x.nef` gives the second item `/out/x.png` as well, and it is
+   reported `Duplicate`. The function brief says repeats are "numbered under
+   DuplicateNames::Number". For the same reason, `targetPaths` does not avoid the inputs of
+   items that have their own destinations. Either seed the numbering with the explicit
+   destinations and all inputs, or document that `Number` applies only among the unnamed items.
+   Add a test for the mixed case. No caller mixes the two yet, but A10/A11 (hook, single-photo
+   batch-of-one) will.
+
+3. **`pathKey`/`sameFileIn` are now duplicated (low, plan deviation).** The plan says to make
+   "the CLI's `pathKey`/`sameFileIn` a private helper of `ExportNaming.cpp`", and the A9 file list
+   includes `src/cli/ExportCommand.cpp`. The core copy was added, but
+   `src/cli/ExportCommand.cpp:90-120` still has its own. That is understandable while the CLI does
+   not call preflight yet. Either remove the CLI copy in A12 (note it in the step) or say now why
+   it stays.
+
+4. **The app folds `Duplicate` into "would overwrite a photograph" (low).** In
+   `MainWindow::exportShotsImpl`, `Duplicate` is counted under the "overwrite a photograph"
+   message. Under `DuplicateNames::Number` it cannot happen, so the branch is dead and its wording
+   would be wrong if it ever ran. Drop `Duplicate` from that condition (or assert it cannot
+   happen), or give it its own message.
+
+5. **Tests are weak in places (low).**
+   - No test for the state precedence (IsInput before Duplicate before Exists), which the
+     `PreflightEntry::state` brief promises. For example, two items whose shared name is also a
+     companion should both be `IsInput`.
+   - No test where the destination is a hard link or symlink to an input. This is the reason for
+     the `isSameFile` fallback, and it can run on Linux CI.
+   - No test where an item's own destination is an input.
+   - No test for `Exists` on a numbered name (`x_2.png` already on disk).
+   - "Preflight writes nothing" uses inputs that do not exist, so the IsInput/Exists code paths
+     barely run in it. Use real files in a temp dir so the test exercises the stat paths.
+
+6. **`preflightExports` is declared in `ExportBatch.h` but defined in `ExportNaming.cpp`
+   (nit).** This is acceptable for now because the helpers live there, but move the definition
+   to `src/core/ExportBatch.cpp` when A10 creates it, so the .h/.cpp pairs stay semantic.
+
+7. **The Refuse naming takes a detour (nit).** `naming.folder / suggestedPath(inputs[k].filename(),
+   format)` reads oddly. `folder / numberedPath(...)` or building `stem() += "." + suffix` directly,
+   as `targetPaths` does, would be clearer.
+
+8. **There is now a name shadow (nit).** `MainWindow` has a nested `struct ExportBatch`, and the
+   file now also includes the public `<ExportBatch.h>`. They do not clash today (there is no
+   `arraw::ExportBatch` type, and the nested name wins inside members). Renaming the nested
+   struct (e.g. `BatchReport`) before A10/A11 add more `ExportBatch*` names would avoid confusion.
+
+9. **Preflight runs on the GUI thread (nit, not a regression).** The cost is weakly_canonical per
+   input and companion, a stat per destination, and an O(reads) `isSameFile` scan for each
+   destination that exists. The old code always did an O(N²) `isSameFile` scan, so this is no
+   worse. The comment "A batch is small" is not true for a whole-folder app export, so either
+   reword it or key the fallback by file identity later.
+
+Style:
+- Includes: quoting and grouping follow CLAUDE.md (own header `"ExportNaming.h"`, public
+  `<ExportBatch.h>`, std last). The test uses `<fstream>`, which is included.
+- Doxygen briefs are noun forms for types and fields and verb forms for functions
+  (`companionsOf` "Lists…", `pathKey` "Gives…").
+- Everything is in namespace `arraw`.
+- `CollisionPolicy`, `SharedPixels` and `ExportItem::document`/`pixels` are unused, but the plan
+  asks for them in this step, so they are not over-engineering.
+
+Verdict: ready to commit for the app. Fix items 1 and 2, or at least document them and add
+tests, before A10–A12 put the CLI and the hook on `preflightExports`. Items 3–5 are cheap and
+worth doing now.
+
+## A9 — Collisions and preflight in core (round 2)
+
+Scope: `git diff HEAD` plus untracked `include/ExportBatch.h`. Checked against plan step A9,
+ADR 062 (Naming, CollisionPolicy, Preflight, Rejected alternatives) and the answered open
+questions (companions protected).
+
+Status of round 1:
+- Fixed: 2 (numbering now avoids every input and every explicit destination, with tests), 4
+  (Duplicate has its own message and the comment says it cannot happen), 5 (precedence, symlink,
+  own destination that is an input, numbered `Exists`, and "writes nothing" on real files), and 7
+  (`plainTarget`).
+- Documented rather than changed: 1. Earlier destinations are now keyed by
+  `lowered(weakly_canonical)`, which fixes `.`/`..`/relative/symlinked-folder paths, and the
+  brief states that letter case is folded on every OS. See finding 1.
+- Still open: 3, 6, 8, 9 (see findings 4 and 7).
+
+The app behaviour is as promised: a companion is skipped as "would overwrite a photograph"
+instead of prompting Replace/Skip, and nothing else in `exportShotsImpl` changed (`skipExisting`
+still re-stats at enqueue time). I found no threading or lifetime issues:
+`FilmStrip::companionsOf` returns a copy, and everything runs on the GUI thread as before.
+
+Findings, most severe first:
+
+1. **Duplicate folds letter case on every OS, which differs from the CLI rule the ADR names
+   (medium, latent until A12).** `ExportNaming.cpp:231` keys `written` by `pathNameKey`
+   (ASCII-lower-cased canonical path). ADR 062 says "`Refuse` is the CLI's rule". The CLI's rule
+   (`ExportCommand.cpp:1198`) uses `sameFileIn` against files already written, so on Linux it
+   writes both `out/IMG.jpg` and `out/img.jpg`. Once A12 moves the CLI onto preflight, the second
+   file is refused on Linux. ADR 062 explicitly rejects "Unifying the naming rules … silently";
+   this change is documented in the header brief but is not recorded as a behaviour change in the
+   plan (A12) or asked about. There is a second, smaller difference: the CLI refuses a repeat only
+   "once the first was written", so if the first file fails, the second is still allowed. A pure
+   preflight cannot know that, so A11's per-item recheck has to keep the CLI semantics. Options:
+   (a) accept the change, add it to A12's "Behaviour change" line, and add a test pinning
+   `X.png`/`x.png` → `Duplicate`; (b) fold case only when the destination folder is
+   case-insensitive (probe it once, as the case-insensitive test does); (c) keep the CLI's
+   check-after-write in A11 and treat the preflight `Duplicate` as advisory. I lean (a) because it
+   is portable and simple, but it is the user's decision.
+
+2. **File-system errors and dangling symlinks read as `Ready` (low).** `std::filesystem::exists(…,
+   error)` at `ExportNaming.cpp:240` (and in `sameFileIn`) returns false both on error (e.g.
+   EACCES/ENOTDIR on the folder) and for a dangling symlink at the destination. Writing through
+   the dangling symlink later creates its target somewhere else. The app had the same behaviour
+   before, so this is not a regression. It is inconsistent with `uniquePath`, which throws on the
+   same condition (round 1 of A8). Options: use `symlink_status` so a link of any kind counts as
+   `Exists`, and/or report an error as `Exists` (conservative) or as a new state. At minimum,
+   say in the brief that errors read as "not there".
+
+3. **The hard-link fallback is still untested, and a few cases are unpinned (low).** The new
+   symlink test is caught by `pathKey` (`weakly_canonical` resolves the link). It never reaches
+   the `isSameFile` loop in `sameFileIn`, which is the only code that sees hard links (and case
+   on a case-insensitive file system). Add a `create_hard_link` case; it runs on Linux CI. Also
+   missing:
+   - a test pinning the documented case-folded `Duplicate` on a case-sensitive file system;
+   - an app-test check that the skip detail is the "would overwrite a photograph" text, since the
+     new test only counts "1 file(s) skipped".
+
+4. **Plan deviation: the CLI still has its own `pathKey`/`sameFileIn` (low, round 1 item 3).**
+   The A9 file list includes `src/cli/ExportCommand.cpp` and says to make these "a private helper
+   of `ExportNaming.cpp`". `ExportCommand.cpp:90-120` is unchanged, so the two copies are now
+   identical code. Either note in A12 that it removes the CLI copy, or remove it now. The CLI
+   cannot reach an anonymous-namespace helper, so removing it now would mean declaring the helper
+   in a private `src/core` header.
+
+5. **`targetPaths` is now dead in production and no longer what `Number` does (nit).** The app
+   no longer calls it. Its numbering keys by raw `nameKey`, while preflight keys by canonical
+   `pathNameKey` and also avoids explicit destinations. Yet `ExportNaming.h:15` ("see
+   ::arraw::targetPaths") and `MainWindow.h:294` ("names the files with ::arraw::targetPaths")
+   still point at it. The function-pointer `key` parameter of `numberedTargets` exists only to
+   keep `targetPaths`' old keying, which is mild over-engineering. Options:
+   - drop `targetPaths` and move its tests onto `preflightExports`;
+   - make it use `pathNameKey` and drop the parameter;
+   - at least fix the two stale doc references.
+
+6. **"In any letter case" is ASCII-only (nit, pre-existing).** `lowered` folds only `A`–`Z`, so
+   the claim at `ExportBatch.h:74-76` and `ExportNaming.h:61` is too strong. `Été`/`été` are not
+   treated as one name, while macOS and Windows file systems treat them as one. Narrow the wording
+   ("in any ASCII letter case") or leave a note. Proper Unicode folding is not worth doing here.
+
+7. **Still open from round 1, fine to defer to A10 (nit).**
+   - `preflightExports` is defined in `ExportNaming.cpp` rather than `ExportBatch.cpp`.
+   - `MainWindow`'s nested `struct ExportBatch` shadows the new header's name.
+   - The comment "A batch is small" at `sameFileIn` is untrue for whole-folder exports. When
+     many destinations exist, the fallback is O(destinations × (inputs + companions)) stats on the
+     GUI thread. That is the same order as before, but companions roughly double it.
+
+8. **Style (nit).**
+   - `pathNameKey` (`ExportNaming.cpp:158`) has no `///` brief.
+   - `numberedTargets` documents only two of its five parameters.
+   - `test_ExportNaming.cpp` uses `std::string` and `std::uintmax_t` without `<string>` and
+     `<cstdint>`.
+   - Includes are otherwise quoted and grouped per CLAUDE.md, briefs use the right noun/verb
+     forms, and everything is in `arraw`.
+   - `CollisionPolicy`, `SharedPixels` and `ExportItem::document`/`pixels` are unused but
+     required by the plan for this step.
+
+Verdict: ready to commit. Before A11/A12 put the CLI on preflight, decide finding 1 and record
+the decision in the plan. Findings 2–3 are cheap and worth doing now. The rest can ride along
+with A10.
+
+## A9 — Collisions and preflight in core (round 3)
+
+Scope: `git diff HEAD` plus untracked `include/ExportBatch.h`. Checked against plan step A9, ADR
+062 and the answered open questions (companions protected).
+
+Status of round 2:
+- Fixed: 2 (`symlink_status`, so a dangling link or an unstattable path is `Exists`, with a
+  test), 3 partly (hard-link test added; it reaches the `isSameFile` fallback), 5 partly (the
+  stale `MainWindow.h` reference now names `preflightExports`), 6 (wording now "ASCII"), and 8
+  (`pathNameKey` brief, all `numberedTargets` parameters, `<string>`/`<cstdint>`).
+- Still open: 1, 4, 7, the rest of 3 and 5 (see below).
+
+No threading or lifetime issues: everything still runs on the GUI thread, and
+`FilmStrip::companionsOf` returns a copy.
+
+Findings, most severe first:
+
+1. **"Skip existing" no longer skips everything it counted (medium, app regression from the round
+   2 fix).** Preflight now counts a dangling symlink, or a path whose stat fails (e.g. EACCES), as
+   `Exists`, so the user is asked "N file(s) already exist". But the enqueue loop
+   (`MainWindow.cpp:3698`) still re-checks with `std::filesystem::exists(targets[i], ignored)`,
+   which follows links and returns false on error. With "Skip existing", the dangling link is
+   therefore exported anyway, and the write goes through the link to its target, which can be
+   outside the chosen folder. The skipped count is also lower than the count in the prompt. Before
+   A9, both checks used `exists()`, so they agreed: a dangling link was never counted and always
+   written. Options:
+   - (a) re-check with `symlink_status(...).type() != not_found`, the same test preflight uses
+     (keeps the late re-stat);
+   - (b) skip on `entries[i].state == PreflightState::Exists` (one source of truth, but no late
+     re-stat);
+   - (c) factor a small `destinationOccupied(path)` helper and use it in both places.
+
+   I lean (a) or (c). Add an app test: a dangling `a.jpg` link plus `SkipExisting` leaves the
+   link dangling and reports one file skipped. Also note that the app now prompts for a dangling
+   link, a small behaviour change the step does not list.
+
+2. **Case-folded `Duplicate` on every OS is still unrecorded (medium, latent until A12; round 2
+   item 1).** The header documents it, but plan A12 is still titled "no behaviour change", and no
+   test pins `X.png`/`x.png` → `Duplicate` on a case-sensitive file system. Today the CLI writes
+   both on Linux. There is also a related edge case. An entry that is `IsInput` (never written)
+   still occupies `written`. On Linux, item 0 with destination `/d/A.png`, which is its own input,
+   followed by an item named `/d/a.png` under Refuse gives `Duplicate` for the second, conflicting
+   with a file that will not be written. Decide (a/b/c from round 2), record the decision in A12,
+   and add the pinning test. Inserting into `written` only for entries that are not `IsInput`
+   would fix the edge case.
+
+3. **The `ExportBatch.h` briefs claim more than the code does (low).**
+   - `preflightExports`: "checked against every input and companion of the batch, by ASCII letter
+     case on a case-insensitive file system" is garbled. No ASCII folding is applied to reads. The
+     key is the canonical path, and the file system (`isSameFile`) decides case and hard links.
+     Suggest: "by path, then by asking the file system (which sees links and, where it ignores
+     case, letter case)".
+   - `PreflightState::Exists`: "a path that cannot be checked counts as existing" is not true for
+     ENOTDIR. libstdc++ maps ENOENT and ENOTDIR to `not_found` without an error, so a destination
+     under a "folder" that is a regular file reads `Ready`. The write fails later, which is
+     harmless, but narrow the wording ("a path whose check fails other than by not being there").
+
+4. **Tests still missing (low).**
+   - The app test "…skips the camera JPEG" checks only "1 file(s) skipped". It does not check that
+     the detail is the "would overwrite a photograph" text (round 2 item 3).
+   - There is no test pinning case-folded `Duplicate` (finding 2).
+   - There is no app test for the dangling-link prompt and skip (finding 1).
+
+5. **The CLI keeps its own `pathKey`/`sameFileIn` (low, plan deviation; round 2 item 4).**
+   `ExportCommand.cpp:90-120` duplicates the new private helpers, although the A9 file list names
+   `src/cli/ExportCommand.cpp`. Record in A12 that it removes the copy.
+
+6. **`targetPaths` lives on only for its tests (nit; round 2 item 5).** Production no longer calls
+   it. Its keying (raw `nameKey`) differs from preflight's (`pathNameKey` plus explicit
+   destinations), and the `key` function-pointer parameter of `numberedTargets` exists only to
+   preserve that difference. Options: drop it and move its tests onto `preflightExports`, or switch
+   it to `pathNameKey` and drop the parameter. Also, its brief now reads "a stem met again, in
+   ASCII letter case": say "in any ASCII letter case".
+
+7. **Deferred to A10, still fine (nit).**
+   - `preflightExports` is defined in `ExportNaming.cpp`, not `ExportBatch.cpp`.
+   - `MainWindow`'s nested `struct ExportBatch` shadows the header's name.
+   - The comment "A batch is small" in `sameFileIn` is untrue for whole-folder exports.
+
+Style: includes are quoted and grouped per CLAUDE.md (`<ExportBatch.h>` public, std last).
+Doxygen briefs use noun forms for types and fields and verb forms for functions. Everything is
+in `arraw`. `CollisionPolicy`, `SharedPixels` and `ExportItem::document`/`pixels` are unused, but
+the plan requires them in this step.
+
+Verdict: fix finding 1 before committing; it is small. Finding 2 needs a user decision before
+A11/A12. The rest are cheap or can wait for A10.

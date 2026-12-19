@@ -9,6 +9,31 @@
 
 namespace arraw {
 
+/// @brief What an export of several photographs does when two would take one file name.
+enum class DuplicateNames {
+    Refuse, ///< Keep the plain name for each; a repeat is reported as a duplicate.
+    Number, ///< Number a repeat: `_2`, `_3`, … (see ::arraw::preflightExports).
+};
+
+/// @brief Where and under which names an export of several photographs writes.
+struct ExportNaming {
+    /// @brief Folder the files go to.
+    std::filesystem::path folder;
+
+    /// @brief Format being written, which gives the suffix.
+    ImageFileFormat format = ImageFileFormat::Jpeg;
+
+    /// @brief What to do with photographs of one stem.
+    DuplicateNames duplicates = DuplicateNames::Number;
+};
+
+/// @brief What an export does with a destination that already holds a file.
+enum class CollisionPolicy {
+    Refuse,    ///< Fail the file.
+    Overwrite, ///< Replace the file.
+    Skip,      ///< Leave the file and go on.
+};
+
 /// @brief Gives the extension a format is written with, without the dot.
 /// @param format File format.
 /// @return "jpg", "png" or "tif".
@@ -33,7 +58,7 @@ namespace arraw {
 
 /// @brief Names the files of an export of several photographs into one folder.
 ///
-/// Each file is `<stem of its source>.<suffix>`; a stem met again, in any letter case, gets `_2`,
+/// Each file is `<stem of its source>.<suffix>`; a stem met again, in ASCII letter case, gets `_2`,
 /// `_3`, … so that two photographs from different folders never write the same file, and no name
 /// is a path in sources (the export never replaces a photograph). Deterministic: the first
 /// photograph of a stem keeps the plain name.

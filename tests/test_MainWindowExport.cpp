@@ -253,6 +253,24 @@ TEST_CASE("A photograph is never overwritten by its own export", "[app][window][
     CHECK(fs::exists(w.folder.file("c_2.jpg")));
 }
 
+TEST_CASE("Exporting a RAW+JPEG shot as JPEG into its folder skips the camera JPEG",
+          "[app][window][export]") {
+    Window w;
+    w.answer.format = ImageFileFormat::Jpeg;
+    const fs::path camera = w.folder.file("a.jpg");
+    fs::copy_file(fs::path(ARRAW_TEST_DATA_DIR) / "testcard-61x41-srgb8.png", camera);
+    const auto before = fs::file_size(camera);
+    // The strip lists a.jpg as the companion of a.dng, once the folder is read.
+    auto* strip = w.window.findChild<FilmStrip*>();
+    REQUIRE(QTest::qWaitFor([&] { return !strip->companionsOf(w.folder.file("a.dng")).empty(); },
+                            20000));
+    w.chosenFolder = w.folder.path();
+    w.window.findChild<FilmStrip*>()->exportRequested({w.path("a.dng")});
+    REQUIRE(QTest::qWaitFor([&] { return w.message().startsWith("Nothing"); }, 20000));
+    CHECK(w.message().contains("1 file(s) skipped"));
+    CHECK(fs::file_size(camera) == before);
+}
+
 TEST_CASE("A failing file is counted and the others are still written", "[app][window][export]") {
     Window w;
     touch(w.folder.file("broken.dng"));

@@ -39,6 +39,7 @@
 #include <Develop.h>
 #include <DevelopedFrame.h>
 #include <Edits.h>
+#include <ExportBatch.h>
 #include <ExportNaming.h>
 #include <ImageBuffer.h>
 #include <ImageImport.h>
@@ -3628,24 +3629,42 @@ void MainWindow::exportShotsImpl(const QStringList& primaries,
         }
         store.setValue(lastKey, toQString(folder));
 
-        const std::vector<std::filesystem::path> targets =
-            targetPaths(sources, folder, settings.format);
+        std::vector<ExportItem> items;
+        for (const auto& source : sources) {
+            ExportItem item;
+            item.input = source;
+            item.companions = filmStrip_->companionsOf(source);
+            items.push_back(std::move(item));
+        }
+        const std::vector<PreflightEntry> entries =
+            preflightExports(items, ExportNaming{.folder = folder,
+                                                 .format = settings.format,
+                                                 .duplicates = DuplicateNames::Number});
+        std::vector<std::filesystem::path> targets;
+        for (const auto& entry : entries) {
+            targets.push_back(entry.destination);
+        }
         auto batch = std::make_shared<ExportBatch>();
         std::vector<std::size_t> wanted;
         std::size_t existing = 0;
-        for (std::size_t i = 0; i < targets.size(); ++i) {
-            // The names avoid the listed sources; this also catches links and letter case.
-            if (std::ranges::any_of(
-                    sources, [&](const auto& source) { return isSameFile(targets[i], source); })) {
+        for (const auto& entry : entries) {
+            // A photograph, or a file beside it, is never a destination; this also catches links
+            // and letter case. The batch numbers repeats, so a Duplicate is a bug: skip it too.
+            if (entry.state == PreflightState::IsInput ||
+                entry.state == PreflightState::Duplicate) {
+                const bool duplicate = entry.state == PreflightState::Duplicate;
                 ++batch->skipped;
-                batch->details << tr("%1 skipped: the export would overwrite a photograph")
-                                      .arg(toQString(targets[i]));
+                batch->details
+                    << (duplicate
+                            ? tr("%1 skipped: another photograph of the batch has the same name")
+                            : tr("%1 skipped: the export would overwrite a photograph"))
+                           .arg(toQString(entry.destination));
                 continue;
             }
-            if (std::filesystem::exists(targets[i], ignored)) {
+            if (entry.state == PreflightState::Exists) {
                 ++existing;
             }
-            wanted.push_back(i);
+            wanted.push_back(entry.index);
         }
         bool skipExisting = false;
         if (existing > 0) {

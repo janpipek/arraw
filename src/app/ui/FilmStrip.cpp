@@ -893,6 +893,11 @@ std::optional<fs::path> FilmStrip::shotContaining(const fs::path& file) const {
     return std::nullopt;
 }
 
+std::vector<fs::path> FilmStrip::companionsOf(const fs::path& primary) const {
+    const int row = model_.rowOf(primary);
+    return row < 0 ? std::vector<fs::path>{} : model_.shot(row).companions;
+}
+
 std::optional<fs::path> FilmStrip::firstVisible() const {
     if (proxy_.rowCount() == 0) {
         return std::nullopt;

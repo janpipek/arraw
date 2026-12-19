@@ -342,6 +342,7 @@ add_library(arraw STATIC
         include/Renderer.h
         src/core/Renderer.cpp
         include/ExportSettings.h
+        include/ExportBatch.h
         include/ExportNaming.h
         include/ExportPresets.h
         src/core/ExportPresetStore.cpp
