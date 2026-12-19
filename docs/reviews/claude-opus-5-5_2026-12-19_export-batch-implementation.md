@@ -1731,3 +1731,86 @@ polled, never reported to, as documented. Nothing was over-engineered: `ExportBa
 two `std::function`s, and `ExportBatchResult` is a list plus counters. The type name now matches
 the plan and the ADR. No front end calls `runExportBatch` yet, so the step makes no user-visible
 change.
+
+## A12 — The CLI exports through the batch (round 1)
+
+Scope: `git diff HEAD` (only `src/cli/ExportCommand.cpp`, +119/−187, net negative as promised).
+Checked against plan A12, ADR 062, the step entry and the answered open questions. Every
+sentence of the old loop was traced through `runExportBatch`/`exportPhoto` and `wordFailure`.
+
+**What I verified is identical:** check order (filter → is-input/companion → written earlier →
+exists → export); the is-input check (`preflightExports` uses the same `pathKey` + `sameFileIn`
+over inputs and companions, so hard links and case still count); dedupe by `pathKey`, first
+occurrence wins; each failure sentence (input itself / "is X, which this export reads" /
+"would overwrite the export of" / "already exists; pass --overwrite" / unreadable sidecar both at
+the filter and at open / missing snapshot with its unreadable-entries count / "; pass --metadata
+none"); diagnostics live to the log in the same order (open → edits → lens → render → write →
+`Exported`/`InputFailed`), with the decode collected but not logged; the `applyEdits` subject
+(`photo.path()` is the input path unchanged, see `openDocument`); the lens database loaded only on
+demand; and the `BatchFinished` totals (`batch.files.size()` is the distinct count, as
+`expanded.photographs.size()` was after its dedupe). `--snapshot` with `--no-sidecar` is a usage
+error, so core's new "snapshots live in the sidecar" failure cannot be reached from the CLI. No
+lifetime problems: `spec.edit`, `spec.lensDatabase` and `callbacks` capture locals of
+`exportAll` that outlive the synchronous `runExportBatch`. Everything runs on the main thread.
+
+1. **Timing spans no longer match the files (low).** `ExportCommand.cpp:1206–1231` opens a span
+   before the batch and reopens one in `onFile` while `++ended < items.size()`. `items` is
+   counted *before* the batch's dedupe, so:
+   - with a repeated input there are fewer `onFile` calls than items, and one extra, empty
+     `cli.export` span (with a fresh request id) is opened after the last file and closed after
+     the batch;
+   - with no inputs (only unreadable folders) an empty span is still emitted, where the old loop
+     emitted none;
+   - the first span now also covers the dedupe and `preflightExports`.
+   Tests do not pin trace output, and it affects only `arraw.timing` users. Options:
+   - (a) accept and note it in the comment;
+   - (b) dedupe by `pathKey` in the CLI as before, so `items.size()` is the distinct count (this
+     duplicates core);
+   - (c) open the span lazily from `onProgress` (index change) and close it in `onFile`. Filtered
+     or refused files then get no span, which is a different trace.
+   I'd take (a), or (b) if the trace is meant to stay exactly the same.
+
+2. **A dangling-link or unstattable destination is now refused (low, CLI-visible change).** The
+   old code used `std::filesystem::exists(destination)`. That follows links, so a dangling link
+   was written *through*, and a stat error threw a `filesystem_error` whose message became the
+   failure. The batch's `occupied()` (A9/A11) treats both as existing, so without `--overwrite`
+   the CLI now prints "… already exists; pass --overwrite to replace it". This is safer, but the
+   step promised identical output, and the change is not recorded anywhere. Options:
+   - (a) accept it and record it in ADR 062 / A14 as a deliberate hardening (recommended);
+   - (b) restore follow-link semantics under `Refuse` in the batch.
+   Related and unreachable in practice: if `preflightExports` throws, every file now fails with
+   `Other`, where the old loop had no such path.
+
+3. **`wordFailure` tells the two unreadable-sidecar failures apart by `warnings.empty()`
+   (low, fragile).** The filter's failure (`unwanted`) collects no warnings, and `exportPhoto`'s
+   always holds the `SidecarUnreadable` diagnostic. The two sentences therefore depend on an
+   implementation detail of core. If the batch ever logs or collects anything on the filter path,
+   the wording flips silently, and no test pins either full sentence. Options:
+   - (a) a distinct `ExportProblem::MarksUnreadable` for the filter path (A13's app wording may
+     want it too);
+   - (b) keep it, and add a comment in core on `unwanted` saying the CLI relies on the warnings
+     being empty.
+
+4. **The "identical output" acceptance rests on loose pins (low, tests).** `test_Cli.cpp` and
+   `test_CliSnapshots.cpp` match substrings such as "--overwrite", "--no-sidecar",
+   "is the input itself", "which this export reads" and "no snapshot 1". The full sentences are
+   not pinned: "; fix the sidecar, or pass --no-sidecar" (filter path), "; pass --no-sidecar to
+   export without it", "; `info` lists the snapshots it has (it also holds N entries …)",
+   "; pass --metadata none to export without it", and "already exists; pass --overwrite to
+   replace it". I traced each one by hand, and they match. The step says no new tests. Consider
+   exact-string pins in a later step (A13/A14), since the wording now lives in a switch that is
+   easy to drift.
+
+5. **Style (nit).**
+   - `#include <exception>` in `ExportCommand.cpp` is now unused: its only user was the removed
+     `catch (const std::exception&)`. `<ExportNaming.h>` (for `DuplicateNames`/`CollisionPolicy`)
+     and `<ImageExport.h>` (for `isSameFile`) are still needed.
+   - `onFile` silently ignores `Skipped` and `Cancelled`. Both are unreachable today: the policy
+     is `Refuse`/`Overwrite`, and no cancel channel is passed. A one-line comment would stop a
+     future `Skip` policy from dropping files without a word.
+   - `wordFailure`'s brief is a verb form, as CLAUDE.md asks; the includes are grouped correctly;
+     there is no new public API.
+
+Nothing is over-engineered. The old `pathKey`/`sameFileIn` copies were removed, as the A11 review
+asked. `SidecarWatch.h` stays, because `InfoCommand` still uses it. No blocking issues: A12 can be
+committed once 1–3 are either accepted or fixed.

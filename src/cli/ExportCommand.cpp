@@ -8,7 +8,6 @@
 #include "LensOptions.h"
 #include "SettingCodec.h"
 #include "ShotInputs.h"
-#include "SidecarWatch.h"
 #include "StreamDiagnostics.h"
 #include "TerminalStyle.h"
 #include "TimingTrace.h"
@@ -20,11 +19,11 @@
 #include <Diagnostics.h>
 #include <Edits.h>
 #include <EffectsSettings.h>
+#include <ExportBatch.h>
 #include <ExportNaming.h>
 #include <ExportPresets.h>
 #include <ExportSettings.h>
 #include <ImageExport.h>
-#include <ImageImport.h>
 #include <LensResolution.h>
 #include <MarksFilter.h>
 #include <NegativeSettings.h>
@@ -50,11 +49,9 @@
 #include <exception>
 #include <filesystem>
 #include <limits>
-#include <map>
 #include <memory>
 #include <optional>
 #include <ostream>
-#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -85,39 +82,6 @@ bool cli::isRangedFloatSetting(const FieldDescriptor& descriptor) {
 }
 
 namespace {
-
-/// @brief Gives the key a path is compared by: canonical where it can be, else lexically normal.
-std::filesystem::path pathKey(const std::filesystem::path& path) {
-    std::error_code error;
-    std::filesystem::path key = std::filesystem::weakly_canonical(path, error);
-    return error ? path.lexically_normal() : key;
-}
-
-/// @brief Finds the file among some that a path names.
-///
-/// By key first; then, when the path exists, by asking the file system, which
-/// also sees a name that differs only in case on a case-insensitive one, or a
-/// hard link. A batch is small, so the second pass's cost does not matter.
-/// @param path Path to look for.
-/// @param files The files, by ::pathKey, each with the path to report.
-/// @return The reported path of the file @p path names, or nothing.
-std::optional<std::filesystem::path>
-sameFileIn(const std::filesystem::path& path,
-           const std::map<std::filesystem::path, std::filesystem::path>& files) {
-    if (const auto found = files.find(pathKey(path)); found != files.end()) {
-        return found->second;
-    }
-    std::error_code error;
-    if (!std::filesystem::exists(path, error)) {
-        return std::nullopt;
-    }
-    for (const auto& [key, reported] : files) {
-        if (isSameFile(path, key)) {
-            return reported;
-        }
-    }
-    return std::nullopt;
-}
 
 using cli::CropEdit;
 using cli::GeometryEdits;
@@ -1104,11 +1068,54 @@ std::string wordProblem(const DeviceProblem& problem) {
     return problem.detail;
 }
 
+/// @brief Words why a file was not exported, in the command line's sentences.
+/// @param result A file that failed.
+/// @return The text for the log.
+std::string wordFailure(const ExportFileResult& result) {
+    const std::string destination = result.destination.string();
+    switch (result.problem) {
+    case ExportProblem::DestinationIsInput:
+        if (isSameFile(result.conflict, result.input)) {
+            return destination + " is the input itself; the export would replace it, so choose "
+                                 "another --output folder";
+        }
+        return destination + " is " + result.conflict.string() +
+               ", which this export reads; choose another --output folder";
+    case ExportProblem::DestinationWrittenEarlier:
+        // Inputs of one stem from different folders map to one name, and the later would
+        // silently replace the earlier one's export.
+        return destination + " would overwrite the export of " + result.conflict.string() +
+               "; export them separately or to different folders";
+    case ExportProblem::DestinationExists:
+        // Refused rather than replaced: the destination is usually a directory of someone's
+        // photographs.
+        return destination + " already exists; pass --overwrite to replace it";
+    case ExportProblem::SidecarUnreadable:
+        // Nothing is reported before the marks are read for the filter; opening the photograph
+        // reports the unreadable sidecar before it fails the file.
+        if (result.warnings.empty()) {
+            return result.error + "; fix the sidecar, or pass --no-sidecar";
+        }
+        return result.error + "; fix the sidecar, or pass --no-sidecar to export without it";
+    case ExportProblem::SnapshotMissing:
+        return result.error + "; `info` lists the snapshots it has" +
+               (result.unreadableSnapshots > 0
+                    ? " (it also holds " + std::to_string(result.unreadableSnapshots) +
+                          " entries this arraw cannot read)"
+                    : std::string());
+    case ExportProblem::MetadataUnwritable:
+        return result.error + "; pass --metadata none to export without it";
+    case ExportProblem::None:
+    case ExportProblem::Other:
+        break;
+    }
+    return result.error;
+}
+
 /// @brief Exports every input, continuing past the ones that fail.
 int exportAll(const ExportArguments& request, std::ostream& err) {
     cli::StreamDiagnostics log(err, request.logFormat, request.quiet);
     cli::LensDatabaseSource lenses(request.lens.database);
-    std::size_t failures = 0;
     for (const std::string& option : request.ignoredResizeOptions) {
         log.record({.notice = Notice::OptionIgnored,
                     .severity = Severity::Warning,
@@ -1146,170 +1153,95 @@ int exportAll(const ExportArguments& request, std::ostream& err) {
         log.record({.notice = Notice::CpuUsed, .severity = Severity::Info});
     }
 
-    cli::ExpandedInputs expanded = cli::expandInputs(request.inputs, log);
-    failures += expanded.unreadableFolders;
-    // A file named twice (repeated, overlapping globs, or a folder and a file in
-    // it) is exported once: the second would only replace the first's export.
-    {
-        std::set<std::filesystem::path> seen;
-        std::erase_if(expanded.photographs, [&seen](const cli::ShotInput& photograph) {
-            return !seen.insert(pathKey(photograph.path)).second;
-        });
-    }
-    // Every file the batch reads, a shot's companions included: none may become
-    // a destination, --overwrite or not, or a photograph is lost to an export.
-    std::map<std::filesystem::path, std::filesystem::path> batchFiles;
+    // A shot's companions go with it: the batch lets no file it reads become a destination,
+    // --overwrite or not, so no photograph is lost to an export. A file named twice (repeated,
+    // overlapping globs, or a folder and a file in it) is exported once by the batch.
+    const cli::ExpandedInputs expanded = cli::expandInputs(request.inputs, log);
+    std::vector<ExportItem> items;
+    items.reserve(expanded.photographs.size());
     for (const auto& [input, shot] : expanded.photographs) {
-        batchFiles.emplace(pathKey(input), input);
+        ExportItem& item = items.emplace_back();
+        item.input = input;
         if (shot) {
-            for (const auto& companion : shot->companions) {
-                batchFiles.emplace(pathKey(companion), companion);
-            }
+            item.companions = shot->companions;
         }
     }
-    std::size_t filteredOut = 0;
-    std::uint64_t timingRequest = 0;
-    // What this batch has written, by destination, and from which input.
-    std::map<std::filesystem::path, std::filesystem::path> written;
-    for (const auto& [input, shot] : expanded.photographs) {
-        const detail::TimingSpan timing("cli.export", ++timingRequest);
-        // The name comes from the shared naming code.
-        const auto destination =
-            request.outputDirectory / suggestedPath(input.filename(), request.format);
 
-        try {
-            if (!cli::passesFilter(request.filter, input, request.useSidecars)) {
-                ++filteredOut;
-                continue;
-            }
-            if (const auto file = sameFileIn(destination, batchFiles)) {
-                if (isSameFile(*file, input)) {
-                    throw std::runtime_error(destination.string() +
-                                             " is the input itself; the export would replace "
-                                             "it, so choose another --output folder");
-                }
-                throw std::runtime_error(destination.string() + " is " + file->string() +
-                                         ", which this export reads; choose another "
-                                         "--output folder");
-            }
-            // Nor a file this batch already wrote: inputs of one stem from
-            // different folders map to one name, and the later would silently
-            // replace the earlier one's export.
-            if (const auto earlier = sameFileIn(destination, written)) {
-                throw std::runtime_error(destination.string() + " would overwrite the export of " +
-                                         earlier->string() +
-                                         "; export them separately or to different folders");
-            }
-            if (!request.overwrite && std::filesystem::exists(destination)) {
-                // Refused rather than replaced: the destination is usually a
-                // directory of someone's photographs, and exportImage would
-                // overwrite without a word.
-                throw std::runtime_error(destination.string() +
-                                         " already exists; pass --overwrite to replace it");
-            }
-            // The document first: what the file declares, including a white
-            // balance it did not record, is said when the photograph opens
-            // rather than when its pixels arrive. The command line's settings
-            // are another snapshot of it, and the file on disk is untouched
-            // (ADR 012). The decode is then not asked to repeat the warning.
-            // The settings are the photograph's own, its sidecar's, with only
-            // what the flags named applied on top; --no-sidecar opens it bare.
-            // A sidecar that cannot be read fails the file: opened bare, the
-            // photograph would export without the edits its photographer made
-            // and the exit status would say all was well. --no-sidecar opts out.
-            cli::SidecarWatch watch(log);
-            std::optional<Photo> loaded;
-            if (request.useSidecars) {
-                OpenDocument document = openDocument(input, watch);
-                if (request.snapshot && !watch.unreadable) {
-                    // The snapshot's recipe exactly, before the flags (ADR 056, decision 10).
-                    const Snapshot* snapshot = document.snapshots.find(*request.snapshot);
-                    if (snapshot == nullptr) {
-                        throw std::runtime_error(
-                            "there is no snapshot " + std::to_string(request.snapshot->value) +
-                            " in its sidecar; `info` lists the snapshots it has" +
-                            (document.unreadableSnapshots > 0
-                                 ? " (it also holds " +
-                                       std::to_string(document.unreadableSnapshots) +
-                                       " entries this arraw cannot read)"
-                                 : std::string()));
-                    }
-                    document.photo = withSnapshot(document.photo, *snapshot);
-                }
-                loaded = std::move(document.photo);
-            } else {
-                loaded = Photo(input, readImageMetadata(input, log));
-            }
-            const Photo& opened = *loaded;
-            if (watch.unreadable) {
-                throw std::runtime_error("its sidecar could not be read, so its edits are not "
-                                         "applied; fix the sidecar, or pass --no-sidecar to "
-                                         "export without it");
-            }
-            DevelopState edited = opened.state();
-            // The edits' rules, grain seed included, are core's (Edits.h): grain the
-            // flags turn on gets a seed of its own unless they name one, and grain the
-            // photograph already has keeps its seed, zero included, so its exports
-            // repeat (ADR 038).
-            edited.settings = cli::applyEdits(std::move(edited.settings), request.edits, log, input,
-                                              opened.metadata());
-            Photo photo = opened.with(std::move(edited));
-            if (request.demosaic) {
-                NegativeSettings negative = photo.negative();
-                negative.demosaic = *request.demosaic;
-                photo = photo.with(std::move(negative));
-            }
-            // The flags over the sidecar, as --demosaic is; the profile is only looked up for a
-            // photograph that asks for a correction, so a batch without one never loads it.
-            photo = cli::applyLensOptions(photo, request.lens, lenses);
-            const LensCorrection lens = photo.negative().lens.any()
-                                            ? lensCorrectionFor(photo, lenses.get(), log)
-                                            : LensCorrection{};
-            // Decoded once, before the device is involved: a file that cannot be
-            // read is the input's failure, whichever device would have developed it.
-            const ImageBuffer source =
-                loadImage(input, discardedDiagnostics(), decodeOptionsFor(photo, false));
-            // The renderer plans on the host first, so settings the plan rejects fail
-            // the input on either device; --device gpu rethrows a device failure.
-            const RenderOutcome developed =
-                renderer.develop(source, photo.state(), lens, request.render, nullptr, input);
-            const ExportMetadata carried{input, photo.marks(), request.metadata,
-                                         request.useSidecars};
-            try {
-                exportImage(developed.image, destination, request.options, carried, log);
-            } catch (const std::runtime_error& problem) {
-                if (std::string_view(problem.what()).find("Cannot write the metadata") ==
-                    std::string_view::npos) {
-                    throw;
-                }
-                throw std::runtime_error(std::string(problem.what()) +
-                                         "; pass --metadata none to export without it");
-            }
-            written.emplace(pathKey(destination), input);
+    ExportSpec spec;
+    spec.request = request.render;
+    spec.options = request.options;
+    spec.metadata = request.metadata;
+    // The settings are the photograph's own, its sidecar's; --no-sidecar opens it bare. A sidecar
+    // that cannot be read fails the file: opened bare, the photograph would export without the
+    // edits its photographer made and the exit status would say all was well.
+    spec.useSidecars = request.useSidecars;
+    // The snapshot's recipe exactly, before the flags (ADR 056, decision 10).
+    spec.snapshot = request.snapshot;
+    spec.filter = request.filter;
+    spec.naming = {.folder = request.outputDirectory,
+                   .format = request.format,
+                   .duplicates = DuplicateNames::Refuse};
+    spec.collisions = request.overwrite ? CollisionPolicy::Overwrite : CollisionPolicy::Refuse;
+    spec.lensDatabase = [&lenses]() -> const LensDatabase& { return lenses.get(); };
+    // Only what the flags named, applied on top of the photograph's settings; the file on disk is
+    // untouched (ADR 012).
+    spec.edit = [&request, &lenses](Photo photo, DiagnosticLog& edits) {
+        // The edits' rules, grain seed included, are core's (Edits.h): grain the flags turn on
+        // gets a seed of its own unless they name one, and grain the photograph already has
+        // keeps its seed, zero included, so its exports repeat (ADR 038).
+        DevelopState edited = photo.state();
+        edited.settings = cli::applyEdits(std::move(edited.settings), request.edits, edits,
+                                          photo.path(), photo.metadata());
+        photo = photo.with(std::move(edited));
+        if (request.demosaic) {
+            NegativeSettings negative = photo.negative();
+            negative.demosaic = *request.demosaic;
+            photo = photo.with(std::move(negative));
+        }
+        // The flags over the sidecar, as --demosaic is; the profile is only looked up for a
+        // photograph that asks for a correction, so a batch without one never loads it.
+        return cli::applyLensOptions(photo, request.lens, lenses);
+    };
+
+    // One span per file, from the end of the one before it, as the loop over the inputs had.
+    std::uint64_t timingRequest = 0;
+    std::optional<detail::TimingSpan> timing;
+    timing.emplace("cli.export", ++timingRequest);
+    std::size_t ended = 0;
+    ExportBatchCallbacks callbacks;
+    callbacks.onFile = [&](const ExportFileResult& result) {
+        if (result.status == ExportStatus::Written) {
             log.record({.notice = Notice::Exported,
                         .severity = Severity::Info,
-                        .subject = input,
-                        .values = {destination.string()}});
-        } catch (const std::exception& problem) {
+                        .subject = result.input,
+                        .values = {result.destination.string()}});
+        } else if (result.status == ExportStatus::Failed) {
             log.record({.notice = Notice::InputFailed,
                         .severity = Severity::Error,
-                        .subject = input,
-                        .values = {std::string(problem.what())}});
-            ++failures;
+                        .subject = result.input,
+                        .values = {wordFailure(result)}});
         }
-    }
+        timing.reset();
+        if (++ended < items.size()) {
+            timing.emplace("cli.export", ++timingRequest);
+        }
+    };
+    const ExportBatchResult batch = runExportBatch(items, spec, renderer, callbacks, log);
+    timing.reset();
 
-    if (filteredOut > 0) {
-        log.record({.notice = Notice::FilteredOut, .values = {static_cast<double>(filteredOut)}});
+    if (batch.filteredOut > 0) {
+        log.record(
+            {.notice = Notice::FilteredOut, .values = {static_cast<double>(batch.filteredOut)}});
     }
+    const std::size_t failures = batch.failed + expanded.unreadableFolders;
     if (failures > 0) {
         // Through the log like everything else, so that --log-format json emits
         // nothing a JSON reader has to skip.
-        log.record({.notice = Notice::BatchFinished,
-                    .severity = Severity::Error,
-                    .values = {static_cast<double>(failures),
-                               static_cast<double>(expanded.photographs.size() +
-                                                   expanded.unreadableFolders)}});
+        log.record(
+            {.notice = Notice::BatchFinished,
+             .severity = Severity::Error,
+             .values = {static_cast<double>(failures),
+                        static_cast<double>(batch.files.size() + expanded.unreadableFolders)}});
         return cli::Failed;
     }
     return cli::Success;
