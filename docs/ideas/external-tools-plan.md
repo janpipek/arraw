@@ -1,7 +1,10 @@
 # External tools for panoramas and focus stacking — proposal
 
 Status: proposal; decisions taken 2026-12-19 (below). Each step gets its own detailed
-plan before code.
+plan before code. **Order (user, 2026-12-19):** the hook sits on the shared export layer of
+`architecture-roadmap.md` step (b), so step (b) is built first
+([export-batch-plan.md](export-batch-plan.md), ADR 062), then step 1 below
+([external-tools-hook-plan.md](external-tools-hook-plan.md)).
 
 ## Why
 
@@ -32,6 +35,9 @@ keeps that stance: Arraw hands the frames to external tools and imports the resu
 ## Steps
 
 ### 1. The external-tool hook, with 16-bit TIFF
+
+Detailed plan: [external-tools-hook-plan.md](external-tools-hook-plan.md) (steps B0 to B11),
+after step (b)'s [export-batch-plan.md](export-batch-plan.md) (steps A1 to A14).
 
 - Exports the selected shots with today's export (16-bit TIFF, wide gamut). Lens
   corrections and noise reduction come from each shot's settings; everything else goes
@@ -101,5 +107,5 @@ The presets switch to linear export and DNG output:
 
 ## Open questions
 
-None at the moment; the 2026-12-19 round answered them. New ones go here as the
-detailed plan for step 1 is written.
+None for the proposal; the 2026-12-19 round answered them. The questions the detailed plans
+raise are listed at the end of `export-batch-plan.md` and `external-tools-hook-plan.md`.

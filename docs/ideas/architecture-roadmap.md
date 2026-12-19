@@ -83,6 +83,10 @@ Then the features:
 
 ### (b) Batch export
 
+Detailed plan: [export-batch-plan.md](export-batch-plan.md) (proposed 2026-12-19), with the
+draft ADR 062. It comes before the external-tool hook (`external-tools-hook-plan.md`), which
+builds on it.
+
 Restructuring first, with an ADR:
 - **The shared layer inside core:**
   - a concrete render or device facade: lazy context, a software-renderer
