@@ -3,6 +3,7 @@
 #include "GpuContext.h"
 
 #include <ExportSettings.h>
+#include <RenderDevice.h>
 
 #include <QSettings>
 
@@ -82,6 +83,36 @@ inline constexpr char previewDeviceVariable[] = "ARRAW_PREVIEW_DEVICE";
 /// @param problem Receives the reason to fall back to the CPU, if no context can be made.
 [[nodiscard]] std::unique_ptr<GpuContext> createAppGpuContext(const AppSettings& settings,
                                                               std::string& problem);
+
+/// @brief Chooses the device policy the app renders with.
+///
+/// `Cpu` when ::arraw::app::cpuForcedByEnvironment's conditions hold (the switch in
+/// @p environment, or the deprecated alias), when CPU only is set, or when the platform does not
+/// use the GPU by default and no adapter is preferred; no problem is reported for any of them.
+/// A preferred adapter gives `Gpu` with fallback; otherwise `Auto`. Software is never accepted.
+/// @param settings Desktop preferences.
+/// @param environment The switch and the platform default.
+/// @return The policy to give a ::arraw::Renderer.
+[[nodiscard]] DevicePolicy appDevicePolicy(const AppSettings& settings,
+                                           const DeviceEnvironment& environment);
+
+/// @brief Makes the factory of the device the desktop preferences name.
+///
+/// The preferred adapter is found by ::arraw::app::findPreferredGpu when the factory is called,
+/// on the thread that calls it; without a preference it is the default backend's default device.
+/// A missing preferred adapter is the problem "Selected GPU is unavailable: NAME". Software is
+/// not refused here: that is the policy's business.
+/// @param settings Desktop preferences, captured.
+/// @return The factory, to call on the worker thread.
+[[nodiscard]] RenderDeviceFactory appDeviceFactory(const AppSettings& settings);
+
+/// @brief Words a device problem for the desktop app.
+///
+/// The app's policy never produces ::arraw::DeviceProblemKind::Disabled or
+/// ::arraw::DeviceProblemKind::PlatformDefault; their sentences exist only for completeness.
+/// @param problem What happened.
+/// @return The sentence the app shows; empty for no problem.
+[[nodiscard]] std::string describeForApp(const DeviceProblem& problem);
 
 /// @brief Stores export settings for the next time.
 ///

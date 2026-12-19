@@ -266,6 +266,7 @@ add_executable(arraw-gpu-tests
         gpu/test_GpuPreviewRenderer.cpp
         gpu/test_GpuProgress.cpp
         gpu/test_GpuRenderDigest.cpp
+        gpu/test_GpuRenderer.cpp
         gpu/test_GpuDevelop.cpp
         gpu/test_GpuLadder.cpp
         gpu/test_GpuLens.cpp

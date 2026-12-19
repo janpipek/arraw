@@ -252,3 +252,208 @@ The low findings are also dealt with:
 No over-engineering. The includes follow CLAUDE.md, everything is in `arraw` (and `arraw::test` for the fake),
 and the Doxygen briefs use the right forms. The test list contains all eleven plan names, plus six
 regression cases for the round-1 findings.
+
+## A3 — GpuRenderDevice in arraw-gpu, and the app's policy, factory and wording (round 1)
+
+Scope: the uncommitted `git diff HEAD` plus the untracked `src/gpu/GpuRenderDevice.{h,cpp}` and
+`tests/gpu/test_GpuRenderer.cpp`. Checked against export-batch plan A3, its review resolution (#2, #3, #13, #21)
+and ADR 062. The answered open questions do not affect this step.
+
+### Findings, most severe first
+
+1. **Medium, missing test: nothing runs a `Renderer` on a real `GpuRenderDevice`.** The plan names the first GPU
+   case "A renderer on the GPU device equals developOnGpu read back". The implementation is "A GPU render device
+   equals developOnGpu read back", and it calls `device->develop` directly. The facade (host planning first, then
+   `RenderDevice::develop`; `prepare().deviceReady`; `Cancelled` passing through `GpuRenderDevice` untouched) is
+   tested only with A2's fakes. A6 and A7 will be the first to combine the two, in the delicate threaded steps.
+   Fix: add (or rename to) a case that builds
+   `Renderer({.preference = Gpu, .fallBack = false, .allowSoftware = true}, gpuDeviceFactory(gpuTestBackend()), {false, true})`,
+   asserts `prepare()` reports the device, and compares `develop(...)` with `developOnGpu(...).readBack()`. A
+   cancelled-progress case on the same renderer would also pin that `Cancelled` is not turned into `InputFailed`.
+
+2. **Low, weak test: `appDeviceFactory` is never called with a preference.** The plan keeps "Selected GPU is
+   unavailable: X" as the factory's own text. The test checks that sentence only through `describeForApp`, on a string
+   the test writes itself. Neither the factory's lookup by `findPreferredGpu` nor the default-device path ever runs:
+   the only call is under a `Cpu` policy, where `openRenderDevice` never invokes the factory.
+   Options: (a) a `[gpu]` case where `appDeviceFactory({.gpu = GpuAdapterInfo{.name = "no such GPU", ...}})(problem)`
+   returns null and `problem == "Selected GPU is unavailable: no such GPU"`, plus `appDeviceFactory({})` giving a device
+   on `defaultGpuBackend()`; (b) the same in the non-GPU suite, but only if `listGpuAdapters` is known to be safe on a
+   machine without a device (unverified).
+
+3. **Low, behaviour change (traces): the default-device path lost its `gpu.select-device` span.**
+   `createAppGpuContext` timed the whole selection, `createHardwareContext` included. `appDeviceFactory({})` returns
+   `gpuDeviceFactory(defaultGpuBackend())` as is, so once A6 and A7 switch over, `--trace` output has no device-creation
+   span for the common case. No test pins span names.
+   Options: (a) wrap the default factory in a lambda that opens the same span; (b) put a span (for example
+   `gpu.create-device`) inside `gpuDeviceFactory`, which also covers the CLI; (c) accept it and note it in A6.
+
+4. **Low, wording: the `Disabled` and `PlatformDefault` sentences are new, not "today's".** "GPU disabled by the
+   environment" and "CPU is the default on this platform" appear nowhere in the app today, and no test covers them.
+   `appDevicePolicy` returns `Cpu` (no problem) in both situations. So they are reachable only if a `Renderer` gets a
+   `DeviceEnvironment` different from the one given to `appDevicePolicy`, which would be a caller bug.
+   Options: (a) return `{}` for both, which matches "no problem is reported" in `appDevicePolicy`'s brief;
+   (b) keep the sentences, test them, and say in the brief that the app never sees them.
+
+5. **Nit, duplication: the alias test is written twice.** `appDevicePolicy` repeats
+   `qgetenv(previewDeviceVariable) == "cpu"` from `cpuForcedByEnvironment`. A file-local `aliasForcesCpu()` used by
+   both would keep the two from drifting. That `appDevicePolicy` still reads the process for the alias, while
+   `DeviceEnvironment` exists so that tests need not, follows resolution #3 (the alias is app-only). The tests guard it
+   with `ScopedEnvironment` correctly.
+
+6. **Nit, Doxygen.**
+   - `GpuRenderDevice::develop` has a brief, but no `@param`/`@return`/`@throws`, while `info` and `lost` have
+     `@return`. Either add them or use `/// @copydoc RenderDevice::develop` plus the one GPU-specific sentence.
+   - `StubDevice`'s overrides have no briefs. This is acceptable in a test.
+   - The `GpuRenderDevice` brief says "The one implementation of ::arraw::RenderDevice". That is true of production
+     code only (the tests have two more). "The GPU implementation" would be exact.
+
+### Checked and fine
+
+- **Policy parity with today's app.** `cpuChosen` (`MainWindow.cpp:142`) plus `cpuOnly` (handled in the
+  `ExportQueue`/`PreviewRenderer` constructors) equals `appDevicePolicy`'s `Cpu` cases. With an adapter it gives `Gpu` +
+  fallback, and otherwise `Auto`. `allowSoftware` is always false. Resolution #2 holds: the switch and the alias win
+  over an adapter, and the tests cover both. The `Cpu` policy gives no problem, so A6's "Desktop CPU preference…" can
+  keep `fallbackReason.empty()`.
+- **Wording.** `SoftwareRefused` carries `info.name` (`RenderDevice.cpp:100`), so "Software rasteriser refused: " +
+  detail equals `createHardwareContext`'s sentence. `Lost` ignores its detail and gives "GPU device lost".
+  `LostDuringInput` appends today's suffix. `Unavailable`/`InputFailed` pass the text through. This matches
+  `GpuExport` in `ExportQueue.cpp:50`–`:69`.
+- `appDeviceFactory` does not call `createHardwareContext`. It captures the adapter by value and resolves it when
+  called (on the worker). The outer try/catch is needed because `listGpuAdapters` can throw.
+  `findPreferredGpu` still skips software adapters. `createAppGpuContext` is unchanged, as the plan wants it to be
+  until A7.
+- **`GpuRenderDevice::develop`.** The temporary `RenderCheckpoint` dies at the end of the full expression, after
+  `readBack()` has built the result, so no device image outlives the call. `progress` is forwarded. `info` maps the
+  backend through `gpuBackendName`, and `software` from `GpuDeviceKind::Software`. The constructor rejects null.
+  `gpuContextOf` is the single `dynamic_cast` the plan accepts (Risks).
+- **Software test.** "The test device is refused as software unless allowed" skips on hardware and covers both
+  outcomes. `gpuContextOf` is tested for both kinds of device.
+- **Style.** Includes are quoted or angled and grouped per CLAUDE.md, everything is in `arraw`/`arraw::app`, and the
+  briefs use the right forms. The CMake additions are in the right targets. No GPU type reaches a public header, and
+  there is no over-engineering. The size is in line with the plan's estimate.
+
+## A3 — GpuRenderDevice in arraw-gpu, and the app's policy, factory and wording (round 2)
+
+Scope: the same uncommitted diff plus the untracked `src/gpu/GpuRenderDevice.{h,cpp}` and
+`tests/gpu/test_GpuRenderer.cpp`, after the round 1 fixes. Checked against export-batch plan A3, ADR 062 and the step
+entry. The answered open questions do not affect this step.
+
+### Round 1 resolution
+
+- #1 (no `Renderer` on a real device): fixed. "A renderer on the GPU device equals developOnGpu read back" and a
+  cancellation case were added.
+- #2 (factory never called with a preference): fixed. A `[gpu][app]` case covers a missing adapter and the default device.
+- #3 (lost `gpu.select-device` span): fixed. The span now opens inside the factory lambda, so both paths are timed, on
+  the thread that creates the device.
+- #4 (`Disabled`/`PlatformDefault` sentences): option (b). They are tested, and the brief says the app never sees them.
+- #5 (alias duplicated): fixed with the file-local `aliasForcesCpu()`.
+- #6 (Doxygen): fixed. `develop` has `@param`/`@return`, and the class brief says "The GPU implementation".
+
+### Findings, most severe first
+
+1. **Low, test portability: the missing-adapter section fails rather than skips when the default backend cannot
+   enumerate.** `(void)gpuContext()` proves only that `gpuTestBackend()` works. `appDeviceFactory` always uses
+   `defaultGpuBackend()` (Vulkan on Linux). In the configuration documented in `tools/sandbox/README.md`
+   (`ARRAW_TEST_GPU_BACKEND=opengl` under xvfb), `listGpuAdapters(Vulkan)` throws "no Vulkan instance could be
+   created…" (`GpuContext.cpp:119`) or "this Qt was built without Vulkan…" (`:130`). `problem` then holds that text,
+   and `REQUIRE(problem == "Selected GPU is unavailable: …")` fails. The "No preference" section already skips.
+   Options: (a) at the top of the case, call `listGpuAdapters(defaultGpuBackend())` in a try block and `SKIP` if it
+   throws; (b) skip the section unless `gpuTestBackend() == defaultGpuBackend()`; (c) move the adapter lookup behind
+   an injectable backend parameter. Not recommended: it is over-engineering for one test.
+
+2. **Low, weak test: the cancellation case cannot tell "passed through" from "fell back".** "A renderer with a
+   cancelled channel throws Cancelled, not InputFailed" uses `.fallBack = true`. Suppose `Renderer` lost its
+   `catch (const Cancelled&) { throw; }`. Cancelled would then be caught as `InputFailed`, `lost()` is false, the
+   renderer falls back to `arraw::develop` with the same cancelled channel, and that throws `Cancelled` too. The
+   assertion still holds. The case also never checks that a device was opened, so with no device it exercises only
+   the CPU path. Fix: pass an observer that fails (or counts) when called, and `REQUIRE(renderer.prepare().deviceReady)`
+   before `develop`. After the throw, `REQUIRE(renderer.prepare().deviceReady)` again, to show the device was not dropped.
+
+3. **Nit, overlap between the two equality cases.** "A GPU render device equals developOnGpu read back" and "A
+   renderer on the GPU device…" compare the same image against the same reference. The first adds only
+   `info().name`/`lost()` checks. They could be merged into the renderer case, keeping the `info` assertions. Keeping
+   both is harmless.
+
+4. **Nit, test name.** "describeForApp words each problem as the app does today" also checks the two new sentences
+   (`Disabled`, `PlatformDefault`) that are not today's. Something like "describeForApp words each problem for the
+   app" is accurate.
+
+5. **Nit, includes and Doxygen.**
+   - `test_GpuRenderer.cpp` uses `ProgressChannel` and `Cancelled` but reaches `<Progress.h>` only transitively.
+     Add it.
+   - `GpuRenderDevice::develop` documents no `@throws`. `Cancelled` from the channel and `std::runtime_error` from the
+     device are what `Renderer` relies on, so a `@throws` line would make the contract explicit.
+   - `StubDevice`'s overrides still have no briefs. This is acceptable in a test.
+
+### Checked and fine
+
+- **Policy.** `appDevicePolicy` equals `cpuChosen` (`MainWindow.cpp:142`) plus `cpuOnly`. The switch is read from
+  `environment.gpuDisabled` and the alias from the process (resolution #3). An adapter gives `Gpu` + fallback even on
+  a CPU-default platform, as `cpuChosen` does today. `allowSoftware` is always false. Every branch is tested, and
+  `ScopedEnvironment` guards the alias.
+- **Factory.** It captures only `std::optional<GpuAdapterInfo>` by value, so nothing dangles when it runs on a worker.
+  The adapter is resolved when the factory is called. Software is no longer refused in the factory. `openRenderDevice`
+  now refuses it with the same detail (`info.name`), so "Software rasteriser refused: NAME" is unchanged. The outer
+  try/catch covers `listGpuAdapters`, and `gpuDeviceFactory` catches its own errors. `createAppGpuContext` is
+  untouched until A7.
+- **`GpuRenderDevice`.** The temporary checkpoint dies after `readBack()`, so no device image outlives `develop`.
+  `progress` is forwarded. `info`/`lost` delegate. A null context is rejected. `gpuContextOf` is the single
+  `dynamic_cast`, and both of its outcomes are tested.
+- **Wording.** It matches `GpuExport` (`ExportQueue.cpp`) for `Unavailable`, `InputFailed`, `SoftwareRefused`,
+  `LostDuringInput` and `Lost`.
+- **Style and build.** Quotes and angle brackets are used correctly, and the include groups are in order. The code is
+  in `arraw`/`arraw::app`, and the briefs use the right forms. No GPU type reaches a public header. The new sources
+  are in `arraw-gpu` and `arraw-gpu-tests`, and that target already links `arraw-app-core`. There is no
+  over-engineering.
+
+## A3 — GpuRenderDevice in arraw-gpu, and the app's policy, factory and wording (round 3)
+
+Scope: the same uncommitted diff plus the untracked `src/gpu/GpuRenderDevice.{h,cpp}` and
+`tests/gpu/test_GpuRenderer.cpp`, after the round 2 fixes. Checked against export-batch plan A3, ADR 062 and the step
+entry. The answered open questions (both plans) do not affect this step.
+
+### Round 2 resolution
+
+- #1 (missing-adapter section fails without the default backend): fixed with option (a). The section calls
+  `listGpuAdapters(defaultGpuBackend())` in a try block and skips if it throws.
+- #2 (cancellation case cannot tell pass-through from fallback): fixed. The renderer has an observer that records any
+  call, `prepare().deviceReady` is required before and after, and `REQUIRE_FALSE(observed)`. `Cancelled` derives from
+  `std::runtime_error`, so without `Renderer`'s `catch (const Cancelled&) { throw; }` the observer would fire and the
+  case would now fail.
+- #3 (two overlapping equality cases): both kept. This is harmless.
+- #4 (test name): kept as the plan spells it. This is acceptable.
+- #5 (includes, Doxygen): `<Progress.h>` added. `@throws` on `GpuRenderDevice::develop` is still missing (see below).
+
+### Findings, most severe first
+
+No correctness, threading or lifetime issues found. Only nits remain:
+
+1. **Nit, Doxygen: `GpuRenderDevice::develop` still documents no `@throws`.** `Renderer` relies on exactly two kinds of
+   exception from it: `Cancelled` (passed through) and any other `std::exception` (`InputFailed` or `LostDuringInput`).
+   Fix: add `/// @throws Cancelled if @p progress is cancelled.` and `/// @throws std::runtime_error if the device fails.`
+2. **Nit, include: `test_GpuRenderer.cpp` names `std::string_view` (the observer's signature) without
+   `<string_view>`.** It currently comes in transitively through `<Renderer.h>`. Add it to the std group.
+3. **Nit, over-skipping: `(void)gpuContext()` at the top of "The app's factory reports a missing preferred GPU…"**
+   skips both sections when the *test* backend fails, although the sections depend only on the *default* backend.
+   This is harmless, because the per-section guards are the ones that matter. Dropping the line would let the
+   missing-adapter check run on more machines. Optional.
+
+### Checked and fine
+
+- **Policy.** `appDevicePolicy` reads the switch from `environment.gpuDisabled` and the alias through the shared
+  `aliasForcesCpu()` (resolution #3). It gives `Cpu`, with no problem, for the switch, the alias, CPU only, and
+  `!gpuByDefault && !gpu`. An adapter gives `Gpu` + fallback, and otherwise the result is `Auto`. `allowSoftware` is
+  always false. This matches `cpuChosen` plus `cpuOnly`, and every branch is tested.
+- **Factory.** It captures `std::optional<GpuAdapterInfo>` by value and resolves the adapter on the calling (worker)
+  thread. The `gpu.select-device` span covers both paths, and `TimingSpan` keeps its parent in a thread-local, so it
+  is safe on a worker. The default path's error texts equal `createHardwareContext`'s. Software refusal moved to
+  `openRenderDevice` with the same `info.name` detail. `createAppGpuContext` is untouched, and its users
+  (`ExportQueue.cpp:50`, `PreviewRenderer.cpp:228`) are unchanged until A6/A7, so the step changes no behaviour.
+- **`GpuRenderDevice`.** The temporary checkpoint dies after `readBack()`. `progress` is forwarded. A null context is
+  rejected. `gpuContextOf` is the single `dynamic_cast` (noexcept on the pointer form), and both outcomes are tested.
+- **Wording.** `describeForApp` matches `GpuExport` for every kind the app sees. `Disabled`/`PlatformDefault` are
+  documented as unreachable and are tested. The trailing `return problem.detail;` keeps `-Wreturn-type` quiet.
+- **Style and build.** Include spelling and groups follow CLAUDE.md. The code is in `arraw`/`arraw::app`, and the
+  brief forms are right. No GPU type reaches a public header (`AppSettings.h` is private). The sources are in the
+  right targets, and nothing is over-engineered. The step is ready to commit once the nits are fixed, and it can be
+  committed without them.

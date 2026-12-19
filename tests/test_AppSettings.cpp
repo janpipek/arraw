@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <fstream>
 #include <limits>
+#include <optional>
 #include <string>
 
 using namespace arraw;
@@ -148,6 +149,76 @@ TEST_CASE("CPU preferences never create a graphics context", "[app][settings]") 
     std::string reason;
     REQUIRE_FALSE(app::createAppGpuContext({.cpuOnly = true, .gpu = discrete}, reason));
     REQUIRE(reason == "CPU selected in Settings");
+}
+
+TEST_CASE("The app's policy follows Settings: CPU only, a preferred adapter, or auto",
+          "[app][settings]") {
+    const test::ScopedEnvironment alias(app::previewDeviceVariable, nullptr);
+    const DeviceEnvironment environment{.gpuDisabled = false, .gpuByDefault = true};
+    SECTION("CPU only, whatever the adapter") {
+        for (const auto& gpu : {std::optional<GpuAdapterInfo>{}, std::optional{discrete}}) {
+            const auto policy = app::appDevicePolicy({.cpuOnly = true, .gpu = gpu}, environment);
+            REQUIRE(policy.preference == DevicePreference::Cpu);
+        }
+    }
+    SECTION("A preferred adapter is the GPU, with fallback, and never software") {
+        const auto policy = app::appDevicePolicy({.cpuOnly = false, .gpu = discrete}, environment);
+        REQUIRE(policy.preference == DevicePreference::Gpu);
+        REQUIRE(policy.fallBack);
+        REQUIRE_FALSE(policy.allowSoftware);
+    }
+    SECTION("Otherwise the platform decides") {
+        const auto policy = app::appDevicePolicy({}, environment);
+        REQUIRE(policy.preference == DevicePreference::Auto);
+        REQUIRE(policy.fallBack);
+        REQUIRE_FALSE(policy.allowSoftware);
+    }
+}
+
+TEST_CASE("The switch keeps the app on the CPU even with a preferred adapter", "[app][settings]") {
+    const app::AppSettings withAdapter{.cpuOnly = false, .gpu = discrete};
+    SECTION("The environment") {
+        const test::ScopedEnvironment alias(app::previewDeviceVariable, nullptr);
+        const auto policy = app::appDevicePolicy(
+            withAdapter, DeviceEnvironment{.gpuDisabled = true, .gpuByDefault = true});
+        REQUIRE(policy.preference == DevicePreference::Cpu);
+    }
+    SECTION("The deprecated alias") {
+        const test::ScopedEnvironment alias(app::previewDeviceVariable, "cpu");
+        const auto policy = app::appDevicePolicy(
+            withAdapter, DeviceEnvironment{.gpuDisabled = false, .gpuByDefault = true});
+        REQUIRE(policy.preference == DevicePreference::Cpu);
+    }
+}
+
+TEST_CASE("A CPU-default platform without an adapter gives Cpu, with no problem",
+          "[app][settings]") {
+    const test::ScopedEnvironment alias(app::previewDeviceVariable, nullptr);
+    const DeviceEnvironment environment{.gpuDisabled = false, .gpuByDefault = false};
+    const auto policy = app::appDevicePolicy({}, environment);
+    REQUIRE(policy.preference == DevicePreference::Cpu);
+    const auto opened = openRenderDevice(policy, environment, app::appDeviceFactory({}));
+    REQUIRE_FALSE(opened.device);
+    REQUIRE_FALSE(opened.problem.any());
+    // An adapter chosen explicitly is the GPU even there.
+    REQUIRE(app::appDevicePolicy({.cpuOnly = false, .gpu = discrete}, environment).preference ==
+            DevicePreference::Gpu);
+}
+
+TEST_CASE("describeForApp words each problem as the app does today", "[app][settings]") {
+    using Kind = DeviceProblemKind;
+    REQUIRE(app::describeForApp({}).empty());
+    REQUIRE(app::describeForApp({Kind::Unavailable, "Selected GPU is unavailable: X"}) ==
+            "Selected GPU is unavailable: X");
+    REQUIRE(app::describeForApp({Kind::SoftwareRefused, "llvmpipe"}) ==
+            "Software rasteriser refused: llvmpipe");
+    REQUIRE(app::describeForApp({Kind::InputFailed, "too wide"}) == "too wide");
+    REQUIRE(app::describeForApp({Kind::LostDuringInput, "it broke"}) ==
+            "it broke (the device is lost, so the rest is exported on the CPU)");
+    REQUIRE(app::describeForApp({Kind::Lost, ""}) == "GPU device lost");
+    REQUIRE(app::describeForApp({Kind::Disabled, ""}) == "GPU disabled by the environment");
+    REQUIRE(app::describeForApp({Kind::PlatformDefault, ""}) ==
+            "CPU is the default on this platform");
 }
 
 TEST_CASE("The app's CPU is forced by ARRAW_DISABLE_GPU or by the deprecated "

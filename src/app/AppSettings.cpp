@@ -1,5 +1,6 @@
 #include "AppSettings.h"
 
+#include "GpuRenderDevice.h"
 #include "TimingTrace.h"
 #include "WatchBudget.h"
 
@@ -21,6 +22,11 @@ namespace {
 
 /// Group of the stored export keys.
 const QString exportGroup = QStringLiteral("export/");
+
+/// @brief Tells whether the deprecated alias forces the CPU.
+bool aliasForcesCpu() {
+    return qgetenv(previewDeviceVariable) == "cpu";
+}
 
 /// @brief Reads a stored export integer within a range, or a fallback.
 int storedExportInt(QSettings& store, const char* key, int fallback, int low, int high) {
@@ -128,7 +134,61 @@ std::optional<std::size_t> findPreferredGpu(const GpuAdapterInfo& preferred,
 }
 
 bool cpuForcedByEnvironment() {
-    return gpuDisabledByEnvironment() || qgetenv(previewDeviceVariable) == "cpu";
+    return gpuDisabledByEnvironment() || aliasForcesCpu();
+}
+
+DevicePolicy appDevicePolicy(const AppSettings& settings, const DeviceEnvironment& environment) {
+    const bool forced = environment.gpuDisabled || aliasForcesCpu();
+    if (forced || settings.cpuOnly || (!environment.gpuByDefault && !settings.gpu)) {
+        return {.preference = DevicePreference::Cpu};
+    }
+    return {.preference = settings.gpu ? DevicePreference::Gpu : DevicePreference::Auto,
+            .fallBack = true,
+            .allowSoftware = false};
+}
+
+RenderDeviceFactory appDeviceFactory(const AppSettings& settings) {
+    return [preferred = settings.gpu](std::string& problem) -> std::unique_ptr<RenderDevice> {
+        const detail::TimingSpan timing("gpu.select-device");
+        if (!preferred) {
+            return gpuDeviceFactory(defaultGpuBackend())(problem);
+        }
+        try {
+            const auto adapters = listGpuAdapters(defaultGpuBackend());
+            const auto index = findPreferredGpu(*preferred, adapters);
+            if (!index) {
+                problem = "Selected GPU is unavailable: " + preferred->name;
+                return nullptr;
+            }
+            return gpuDeviceFactory(defaultGpuBackend(), index)(problem);
+        } catch (const std::exception& error) {
+            problem = error.what();
+        } catch (...) {
+            problem = "Unknown error while creating the selected GPU device";
+        }
+        return nullptr;
+    };
+}
+
+std::string describeForApp(const DeviceProblem& problem) {
+    switch (problem.kind) {
+    case DeviceProblemKind::None:
+        return {};
+    case DeviceProblemKind::Disabled:
+        return "GPU disabled by the environment";
+    case DeviceProblemKind::PlatformDefault:
+        return "CPU is the default on this platform";
+    case DeviceProblemKind::Unavailable:
+    case DeviceProblemKind::InputFailed:
+        return problem.detail;
+    case DeviceProblemKind::SoftwareRefused:
+        return "Software rasteriser refused: " + problem.detail;
+    case DeviceProblemKind::LostDuringInput:
+        return problem.detail + " (the device is lost, so the rest is exported on the CPU)";
+    case DeviceProblemKind::Lost:
+        return "GPU device lost";
+    }
+    return problem.detail;
 }
 
 std::unique_ptr<GpuContext> createAppGpuContext(const AppSettings& settings, std::string& problem) {

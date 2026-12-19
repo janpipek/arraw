@@ -448,7 +448,9 @@ add_library(arraw-gpu STATIC
         src/gpu/GpuDevelop.h
         src/gpu/GpuDevelop.cpp
         src/gpu/GpuPlan.h
-        src/gpu/GpuPlan.cpp)
+        src/gpu/GpuPlan.cpp
+        src/gpu/GpuRenderDevice.h
+        src/gpu/GpuRenderDevice.cpp)
 arraw_enable_warnings(arraw-gpu)
 # src/core/device too, because GpuContext.h hands out DeviceImages: whoever can
 # use the device can name what it makes.
