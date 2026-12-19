@@ -1,6 +1,6 @@
 Name:           arraw
 # A snapshot is a post-release build: the caret sorts it above the release it follows.
-%global base_version 0.5.0
+%global base_version 0.6.0
 Version:        %{base_version}%{?snapshot:^%{snapshot}}
 Release:        1%{?dist}
 Summary:        RAW photo editor with a GPU preview
@@ -84,6 +84,12 @@ appstreamcli validate --no-net \
 %{_datadir}/icons/hicolor/scalable/apps/io.github.janpipek.arraw.svg
 
 %changelog
+* Sat Dec 19 2026 Jan Pipek <janpipek@users.noreply.github.com> - 0.6.0-1
+- Add the Base Look: a baseline exposure and tone curve under the tone controls; new RAW photos start with Standard, Linear is the former rendering
+- Blown RAW areas stay white
+- Python: SettingScope.LOOK is now SettingScope.COPIED_SETTINGS
+- Sidecars are now version 4, which 0.5.0 and older do not write over
+
 * Tue Dec 08 2026 Jan Pipek <janpipek@users.noreply.github.com> - 0.5.0-1
 - Add spot removal: clone and heal, in a new Spots tab; arraw info and Python report the spots
 - Add Reset All Settings, in the Edit menu and above the develop tabs
