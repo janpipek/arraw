@@ -589,3 +589,111 @@ help texts and the usage errors match word for word, because the local `usageErr
 - Lifetime and threads: the new code holds no state, and the functions are pure apart from
   reading the environment. Nothing is over-engineered: these are three free functions and one
   aggregate.
+
+## A5 — The CLI exports through Renderer (round 1)
+
+Scope: `git diff HEAD` (only `src/cli/ExportCommand.cpp`, +51/−97). `just format-check` is clean.
+I compared it line by line with the removed `cpuOnly`/`createContext`/`developOnDevice`/fallback
+block, `Renderer.cpp`, `openRenderDevice`, `triesDevice`, `policyOf` and `GpuRenderDevice.cpp`.
+I found no blocking defect. Startup wording, the order of `GpuFallback`/`CpuUsed`/`GpuUsed`/`GpuFailed`,
+the per-input fallback text (lost suffix included) and dropping a lost device all match the old code.
+
+1. **Low/medium: the subject's path is now narrowed eagerly for every input (Windows).**
+   `renderer.develop(..., input.string())` (`ExportCommand.cpp:1286`) converts the path to a narrow
+   string for every input, even when nothing falls back. The old code converted it only when it
+   logged. On Windows, `path::string()` goes through the ANSI code page: it mangles names it
+   cannot map, or throws `std::system_error` for them. The observer then rebuilds the path with
+   `std::filesystem::path(subject)`, so a name outside the code page does not survive the round
+   trip. Review finding 9 asked for exactly this kind of Windows non-ASCII care. `StreamDiagnostics`
+   already narrows with `subject->string()` when it prints, so this partly predates the change,
+   but the throw inside the per-input `try` is new. Options:
+   (a) the lambda ignores `subject` and reads a `const std::filesystem::path*` to the current input
+   that the loop updates; (b) pass `input.generic_u8string()` reinterpreted as `char` and rebuild the
+   path from `char8_t`; (c) a later core change makes the subject a `std::filesystem::path`.
+   (a) is the smallest and keeps the CLI the same.
+2. **Low: a small change in the `--device gpu` message after a device is lost.** Before, under
+   `--device gpu` a failure was rethrown and the lost context was kept, so every later input failed
+   with whatever `developOnGpu` threw on a lost context. Now `Renderer` drops the lost device and
+   records `standing_ = Lost`, so later inputs fail with the first failure's text (`missing()`). The
+   exit code and the failure of each input stay the same, but the per-input message changes. This
+   is arguably better, but the step promised no behaviour change, so record it in the plan or ADR.
+   Nothing tests it, since the lost path cannot be triggered (`test_GpuExport.cpp:338`).
+3. **Low: wordProblem has no test.** The `LostDuringInput` suffix and the `PlatformDefault` →
+   `GpuDisabled` mapping (the Windows quirk kept on purpose) are covered by no CLI test. The CLI
+   factory is hard-wired, so a fake device cannot get in. Options: (a) accept it and note it next to
+   `test_GpuExport.cpp:338`; (b) move `wordProblem` to `DeviceChoice` (`cli::describeProblem`) and
+   unit-test each `DeviceProblemKind` there. B8 (`tool run`) will need the same wording anyway.
+   (b) is cheap and removes later duplication.
+4. **Nit: Doxygen.** `wordProblem` has a good verb brief but no `@param`/`@return`. The other
+   helpers in the file have them.
+5. **Nit: stale comment.** "One device for the batch, created here on the main thread": the
+   device is now made by `renderer.prepare()` on the next line, and the comment is still true. The
+   second half ("no device image outlives an iteration") now depends on `GpuRenderDevice::develop`
+   reading back before it returns. It does (`readBack()` at `GpuRenderDevice.cpp:35`), so it is fine.
+   Consider pointing to that guarantee rather than repeating it.
+
+Checked and fine:
+- Threads and lifetime: the `Renderer` is built, prepared, used and destroyed on the main thread.
+  It is declared after `log`, so the observer's `&log` capture outlives no one. `--device cpu`
+  and a disabled `Auto` never call the factory (`triesDevice` is false), so `applicationKindFor`'s
+  Core application is still safe.
+- Startup equivalence:
+  - `Auto` with the switch on, or Windows → `GpuFallback(GpuDisabled)` + `CpuUsed`.
+  - `Cpu` → `CpuUsed` only.
+  - `Gpu` ignores the switch, as before (`fallBack=false`).
+  - Factory throw → `Unavailable` with the exception text.
+  - Software adapter → `describe(GpuSoftwareRefused, name)`.
+  - `GpuUsed` values: `gpuBackendName` + `deviceName`.
+- Host planning comes before the device (`planFor` in `Renderer::develop`), so `invalid_argument`
+  still fails the input on either device. `--device gpu` rethrows the original exception.
+- Includes: `"GpuRenderDevice.h"` (private, `src/gpu`) is in quotes, `<Renderer.h>` (public) is in
+  angle brackets, and the groups are in the right order. No over-engineering: one switch function
+  replaces three helpers.
+
+## A5 — The CLI exports through Renderer (round 2)
+
+Scope: `git diff HEAD` (`src/cli/ExportCommand.cpp`, `include/Renderer.h`, `src/core/Renderer.cpp`,
+`tests/test_Renderer.cpp`, `tests/gpu/test_GpuRenderer.cpp`, one line in `export-batch-plan.md`).
+No untracked files. `just format-check` is clean. Round 1 findings 1, 2 and 4 are addressed: the subject is
+now a `std::filesystem::path` end to end (option c, matching the plan's own A2 signature at
+`export-batch-plan.md:236`, which A2 had drifted from), the `--device gpu` lost-device message
+change is written into the plan, and `wordProblem` has `@param`/`@return`. I found no blocking defect.
+
+1. **Low: `wordProblem` is still untested (round 1 finding 3, open).** The `LostDuringInput` suffix,
+   `PlatformDefault` → `GpuDisabled` (the Windows quirk kept on purpose) and `SoftwareRefused` →
+   `GpuSoftwareRefused` are reached by no test. The CLI factory is hard-wired and the lost path cannot be
+   triggered (`test_GpuExport.cpp:338`). Options: (a) move it to `DeviceChoice` as
+   `cli::describeProblem` and add a table test over every `DeviceProblemKind`. B8 (`tool run`) needs
+   the same wording, so the duplication would be removed early. (b) Accept it and leave a note next
+   to `test_GpuExport.cpp:338`. I recommend (a).
+2. **Low (scope): the public API changed in a step listed as touching only `ExportCommand.cpp`.**
+   `Renderer::ProblemObserver` and `Renderer::develop` now take `const std::filesystem::path&` instead
+   of `std::string_view`. The change is right: it matches the plan and fixes the Windows narrowing.
+   There are no other callers yet (A6 has no observer), so nothing breaks. Still, note in the step or
+   commit message that this is an A2 correction, so the history does not show A5 as CLI-only.
+3. **Nit: an empty subject becomes a present-but-empty subject.** The observer always sets
+   `.subject = subject` (`ExportCommand.cpp:1138`), and `Diagnostic::subject` is
+   `std::optional<path>`. A `develop` call without a subject would log an empty subject rather than a
+   batch-level line. The CLI always passes `input`, so nothing shows today. Either write
+   `subject.empty() ? std::nullopt : std::optional(subject)`, or say in the `ProblemObserver` brief
+   that the subject may be empty.
+4. **Nit: the plan note's form.** The added line at `export-batch-plan.md:429` is one unwrapped
+   ~200-character line, in a list whose other entries wrap at about 100 characters. It sits between
+   "Tests" and "Size" without a bold label. Wrap it and label it (for example
+   **Behaviour change:**) so a later reader does not miss the exception to "no behaviour change".
+   Consider one sentence in ADR 062 as well, because the step's acceptance says "identical CLI output".
+5. **Nit: the comment above `Renderer renderer(...)` is unchanged (round 1 finding 5).** It still
+   holds, but "no device image outlives an iteration" now depends on `GpuRenderDevice::develop`
+   reading back before it returns (`GpuRenderDevice.cpp:35`). Point to that rather than restating it.
+
+Checked and fine:
+- `Renderer.h` drops `<string_view>` and adds `<filesystem>`, and nothing else in the header used
+  `string_view`. The include groups and quotes in `ExportCommand.cpp` are still correct.
+- `test_Renderer.cpp` compares `subject.generic_string()` with `"a.dng"`, which is portable for an ASCII
+  name. `test_GpuRenderer.cpp` only has its lambda signature updated.
+- Under `--device gpu`, after a loss: `Renderer` rethrows the first failure (the input fails), drops the
+  device, and later inputs throw `missing()` with the same detail. These are caught by the per-input
+  `catch (const std::exception&)` → `InputFailed`, so exit codes and the set of failing inputs are
+  unchanged, as the plan note says.
+- Threads and lifetime are as in round 1: everything happens on the main thread, and `log` outlives
+  the renderer and its observer.

@@ -45,7 +45,7 @@ RenderStatus Renderer::prepare() {
 
 RenderOutcome Renderer::develop(const ImageBuffer& source, const DevelopState& state,
                                 const LensCorrection& lens, const RenderRequest& request,
-                                ProgressChannel* progress, std::string_view subject) {
+                                ProgressChannel* progress, const std::filesystem::path& subject) {
     ensureOpened();
     // The host plans first: what it rejects is the input's failure on either device,
     // and only the device's own develop is blamed on the device.

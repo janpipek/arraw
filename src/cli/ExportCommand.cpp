@@ -4,10 +4,8 @@
 #include "Command.h"
 #include "DeviceChoice.h"
 #include "ExportPresetCommand.h"
-#include "GpuContext.h"
-#include "GpuDevelop.h"
+#include "GpuRenderDevice.h"
 #include "LensOptions.h"
-#include "ProcessingPlan.h"
 #include "SettingCodec.h"
 #include "ShotInputs.h"
 #include "SidecarWatch.h"
@@ -32,6 +30,7 @@
 #include <NoiseReductionSettings.h>
 #include <Photo.h>
 #include <RenderDevice.h>
+#include <Renderer.h>
 #include <SettingDescriptors.h>
 #include <ShortestDecimal.h>
 #include <Snapshots.h>
@@ -1089,42 +1088,32 @@ std::optional<ExportArguments> buildArguments(const QCommandLineParser& parser, 
     return arguments;
 }
 
-/// @brief Whether the request develops on the CPU without ever looking for a GPU.
-bool cpuOnly(const ExportArguments& request) {
-    return !triesDevice(cli::policyOf(request.devices), currentDeviceEnvironment());
-}
-
-/// @brief Creates the batch's one GPU context, or says why there is none.
-/// @param request What was asked for.
-/// @param problem Receives the reason when the result is empty.
-/// @return The context, or an empty pointer.
-std::unique_ptr<GpuContext> createContext(const ExportArguments& request, std::string& problem) {
-    std::unique_ptr<GpuContext> context;
-    try {
-        context =
-            std::make_unique<GpuContext>(request.devices.backend, request.devices.device.adapter);
-    } catch (const std::exception& failure) {
-        problem = failure.what();
-        return nullptr;
-    }
-    if (context->info().kind == GpuDeviceKind::Software && !request.devices.allowSoftware) {
-        problem = describe(
-            {.notice = Notice::GpuSoftwareRefused, .values = {context->info().deviceName}});
-        return nullptr;
-    }
-    return context;
-}
-
-/// @brief Develops one decoded photograph on the device and returns it on the host.
+/// @brief Words a device problem for the log.
 ///
-/// Every device image, the checkpoint included, is gone before this returns,
-/// so the context can be destroyed whenever its owner likes.
-ImageBuffer developOnDevice(GpuContext& context, const ImageBuffer& source,
-                            const DevelopState& state, const LensCorrection& lens,
-                            const RenderRequest& render) {
-    const RenderCheckpoint checkpoint =
-        developOnGpu(context, source, state, lens, Stage::Effects, render);
-    return checkpoint.readBack();
+/// A platform that does not use the GPU by default reads as the switch on purpose:
+/// that is what the command line has always said for it.
+///
+/// @param problem The problem to word.
+/// @return The text for the log, empty for no problem.
+std::string wordProblem(const DeviceProblem& problem) {
+    switch (problem.kind) {
+    case DeviceProblemKind::None:
+        return {};
+    case DeviceProblemKind::Disabled:
+    case DeviceProblemKind::PlatformDefault:
+        return describe(
+            {.notice = Notice::GpuDisabled, .values = {std::string(disableGpuVariable)}});
+    case DeviceProblemKind::SoftwareRefused:
+        return describe({.notice = Notice::GpuSoftwareRefused, .values = {problem.detail}});
+    case DeviceProblemKind::LostDuringInput:
+        return problem.detail + " (the device is lost, so the rest of the batch is exported "
+                                "on the CPU)";
+    case DeviceProblemKind::Unavailable:
+    case DeviceProblemKind::InputFailed:
+    case DeviceProblemKind::Lost:
+        break;
+    }
+    return problem.detail;
 }
 
 /// @brief Exports every input, continuing past the ones that fail.
@@ -1140,35 +1129,32 @@ int exportAll(const ExportArguments& request, std::ostream& err) {
 
     // One device for the batch, created here on the main thread and destroyed
     // on it after the last input: no device image outlives an iteration.
-    std::unique_ptr<GpuContext> context;
-    if (cpuOnly(request)) {
-        if (request.devices.device.kind == cli::DeviceKind::Auto) {
-            log.record({.notice = Notice::GpuFallback,
-                        .severity = Severity::Warning,
-                        .values = {describe({.notice = Notice::GpuDisabled,
-                                             .values = {std::string(disableGpuVariable)}})}});
-        }
-    } else {
-        std::string problem;
-        context = createContext(request, problem);
-        if (!context) {
-            if (request.devices.device.kind == cli::DeviceKind::Gpu) {
-                log.record({.notice = Notice::GpuFailed,
-                            .severity = Severity::Error,
-                            .values = {problem}});
-                return cli::Failed;
-            }
-            log.record({.notice = Notice::GpuFallback,
-                        .severity = Severity::Warning,
-                        .values = {problem}});
-        }
-    }
-    if (context) {
+    Renderer renderer(cli::policyOf(request.devices),
+                      gpuDeviceFactory(request.devices.backend, request.devices.device.adapter),
+                      currentDeviceEnvironment(),
+                      [&log](const DeviceProblem& problem, const std::filesystem::path& subject) {
+                          log.record({.notice = Notice::GpuFallback,
+                                      .severity = Severity::Warning,
+                                      .subject = subject,
+                                      .values = {wordProblem(problem)}});
+                      });
+    const RenderStatus status = renderer.prepare();
+    if (status.deviceReady) {
         log.record({.notice = Notice::GpuUsed,
                     .severity = Severity::Info,
-                    .values = {std::string(gpuBackendName(context->info().backend)),
-                               context->info().deviceName}});
+                    .values = {status.info.backend, status.info.name}});
     } else {
+        if (request.devices.device.kind == cli::DeviceKind::Gpu) {
+            log.record({.notice = Notice::GpuFailed,
+                        .severity = Severity::Error,
+                        .values = {wordProblem(status.problem)}});
+            return cli::Failed;
+        }
+        if (status.problem.any()) {
+            log.record({.notice = Notice::GpuFallback,
+                        .severity = Severity::Warning,
+                        .values = {wordProblem(status.problem)}});
+        }
         log.record({.notice = Notice::CpuUsed, .severity = Severity::Info});
     }
 
@@ -1297,43 +1283,14 @@ int exportAll(const ExportArguments& request, std::ostream& err) {
             // read is the input's failure, whichever device would have developed it.
             const ImageBuffer source =
                 loadImage(input, discardedDiagnostics(), decodeOptionsFor(photo, false));
-            // Planned on the host for the same reason: settings the plan rejects
-            // (std::invalid_argument) fail the input on either device. What the
-            // device is then blamed for is developOnGpu and readBack alone, so
-            // any exception from them, an image larger than the device's
-            // textures included, means "the GPU could not".
-            (void)planFor(source, photo.state(), lens, request.render);
-            std::optional<ImageBuffer> developed;
-            if (context) {
-                try {
-                    developed =
-                        developOnDevice(*context, source, photo.state(), lens, request.render);
-                } catch (const std::exception& failure) {
-                    if (request.devices.device.kind == cli::DeviceKind::Gpu) {
-                        throw;
-                    }
-                    const bool lost = context->lost();
-                    std::string reason = failure.what();
-                    if (lost) {
-                        reason += " (the device is lost, so the rest of the batch is exported "
-                                  "on the CPU)";
-                    }
-                    log.record({.notice = Notice::GpuFallback,
-                                .severity = Severity::Warning,
-                                .subject = input,
-                                .values = {reason}});
-                    if (lost) {
-                        context.reset();
-                    }
-                }
-            }
-            if (!developed) {
-                developed = develop(source, photo.state(), lens, request.render);
-            }
+            // The renderer plans on the host first, so settings the plan rejects fail
+            // the input on either device; --device gpu rethrows a device failure.
+            const RenderOutcome developed =
+                renderer.develop(source, photo.state(), lens, request.render, nullptr, input);
             const ExportMetadata carried{input, photo.marks(), request.metadata,
                                          request.useSidecars};
             try {
-                exportImage(*developed, destination, request.options, carried, log);
+                exportImage(developed.image, destination, request.options, carried, log);
             } catch (const std::runtime_error& problem) {
                 if (std::string_view(problem.what()).find("Cannot write the metadata") ==
                     std::string_view::npos) {

@@ -47,9 +47,9 @@ struct Heard {
     std::vector<std::string> subjects;
 
     Renderer::ProblemObserver observer() {
-        return [this](const DeviceProblem& problem, std::string_view subject) {
+        return [this](const DeviceProblem& problem, const std::filesystem::path& subject) {
             problems.push_back(problem);
-            subjects.emplace_back(subject);
+            subjects.push_back(subject.generic_string());
         };
     }
 };

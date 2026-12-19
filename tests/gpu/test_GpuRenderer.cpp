@@ -145,7 +145,7 @@ TEST_CASE("A renderer with a cancelled channel throws Cancelled, not InputFailed
     Renderer renderer(
         {.preference = DevicePreference::Gpu, .fallBack = true, .allowSoftware = true},
         gpuDeviceFactory(gpuTestBackend()), {.gpuDisabled = false, .gpuByDefault = true},
-        [&observed](const DeviceProblem&, std::string_view) { observed = true; });
+        [&observed](const DeviceProblem&, const std::filesystem::path&) { observed = true; });
     REQUIRE(renderer.prepare().deviceReady);
     ProgressChannel channel;
     channel.cancel();

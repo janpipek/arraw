@@ -7,9 +7,9 @@
 #include <Progress.h>
 #include <RenderDevice.h>
 
+#include <filesystem>
 #include <functional>
 #include <memory>
-#include <string_view>
 #include <thread>
 
 namespace arraw {
@@ -55,7 +55,8 @@ public:
     /// @brief Receiver of a problem a render fell back from, before the CPU render.
     ///
     /// Called with the problem and the subject passed to ::arraw::Renderer::develop.
-    using ProblemObserver = std::function<void(const DeviceProblem&, std::string_view subject)>;
+    using ProblemObserver =
+        std::function<void(const DeviceProblem&, const std::filesystem::path& subject)>;
 
     /// @brief Makes a renderer; no device is made until it is used.
     /// @param policy What the front end asked for.
@@ -96,7 +97,7 @@ public:
                                         const LensCorrection& lens,
                                         const RenderRequest& request = {},
                                         ProgressChannel* progress = nullptr,
-                                        std::string_view subject = {});
+                                        const std::filesystem::path& subject = {});
 
 private:
     /// @brief Opens the device on first use and checks the thread on later ones.

@@ -426,6 +426,7 @@ lines; a step that grows past 600 stops and is split.
   Windows quirk on purpose (a follow-up may word `PlatformDefault` on its own).
 - **Tests:** every `[cli]` and `[cli][gpu]` case in `test_Cli.cpp`, and
   `tests/gpu/test_GpuExport.cpp`, pass unchanged, `--log-format json` order included.
+- One message changes: under `--device gpu`, once the device is lost, `Renderer` drops it and later inputs fail with the first failure's text rather than with whatever the lost context throws. Exit codes and which inputs fail stay the same.
 - Size: about 250 changed lines, net negative.
 
 ### A6. `ExportQueue` renders through `Renderer` (no behaviour change)
