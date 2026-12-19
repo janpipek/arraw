@@ -22,7 +22,7 @@ open to the questions at the end.
 | Hook | User. Export the frames, run the tool as a subprocess, import the result. Library first, then the CLI and the app. |
 | Frames | User. 16-bit TIFF. Each frame keeps its own **lens corrections and noise reduction**, and its demosaic (negative). **White balance and exposure are the reference frame's**, the reference being the current shot. Everything else is at the defaults of its kind. *(proposed)* An As Shot white balance on the reference becomes Custom at the reference's own as-shot temperature and tint (`asShotTemperature`), so that every frame gets the same light and not its own reading. |
 | Frame encoding | *(proposed)* Adobe RGB, the widest output `exportImage` has. Capture metadata is carried, because `pto_gen` needs the focal length for the field of view. Many RAWs lack `FocalLengthIn35mmFilm`, so frames get it written when Arraw knows it (B4b). Location and descriptive metadata are not. |
-| Frame base look | **Open (question 6).** A RAW frame reset to its defaults gets the Standard base look; *(proposed)* the frames use the `linear` base look instead, so no tone curve is baked in, as "tone is left for the result" says. |
+| Frame base look | **The `linear` base look** (user, 2026-12-19), so no tone curve is baked into the frames. |
 | Devices | A run makes its `Renderer` for the export phase only and destroys it before the first tool step, so the app holds a third GPU device only while frames are exported, and the tools get the VRAM. |
 | Templates | User. An argument vector with no shell. *(proposed)* Placeholders: `{inputs}` (every frame, one argument each), `{output}` (the tool's result in the working folder), `{workdir}`, `{first}`, and `{files:PATTERN}`. The last expands, when its step starts, to the files in the working folder that match a `*` pattern, sorted. This replaces a shell glob for intermediate series such as `remapped*.tif` and `aligned_*.tif`. A list placeholder must be a whole argument; a scalar placeholder may sit inside one (`{workdir}/project.pto`). Arguments are UTF-8 `std::string`s: paths enter through `u8string()` and reach `QProcess` through `QString::fromUtf8`, never `.string()`. A Windows `.bat`/`.cmd` script is run as `cmd /c script.bat …` in a custom template. |
 | Built-in presets | User. Hugin panorama and `align_image_stack` + `enfuse` focus stack, defined in code. |
@@ -470,14 +470,22 @@ a review, then a commit. Each step is independently buildable.
 - **Windows.** `.exe` lookup goes through `findExecutable`, and the fake tool is compiled, so the
   unit tests run there. The real tools are not tested on Windows.
 
-## Open questions
+## Open questions — answered (user, 2026-12-19)
 
-1. Provenance: `xmpMM:Ingredients` plus `arraw:derivedBy` in the result's sidecar (proposed), or
-   arraw-only keys (`arraw:derivedFrom`)?
-2. Working folder: hidden beside the first source (proposed), or the system temporary location?
-3. The CLI command name: `external-tool run NAME` (proposed), or a shorter `merge NAME`?
-4. App editing of custom tools in step 1: **Edit Tools File…** only (proposed), or a dialog?
-5. Frame encoding: Adobe RGB 16-bit (proposed; the widest output today), or add a wider output
-   encoding (Rec. 2020 / ProPhoto) to `exportImage` first?
-6. Frame base look: the RAW default (Standard, baked into the frames and so the result), or the
-   `linear` base look (proposed), leaving tone to the result?
+These answers take precedence over anything above that says otherwise.
+
+1. **Provenance:** `xmpMM:Ingredients` plus `arraw:derivedBy` in the result's sidecar, as proposed.
+2. **Working folder:** the **system temporary location** (`QStandardPaths::TempLocation` /
+   `std::filesystem::temp_directory_path()`), not a hidden folder beside the sources. Before a run,
+   check the free space against the expected size of the frames, and fail early with a clear
+   message when it is short. Keep the folder when the run fails (and say where it is); remove it
+   when the run succeeds.
+3. **CLI command:** `tool run NAME`, with `tool list` and `tool show NAME` beside it (not
+   `external-tool`).
+4. **Custom tools in the app:** **a dialog now**, not only *Edit Tools File…*. The dialog lists
+   the built-in tools (read-only) and the custom ones, and adds, edits, duplicates and removes
+   custom tools: name, steps (program and arguments, with the placeholders), result kind, and a
+   check that each program can be found. It writes through `ExternalToolStore`. *Edit Tools
+   File…* can stay as a secondary action. This is a step of its own (B10b) after the Merge menu.
+5. **Frame encoding:** Adobe RGB 16-bit, as proposed.
+6. **Frame base look:** the `linear` base look, as proposed.

@@ -714,12 +714,9 @@ Decisions on the review's findings (numbering as in the review):
 Open questions resolved by the architect, with no behaviour change: the alias stays (app-only,
 deprecated); the CLI keeps refusing duplicate stems beside the app's numbering.
 
-## Open questions
+## Open questions — answered (user, 2026-12-19)
 
-1. **Companions in the app** (A9, A13): today Replace all in a batch export overwrites a
-   RAW+JPEG shot's camera JPEG when exporting JPEG into its folder. Protect companions (proposed;
-   the file is skipped as "would overwrite a photograph"), or keep today's behaviour?
-2. **Unreadable sidecar in the app** (A13): today the app exports such a shot **without** its
-   edits and with a warning, while the CLI fails it. Fail it everywhere (proposed), or keep the
-   app's behaviour (a spec flag)?
-3. **Base look of the hook's frames** (hook plan B4; asked there as question 6).
+1. **Companions in the app:** protected. A destination that is a companion of an input is
+   skipped as "would overwrite a photograph", under every collision policy.
+2. **Unreadable sidecar in the app:** fails the file everywhere, as the CLI does.
+3. **Base look of the hook's frames:** the `linear` base look (see the hook plan).
