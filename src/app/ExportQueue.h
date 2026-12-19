@@ -1,6 +1,5 @@
 #pragma once
 
-#include "AppSettings.h"
 #include "LensSupport.h"
 
 #include <DecodeOptions.h>
@@ -10,6 +9,7 @@
 #include <ImageExport.h>
 #include <NegativeSettings.h>
 #include <Photo.h>
+#include <RenderDevice.h>
 
 #include <condition_variable>
 #include <cstddef>
@@ -83,31 +83,28 @@ struct ExportResult {
 
 /// @brief Worker thread that develops and writes exports, one after the other.
 ///
-/// One long-lived thread, as PreviewRenderer has, so that a GPU context lives
+/// One long-lived thread, as PreviewRenderer has, so that a GPU device lives
 /// and dies on the thread that uses it. Jobs run first in, first out. Each is
-/// developed on the GPU when there is one, and on the CPU otherwise or when the
-/// GPU fails it (a lost device means the CPU for good), then written with
+/// developed by a worker-local ::arraw::Renderer: on the GPU when the policy
+/// allows and there is one, and on the CPU otherwise or when the GPU fails it
+/// (a lost device means the CPU for good), then written with
 /// ::arraw::exportImage, which replaces the file atomically: a job that fails,
 /// or is cut off by the destructor, leaves no partial file. Uses no Qt signals,
 /// so it works without an event loop.
 class ExportQueue {
 public:
-    /// @brief Where exports may be developed.
-    enum class Device {
-        Auto, ///< On the GPU when one can be used, else on the CPU.
-        Cpu,  ///< Always on the CPU, without ever creating a GPU device.
-    };
-
     /// @brief Starts the worker thread.
     /// @param onResult Receives each finished job, successful or not, called on
     /// the worker thread; the caller marshals it where it is needed. Must not
     /// throw; what it throws is dropped.
-    /// @param device Where exports may be developed.
-    /// @param settings Desktop GPU preference, captured for the lifetime of the worker.
+    /// @param policy What the front end asked of the device; for the app, appDevicePolicy.
+    /// @param factory Makes the device on the worker thread; empty for the CPU alone.
     /// @param lensDatabase Gives the lens database to resolve corrections against, called on the
     /// worker when a job asks for one; empty for ::arraw::app::systemLensDatabase.
-    explicit ExportQueue(std::function<void(ExportResult)> onResult, Device device = Device::Auto,
-                         AppSettings settings = {}, LensDatabaseSource lensDatabase = {});
+    /// @param environment The switch and the platform default the policy is applied in.
+    explicit ExportQueue(std::function<void(ExportResult)> onResult, DevicePolicy policy = {},
+                         RenderDeviceFactory factory = {}, LensDatabaseSource lensDatabase = {},
+                         DeviceEnvironment environment = currentDeviceEnvironment());
 
     ExportQueue(const ExportQueue&) = delete;
     ExportQueue& operator=(const ExportQueue&) = delete;
@@ -144,11 +141,14 @@ private:
     /// Receiver of each finished job, called on the worker thread.
     std::function<void(ExportResult)> onResult_;
 
-    /// Where exports may be developed; fixed before the worker starts.
-    Device device_;
+    /// What the front end asked of the device; fixed before the worker starts.
+    DevicePolicy policy_;
 
-    /// Desktop preferences captured before the worker starts.
-    AppSettings settings_;
+    /// Makes the worker's device, called on the worker.
+    RenderDeviceFactory factory_;
+
+    /// The switch and the platform default.
+    DeviceEnvironment environment_;
 
     /// Gives the lens database; called on the worker.
     LensDatabaseSource lensDatabase_;

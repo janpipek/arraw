@@ -697,3 +697,81 @@ Checked and fine:
   unchanged, as the plan note says.
 - Threads and lifetime are as in round 1: everything happens on the main thread, and `log` outlives
   the renderer and its observer.
+
+## A6 — ExportQueue renders through Renderer (round 1)
+
+Scope: `git diff HEAD` (`src/app/ExportQueue.{h,cpp}`, `src/app/ui/MainWindow.cpp`,
+`tests/test_ExportQueue.cpp`, `tests/test_SpotsEndToEnd.cpp`). There are no untracked files.
+
+Verdict: the step is correct and close to the plan. I found no correctness or threading bug. The
+mapping from the old `Device` + `AppSettings` pair to `appDevicePolicy` matches what the app
+rendered before: cpuOnly, the switch, the alias and the Windows default all give `Cpu`, with no
+reason given. Every reason string matches the old one: creation failure, software refused,
+per-input failure, `... (the device is lost, so the rest is exported on the CPU)` and
+`GPU device lost`. `GpuRenderDevice::develop` still develops to `Stage::Effects` and reads back.
+The `Renderer` is built, used and destroyed inside `run()` on the worker. All findings are minor.
+
+### Findings (most severe first)
+
+1. **Tests: the old queue-level GPU behaviours are now untested (medium).** `GpuExport` held
+   three behaviours with app wording, and the new test covers only one of them (`InputFailed`):
+   - Loss: the job that loses the device reads `"<what()> (the device is lost, ...)"`, the device
+     is destroyed on the worker, and later jobs read `"GPU device lost"` without a retry. Use
+     `control.throwOnDevelop = true; control.lost = true;`, enqueue two jobs, then check both
+     reasons, `control.created == 1` and `control.destroyed == 1` while the queue is still alive.
+   - Creation failure: every job carries the factory's reason (`failFactory`), not only the first.
+   - Success: `onGpu == true` with an empty `fallbackReason`. Nothing in the queue tests checks
+     that `outcome.onGpu` reaches the result. `tests/gpu/test_GpuExport.cpp` does not use the
+     queue.
+   After `collector.waitFor`, reading `control` from the test thread is safe: the collector's
+   mutex orders it after the worker's writes.
+
+2. **Tests: "Desktop CPU preference overrides automatic export rendering" no longer shows that no
+   device is made (low).** The old `Device::Cpu` promised to work "without ever creating a GPU
+   device". The test now passes the real `appDeviceFactory`, so it cannot check that. Two options:
+   (a) keep `appDevicePolicy({.cpuOnly = true}, ...)` but pass `test::fakeDeviceFactory(control)`,
+   then `REQUIRE(control.created == 0)`; (b) leave it as is, since the policy mapping is tested in
+   `test_AppSettings`. Also, the test builds the policy with `DeviceEnvironment{}`, but the queue
+   gets the default `currentDeviceEnvironment()`. That does no harm under `Cpu`, but it is
+   inconsistent. Pass `DeviceEnvironment{}` to the queue too.
+
+3. **Deviation: an extra `DeviceEnvironment` constructor parameter (low, justified).** The plan's
+   signature is `(onResult, DevicePolicy, RenderDeviceFactory = {}, LensDatabaseSource = {})`.
+   The new parameter makes the fake-device test independent of `ARRAW_DISABLE_GPU` in the test
+   environment, so I would keep it. Two side effects:
+   - `MainWindow.cpp:226-227` calls `currentDeviceEnvironment()` twice. Read it once into a local,
+     or let the queue's default supply it.
+   - Defaults: the old default was `Device::Auto`, which used the GPU. The new default,
+     `DevicePolicy{}` with no factory, is the CPU alone. No caller relies on the default, but the
+     `@param factory` text ("empty for the CPU alone") is the only hint. Either remove the
+     defaults for `policy`/`factory`, or say in the brief that a default-built queue never uses
+     the GPU.
+
+4. **Behaviour change: a non-`std::exception` thrown by the device no longer falls back (low,
+   inherited from A2).** `GpuExport` caught `...` and exported on the CPU with "Unknown error
+   while developing on the GPU". `Renderer::develop` catches only `std::exception`, so such a
+   throw now fails the job. Real `GpuContext` code throws `std::exception` types, so this is
+   theoretical. Fix it in `Renderer` (add a `catch (...)` → `InputFailed`), or note the change.
+   The plan says "no behaviour change".
+
+5. **Behaviour change: planning errors no longer carry a GPU reason (negligible, arguably a fix).**
+   Before, invalid settings failed on the GPU first (so `fallbackReason` was set) and then on the
+   CPU (so `error` was set). Now `Renderer` plans on the host and throws, so only `error` is set.
+   `MainWindow` shows `error` first, so users see no difference.
+
+6. **`cpuChosen` stays (note, expected).** The plan says it goes in A6, but the preview still
+   uses it (`MainWindow.cpp:200`) until A7. That is fine. Make sure A7 deletes it. For one step,
+   the export and the preview choose a device by two code paths that give the same answer.
+
+7. **Style nits.**
+   - `ExportQueue.cpp`: `const ImageBuffer& developed = outcome.image;` is a needless alias. Pass
+     `outcome.image` directly, and make `outcome` `const`.
+   - `ExportQueue.h:100`: "for the app, appDevicePolicy" will not link in Doxygen. Write
+     `::arraw::app::appDevicePolicy` (and `::arraw::app::appDeviceFactory` for `factory`).
+   - The `environment_` member brief, "The switch and the platform default.", could say
+     "applied by the worker's renderer" to match the briefs around it.
+   - Includes follow CLAUDE.md: `"AppSettings.h"` in quotes, `<Renderer.h>`/`<RenderDevice.h>`
+     in angle brackets, groups in order. `ExportQueue.h` no longer includes `AppSettings.h`, which
+     is good because it shrinks the header's dependencies.
+
+No over-engineering: the change is net −48 lines and removes a class.

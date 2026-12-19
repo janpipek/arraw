@@ -1,13 +1,12 @@
 #include "ExportQueue.h"
 
-#include "GpuContext.h"
-#include "GpuDevelop.h"
+#include "AppSettings.h"
 #include "TimingTrace.h"
 
 #include <Diagnostics.h>
 #include <ImageImport.h>
 #include <LensResolution.h>
-#include <RenderCheckpoint.h>
+#include <Renderer.h>
 
 #include <exception>
 #include <memory>
@@ -20,70 +19,8 @@ namespace arraw::app {
 
 namespace {
 
-/// @brief The worker's GPU device, made when the first job needs it.
-///
-/// Lives as a local of the worker's loop, so that it is destroyed on the
-/// thread that owns it. Holds no device image between jobs.
-class GpuExport {
-public:
-    explicit GpuExport(AppSettings settings) : settings_(std::move(settings)) {}
-    GpuExport(const GpuExport&) = delete;
-    GpuExport& operator=(const GpuExport&) = delete;
-    GpuExport(GpuExport&&) = delete;
-    GpuExport& operator=(GpuExport&&) = delete;
-    ~GpuExport() = default;
-
-    /// @brief Develops a job on the device and reads the result back.
-    ///
-    /// Every device image is gone before this returns, whether it succeeds
-    /// or not. A lost device is dropped, and every later call is refused.
-    /// @param job What to develop.
-    /// @param source Decoded photograph to develop.
-    /// @param failure Receives why the GPU did not develop; left alone on success.
-    /// @return The developed photograph, or nothing if the CPU must.
-    [[nodiscard]] std::optional<ImageBuffer> develop(const ExportJob& job,
-                                                     const ImageBuffer& source,
-                                                     const LensCorrection& lens,
-                                                     std::string& failure) {
-        if (!tried_) {
-            tried_ = true;
-            context_ = createAppGpuContext(settings_, reason_);
-        }
-        if (!context_) {
-            failure = reason_;
-            return std::nullopt;
-        }
-        try {
-            const RenderCheckpoint checkpoint =
-                developOnGpu(*context_, source, job.state, lens, Stage::Effects, job.request);
-            return checkpoint.readBack();
-        } catch (const std::exception& error) {
-            failure = error.what();
-        } catch (...) {
-            failure = "Unknown error while developing on the GPU";
-        }
-        // The checkpoint above is destroyed by now, so the device may go.
-        if (context_->lost()) {
-            reason_ = "GPU device lost";
-            failure += " (the device is lost, so the rest is exported on the CPU)";
-            context_.reset();
-        }
-        return std::nullopt;
-    }
-
-private:
-    /// Desktop GPU preference.
-    AppSettings settings_;
-    /// Device of this thread; empty before the first job, and after a loss.
-    std::unique_ptr<GpuContext> context_;
-    /// Why there is no device; empty while there is one.
-    std::string reason_;
-    /// Whether a device has been tried for.
-    bool tried_ = false;
-};
-
 /// @brief Runs one job, turning a failure into a result.
-ExportResult execute(std::uint64_t id, const ExportJob& queued, GpuExport* gpu,
+ExportResult execute(std::uint64_t id, const ExportJob& queued, Renderer& renderer,
                      const LensDatabaseSource& lensDatabase) {
     // The job as it runs; a copy only when it has to be completed from the sidecar.
     std::optional<ExportJob> resolved;
@@ -134,18 +71,11 @@ ExportResult execute(std::uint64_t id, const ExportJob& queued, GpuExport* gpu,
                 }
             }
         }
-        std::optional<ImageBuffer> developed;
-        if (gpu != nullptr) {
-            developed = gpu->develop(job, *source, lens, result.fallbackReason);
-            result.onGpu = developed.has_value();
-            if (result.onGpu) {
-                result.fallbackReason.clear();
-            }
-        }
-        if (!developed) {
-            developed = develop(*source, job.state, lens, job.request);
-        }
-        exportImage(*developed, job.path, job.options, job.metadata, log);
+        RenderOutcome outcome = renderer.develop(*source, job.state, lens, job.request);
+        result.onGpu = outcome.onGpu;
+        result.fallbackReason = describeForApp(outcome.problem);
+        const ImageBuffer& developed = outcome.image;
+        exportImage(developed, job.path, job.options, job.metadata, log);
         for (const auto& entry : log.entries()) {
             result.warnings.push_back(describe(entry));
         }
@@ -159,10 +89,11 @@ ExportResult execute(std::uint64_t id, const ExportJob& queued, GpuExport* gpu,
 
 } // namespace
 
-ExportQueue::ExportQueue(std::function<void(ExportResult)> onResult, Device device,
-                         AppSettings settings, LensDatabaseSource lensDatabase)
-    : onResult_(std::move(onResult)), device_(settings.cpuOnly ? Device::Cpu : device),
-      settings_(std::move(settings)),
+ExportQueue::ExportQueue(std::function<void(ExportResult)> onResult, DevicePolicy policy,
+                         RenderDeviceFactory factory, LensDatabaseSource lensDatabase,
+                         DeviceEnvironment environment)
+    : onResult_(std::move(onResult)), policy_(policy), factory_(std::move(factory)),
+      environment_(environment),
       lensDatabase_(lensDatabase ? std::move(lensDatabase) : systemLensDatabase()),
       worker_([this](const std::stop_token& stop) { run(stop); }) {}
 
@@ -192,10 +123,7 @@ std::size_t ExportQueue::cancelQueued() {
 void ExportQueue::run(std::stop_token stop) {
     // The device belongs to this thread: made by the first job, and destroyed
     // when this function returns, before the thread ends.
-    std::optional<GpuExport> gpu;
-    if (device_ == Device::Auto) {
-        gpu.emplace(settings_);
-    }
+    Renderer renderer(policy_, factory_, environment_);
     while (true) {
         std::optional<Pending> next;
         {
@@ -207,7 +135,7 @@ void ExportQueue::run(std::stop_token stop) {
             next = std::move(queue_.front());
             queue_.pop_front();
         }
-        ExportResult result = execute(next->id, next->job, gpu ? &*gpu : nullptr, lensDatabase_);
+        ExportResult result = execute(next->id, next->job, renderer, lensDatabase_);
         // The job's photograph is released with it, before the next wait.
         next.reset();
         try {

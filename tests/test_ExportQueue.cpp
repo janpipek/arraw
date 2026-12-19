@@ -1,4 +1,6 @@
+#include "AppSettings.h"
 #include "ExportQueue.h"
+#include "support/FakeRenderDevice.h"
 #include "support/Fixtures.h"
 #include "support/LensFixtures.h"
 #include "support/Lensfun.h"
@@ -87,7 +89,7 @@ QImage load(const std::filesystem::path& path) {
 TEST_CASE("Exports run in order and write files that load back", "[app][export][queue]") {
     const test::TempDir dir;
     Collector collector;
-    app::ExportQueue queue(collector.callback(), app::ExportQueue::Device::Cpu);
+    app::ExportQueue queue(collector.callback(), DevicePolicy{.preference = DevicePreference::Cpu});
 
     const auto png = dir.file("a.png");
     const auto tiff = dir.file("b.tif");
@@ -118,7 +120,7 @@ TEST_CASE("Exports run in order and write files that load back", "[app][export][
 TEST_CASE("An export job carries the chosen metadata", "[app][export][queue][metadata]") {
     const test::TempDir dir;
     Collector collector;
-    app::ExportQueue queue(collector.callback(), app::ExportQueue::Device::Cpu);
+    app::ExportQueue queue(collector.callback(), DevicePolicy{.preference = DevicePreference::Cpu});
 
     const auto carried = dir.file("carried.jpg");
     const auto location = dir.file("location.jpg");
@@ -153,7 +155,7 @@ TEST_CASE("An export whose metadata cannot be read succeeds and carries the warn
           "[app][export][queue][metadata]") {
     const test::TempDir dir;
     Collector collector;
-    app::ExportQueue queue(collector.callback(), app::ExportQueue::Device::Cpu);
+    app::ExportQueue queue(collector.callback(), DevicePolicy{.preference = DevicePreference::Cpu});
     const auto path = dir.file("out.jpg");
     app::ExportJob job = jobTo(path, ImageFileFormat::Jpeg);
     job.metadata = ExportMetadata{.source = dir.file("absent.dng")};
@@ -173,7 +175,7 @@ TEST_CASE("An export whose metadata cannot be read succeeds and carries the warn
 TEST_CASE("A failing export reports, and the next one still runs", "[app][export][queue]") {
     const test::TempDir dir;
     Collector collector;
-    app::ExportQueue queue(collector.callback(), app::ExportQueue::Device::Cpu);
+    app::ExportQueue queue(collector.callback(), DevicePolicy{.preference = DevicePreference::Cpu});
 
     (void)queue.enqueue(jobTo(dir.path() / "missing" / "a.png", ImageFileFormat::Png));
     (void)queue.enqueue(jobTo(dir.file("b.png"), ImageFileFormat::Png));
@@ -188,7 +190,7 @@ TEST_CASE("A failing export reports, and the next one still runs", "[app][export
 TEST_CASE("A job without a photograph fails rather than crashing", "[app][export][queue]") {
     const test::TempDir dir;
     Collector collector;
-    app::ExportQueue queue(collector.callback(), app::ExportQueue::Device::Cpu);
+    app::ExportQueue queue(collector.callback(), DevicePolicy{.preference = DevicePreference::Cpu});
     app::ExportJob job = jobTo(dir.file("a.png"), ImageFileFormat::Png);
     job.source.reset();
 
@@ -203,7 +205,8 @@ TEST_CASE("Dropping the queued jobs leaves the others", "[app][export][queue]") 
     Collector collector;
     std::size_t dropped = 0;
     {
-        app::ExportQueue queue(collector.callback(), app::ExportQueue::Device::Cpu);
+        app::ExportQueue queue(collector.callback(),
+                               DevicePolicy{.preference = DevicePreference::Cpu});
         for (int i = 0; i < 20; ++i) {
             (void)queue.enqueue(
                 jobTo(dir.file("p" + std::to_string(i) + ".png"), ImageFileFormat::Png));
@@ -221,7 +224,8 @@ TEST_CASE("Destroying a queue with jobs pending returns and leaves no partial fi
     const test::TempDir dir;
     Collector collector;
     {
-        app::ExportQueue queue(collector.callback(), app::ExportQueue::Device::Cpu);
+        app::ExportQueue queue(collector.callback(),
+                               DevicePolicy{.preference = DevicePreference::Cpu});
         for (int i = 0; i < 20; ++i) {
             (void)queue.enqueue(
                 jobTo(dir.file("p" + std::to_string(i) + ".png"), ImageFileFormat::Png));
@@ -243,8 +247,10 @@ TEST_CASE("Desktop CPU preference overrides automatic export rendering",
           "[app][export][queue][settings]") {
     const test::TempDir directory;
     Collector collector;
-    app::ExportQueue queue(collector.callback(), app::ExportQueue::Device::Auto,
-                           {.cpuOnly = true, .gpu = std::nullopt});
+    app::ExportQueue queue(
+        collector.callback(),
+        app::appDevicePolicy({.cpuOnly = true, .gpu = std::nullopt}, DeviceEnvironment{}),
+        app::appDeviceFactory({.cpuOnly = true, .gpu = std::nullopt}));
     const auto path = directory.file("cpu.png");
     queue.enqueue(jobTo(path, ImageFileFormat::Png));
     REQUIRE(collector.waitFor(1));
@@ -255,11 +261,29 @@ TEST_CASE("Desktop CPU preference overrides automatic export rendering",
     REQUIRE_FALSE(load(path).isNull());
 }
 
+TEST_CASE("A queue with a failing fake device exports on the CPU and says why in the app's words",
+          "[app][export][queue][device]") {
+    const test::TempDir directory;
+    Collector collector;
+    test::FakeDeviceControl control;
+    control.throwOnDevelop = true;
+    app::ExportQueue queue(collector.callback(), DevicePolicy{.preference = DevicePreference::Gpu},
+                           test::fakeDeviceFactory(control), {}, DeviceEnvironment{});
+    const auto path = directory.file("fallback.png");
+    queue.enqueue(jobTo(path, ImageFileFormat::Png));
+    REQUIRE(collector.waitFor(1));
+    const auto result = collector.results().front();
+    REQUIRE(result.error.empty());
+    REQUIRE_FALSE(result.onGpu);
+    REQUIRE(result.fallbackReason == "fake device failure");
+    REQUIRE_FALSE(load(path).isNull());
+}
+
 TEST_CASE("A job without a source decodes the file with the job's negative",
           "[app][export][queue][negative]") {
     const test::TempDir dir;
     Collector collector;
-    app::ExportQueue queue(collector.callback(), app::ExportQueue::Device::Cpu);
+    app::ExportQueue queue(collector.callback(), DevicePolicy{.preference = DevicePreference::Cpu});
     const std::filesystem::path input = test::fixture("bayer-detail-32x24.dng");
 
     const auto exportOf = [&](const char* name, NegativeSettings negative, bool shared) {
@@ -293,7 +317,7 @@ TEST_CASE("A job decodes a file with no mosaic as the options say, whatever the 
           "[app][export][queue][negative]") {
     const test::TempDir dir;
     Collector collector;
-    app::ExportQueue queue(collector.callback(), app::ExportQueue::Device::Cpu);
+    app::ExportQueue queue(collector.callback(), DevicePolicy{.preference = DevicePreference::Cpu});
     const std::filesystem::path input = test::fixture("testcard-61x41-srgb8.png");
 
     for (const auto& [name, demosaic] :
@@ -321,8 +345,8 @@ TEST_CASE("An export queued after a lens toggle applies the corrections, and say
     const auto raw = dir.file("frame.dng");
     std::filesystem::copy_file(test::fixture("lens-canon-32x24.dng"), raw);
     Collector collector;
-    app::ExportQueue queue(collector.callback(), app::ExportQueue::Device::Cpu, {},
-                           []() -> const LensDatabase& { return test::fixtureDatabase(); });
+    app::ExportQueue queue(collector.callback(), DevicePolicy{.preference = DevicePreference::Cpu},
+                           {}, []() -> const LensDatabase& { return test::fixtureDatabase(); });
 
     const auto exported = [&](const Photo& photo, const char* name) {
         app::ExportJob job;
@@ -383,7 +407,7 @@ TEST_CASE("A job from saved settings develops with the sidecar's state",
           "[app][export][queue][saved]") {
     const test::TempDir dir;
     Collector collector;
-    app::ExportQueue queue(collector.callback(), app::ExportQueue::Device::Cpu);
+    app::ExportQueue queue(collector.callback(), DevicePolicy{.preference = DevicePreference::Cpu});
     const std::filesystem::path plain = dir.file("plain.dng");
     const std::filesystem::path bright = dir.file("bright.dng");
     for (const auto& path : {plain, bright}) {
@@ -419,7 +443,7 @@ TEST_CASE("A job from saved settings fails on a file that is not a photograph",
           "[app][export][queue][saved]") {
     const test::TempDir dir;
     Collector collector;
-    app::ExportQueue queue(collector.callback(), app::ExportQueue::Device::Cpu);
+    app::ExportQueue queue(collector.callback(), DevicePolicy{.preference = DevicePreference::Cpu});
     app::ExportJob job;
     job.fromSaved = true;
     job.input = dir.file("missing.dng");

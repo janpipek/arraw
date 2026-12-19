@@ -268,7 +268,7 @@ TEST_CASE("The export queue renders the spots of the window's job and of a saved
     writeSidecar(openPhoto(saved).with(withSpots));
 
     ExportCollector collector;
-    app::ExportQueue queue(collector.callback(), app::ExportQueue::Device::Cpu);
+    app::ExportQueue queue(collector.callback(), DevicePolicy{.preference = DevicePreference::Cpu});
 
     app::ExportJob windowJob;
     windowJob.source = std::make_shared<const ImageBuffer>(loadImage(window));

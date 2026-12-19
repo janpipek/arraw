@@ -223,8 +223,8 @@ MainWindow::MainWindow(DebugLog& debugLog, QWidget* parent, PhotoLoader::Decoder
                   this, [this, result = std::move(result)] { showExportResult(result); },
                   Qt::QueuedConnection);
           },
-          cpuChosen(runningSettings_) ? ExportQueue::Device::Cpu : ExportQueue::Device::Auto,
-          runningSettings_, lensSource_),
+          appDevicePolicy(runningSettings_, currentDeviceEnvironment()),
+          appDeviceFactory(runningSettings_), lensSource_, currentDeviceEnvironment()),
       photoLoader_(
           ThumbnailCache(ThumbnailCache::defaultRoot()),
           [this](DecodedPhoto result) {
