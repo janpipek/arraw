@@ -9,6 +9,7 @@
 #include "SpotsPanel.h"
 #include "WhiteBalanceChoice.h"
 
+#include <BaseLooks.h>
 #include <Edits.h>
 #include <SettingDescriptors.h>
 
@@ -37,6 +38,7 @@
 #include <type_traits>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace arraw::app {
 
@@ -797,7 +799,8 @@ DevelopPanel::DevelopPanel(QWidget* parent) : QWidget(parent) {
     addGroup(buildWhiteBalanceGroup());
 
     auto* tone = new CollapsibleSection("tone", groupDisplayName(SettingGroup::Tone), this);
-    new QVBoxLayout(tone->body());
+    auto* toneLayout = new QVBoxLayout(tone->body());
+    toneLayout->addWidget(buildBaseLookRow(tone->body()));
     for (const std::string_view key : toneKeys()) {
         addRow(key, tone->body());
     }
@@ -821,12 +824,14 @@ DevelopPanel::DevelopPanel(QWidget* parent) : QWidget(parent) {
     for (const SettingSlider* row : rows_) {
         labelWidth = std::max(labelWidth, row->labelWidthHint());
     }
+    labelWidth = std::max(labelWidth, baseLookLabel_->sizeHint().width());
     labelWidth =
         std::max({labelWidth, masksPanel_->labelWidthHint(), spotsPanel_->labelWidthHint()});
     for (SettingSlider* row : rows_) {
         row->setLabelWidth(labelWidth);
     }
     lensVignetting_->setLabelWidth(labelWidth);
+    baseLookLabel_->setMinimumWidth(labelWidth);
     masksPanel_->setLabelWidth(labelWidth);
     spotsPanel_->setLabelWidth(labelWidth);
     showState(shown_, PanelContext{});
@@ -904,6 +909,7 @@ void DevelopPanel::showState(const DevelopState& state, const PanelContext& cont
     }
 
     curveEditor_->setCurves(shown_.settings.toneCurve);
+    showBaseLook(context);
     masksPanel_->showState(shown_);
     spotsPanel_->showState(shown_);
     showGeometry(shown_.settings.geometry);
@@ -990,6 +996,11 @@ bool DevelopPanel::event(QEvent* event) {
 }
 
 bool DevelopPanel::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == baseLookLabel_ && event->type() == QEvent::MouseButtonDblClick) {
+        // A reset restores the photograph's default look, as a double-click does for a slider.
+        applyBaseLook(defaultBaseLook_);
+        return true;
+    }
     const QEvent::Type type = event->type();
     if ((watched == curveEditor_ &&
          (type == QEvent::Show || type == QEvent::Hide || type == QEvent::Paint)) ||
@@ -1047,6 +1058,87 @@ void DevelopPanel::applyTreatment(bool grayscale) {
     }
     DevelopState next = shown_;
     next.settings.blackAndWhite.convertToGrayscale = grayscale;
+    finishPendingEdit();
+    emit editStarted();
+    emit stateEdited(next);
+    emit editFinished();
+}
+
+QWidget* DevelopPanel::buildBaseLookRow(QWidget* parent) {
+    baseLookRow_ = new QWidget(parent);
+    baseLookRow_->setObjectName("baseLookRow");
+    auto* rowLayout = new QHBoxLayout(baseLookRow_);
+    rowLayout->setContentsMargins(0, 0, 0, 0);
+    baseLookLabel_ = new QLabel(tr("Base look"), baseLookRow_);
+    baseLookLabel_->setObjectName("baseLookLabel");
+    baseLookLabel_->setToolTip(tr("The rendering the tone controls start from: a gain and a curve "
+                                  "under them. Double-click to reset."));
+    baseLookLabel_->installEventFilter(this);
+    baseLookCombo_ = new QComboBox(baseLookRow_);
+    baseLookCombo_->setObjectName("baseLookCombo");
+    baseLookCombo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    rowLayout->addWidget(baseLookLabel_);
+    rowLayout->addWidget(baseLookCombo_, 1);
+    connect(baseLookCombo_, &QComboBox::activated, this,
+            [this](int index) { applyBaseLook(baseLookCombo_->itemData(index).toString()); });
+    return baseLookRow_;
+}
+
+void DevelopPanel::showBaseLook(const PanelContext& context) {
+    const QString token = QString::fromStdString(shown_.settings.tone.baseLook.token);
+    defaultBaseLook_ = QString::fromStdString(context.defaults.tone.baseLook.token);
+
+    // The offered looks, and the photograph's own when it is not one of them: a superseded look
+    // stays visible on the photographs that use it, an unknown one (from a newer build) too.
+    std::vector<std::pair<QString, QString>> entries;
+    bool listed = false;
+    for (const BaseLookInfo& info : baseLooks()) {
+        const QString id =
+            QString::fromUtf8(info.id.data(), static_cast<qsizetype>(info.id.size()));
+        const QString name =
+            QString::fromUtf8(info.name.data(), static_cast<qsizetype>(info.name.size()));
+        if (info.offered) {
+            entries.emplace_back(id, name);
+            listed = listed || id == token;
+        } else if (id == token) {
+            entries.emplace_back(id, tr("%1 (superseded)").arg(name));
+            listed = true;
+        }
+    }
+    if (!listed) {
+        entries.emplace_back(token, tr("%1 (unknown to this build)").arg(token));
+    }
+
+    bool same = baseLookCombo_->count() == static_cast<int>(entries.size());
+    for (int i = 0; same && i < baseLookCombo_->count(); ++i) {
+        const auto& [id, text] = entries[static_cast<std::size_t>(i)];
+        same = baseLookCombo_->itemData(i).toString() == id && baseLookCombo_->itemText(i) == text;
+    }
+    {
+        const QSignalBlocker blocker(baseLookCombo_);
+        if (!same) {
+            baseLookCombo_->clear();
+            for (const auto& [id, text] : entries) {
+                baseLookCombo_->addItem(text, id);
+            }
+        }
+        baseLookCombo_->setCurrentIndex(baseLookCombo_->findData(token));
+    }
+    baseLookRow_->setVisible(context.raw);
+    curveEditor_->setBaseCurve(
+        context.raw ? std::optional<ToneCurve>(baseLookCurve(token.toStdString())) : std::nullopt);
+}
+
+void DevelopPanel::applyBaseLook(const QString& token) {
+    if (token.isEmpty() || token.toStdString() == shown_.settings.tone.baseLook.token) {
+        // Nothing to edit; the combo goes back to describing the settings.
+        const QSignalBlocker blocker(baseLookCombo_);
+        baseLookCombo_->setCurrentIndex(
+            baseLookCombo_->findData(QString::fromStdString(shown_.settings.tone.baseLook.token)));
+        return;
+    }
+    DevelopState next = shown_;
+    next.settings.tone.baseLook.token = token.toStdString();
     finishPendingEdit();
     emit editStarted();
     emit stateEdited(next);

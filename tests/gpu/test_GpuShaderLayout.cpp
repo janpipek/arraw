@@ -334,7 +334,9 @@ TEST_CASE("The pointwise shader's block is GpuPointwiseBlock, member for member"
                          ARRAW_MEMBER(Block, curvesRed),
                          ARRAW_MEMBER(Block, curvesGreen),
                          ARRAW_MEMBER(Block, curvesBlue),
-                         ARRAW_MEMBER(Block, padding),
+                         ARRAW_MEMBER(Block, baseCurve),
+                         ARRAW_MEMBER(Block, contrastPivot),
+                         ARRAW_MEMBER(Block, clipBandLow),
                          ARRAW_MEMBER(Block, hueShift),
                          ARRAW_MEMBER(Block, bandSaturation),
                          ARRAW_MEMBER(Block, bandLuminance),
@@ -359,8 +361,7 @@ TEST_CASE("The pointwise shader's block is GpuPointwiseBlock, member for member"
                          ARRAW_MEMBER(Block, localGlobal),
                          ARRAW_MEMBER(Block, local),
                      },
-                     // The three words before the band sets, which std140 skips by itself.
-                     {"padding"});
+                     {});
 
     // The masks: sixteen structs, each member where GpuLocalMask puts it.
     const auto block = blockOf(loadShader("develop.frag"), 1);
@@ -510,6 +511,7 @@ TEST_CASE("The shaders' step and probe numbers are the C++ enumerators", "[gpu][
                                         {"probeAfterTone", PointwiseProbe::AfterTone},
                                         {"probeAfterShoulder", PointwiseProbe::AfterShoulder},
                                         {"probeAfterCurves", PointwiseProbe::AfterCurves},
+                                        {"probeAfterBaseLook", PointwiseProbe::AfterBaseLook},
                                     },
                                     "PointwiseProbe", {"Developed"});
 }

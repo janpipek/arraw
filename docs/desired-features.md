@@ -52,7 +52,7 @@ top: turning on B&W hides the colour controls and reveals the mixer.
 | **Color** | Saturation and Vibrance, plus HSL — hue, saturation and luminance across 8 colour ranges |
 | **Black & White** | An 8-band hue mixer: each original colour is weighted into its own grey, the way a coloured filter over B&W film behaves. Not a flat desaturation |
 | **Colour Grading** | Independent hue + saturation for shadows, midtones and highlights, with Balance and Blending. Works over colour *and* B&W images |
-| **Negative** | Demosaic choice (Linear, VNG, PPG, AHD, DCB, DHT, AAHD) for a RAW. It re-decodes the file, so it is kept apart from the develop sliders; it is saved, undoable, and copied and pasted with the look |
+| **Negative** | Demosaic choice (Linear, VNG, PPG, AHD, DCB, DHT, AAHD) for a RAW. It re-decodes the file, so it is kept apart from the develop sliders; it is saved, undoable, and copied and pasted with the copied settings |
 | **Detail** | Texture, Clarity, Dehaze, Sharpen; separate Luminance noise (amount/detail) and Colour noise (strength/smoothness) reduction, both edge-aware |
 | **Geometry** | 90° rotation and flips, Straighten (±45°), Crop with aspect presets |
 | **Lens Corrections** | Profile-driven distortion, vignetting and chromatic-aberration correction, from the lensfun database, matched from the file's EXIF and recorded with the edit, off by default and for a RAW only; profiles embedded in the file are a later option |
@@ -132,7 +132,7 @@ heavy edits don't collapse saturated colours early in the chain. Practically:
 - **Develop presets** — named, *partial* bundles (e.g. just the tone curve and grain),
   saved by name and manageable in one dialog.
 - **Snapshots** — named A/B versions of an image's full develop state, stored per image, so
-  you can park a look and try another.
+  you can park a set of settings and try another.
 - **History** — every edit step in the current session, to step back to.
 
 ### Without opening the window

@@ -26,7 +26,7 @@ using SettingAccessor =
                  std::optional<UprightCropRect>& (*)(DevelopSettings&),
                  CropAspect& (*)(DevelopSettings&), ToneCurve& (*)(DevelopSettings&),
                  GrainModel& (*)(DevelopSettings&), std::uint32_t& (*)(DevelopSettings&),
-                 LuminanceNoiseFilter& (*)(DevelopSettings&)>;
+                 LuminanceNoiseFilter& (*)(DevelopSettings&), BaseLookId& (*)(DevelopSettings&)>;
 
 /// @brief Inclusive numeric limits of a setting, in its own units.
 struct SettingRange {
@@ -54,7 +54,7 @@ enum class SettingGroup {
     Presence, ///< Texture, Clarity and Dehaze, which Lightroom shows in its Basic panel.
 };
 
-/// @brief Part of a look that is copied, pasted and saved as one unit.
+/// @brief Part of copied settings that is copied, pasted and saved as one unit.
 ///
 /// Finer than ::arraw::SettingGroup: exposure is apart from the rest of Tone, the white balance
 /// apart from Saturation and Vibrance, and the vignette apart from the grain.
@@ -74,7 +74,8 @@ enum class CopySection {
     RotateAndFlip,  ///< Quarter-turn rotation, flips and straightening.
     Crop,           ///< Crop rectangle and aspect.
     Demosaic,       ///< The demosaic of the negative (ADR 049); no row of the table, a RAW only.
-    Lens, ///< The lens corrections (ADR 050); never the recorded lens. No row, a RAW only.
+    Lens,     ///< The lens corrections (ADR 050); never the recorded lens. No row, a RAW only.
+    BaseLook, ///< The base look beneath the tone controls (ADR 060); a RAW only.
 };
 
 /// @brief Stable names of the copy sections, in enumeration order, as documents and the
@@ -96,6 +97,7 @@ inline constexpr auto copySectionNames = std::to_array<std::string_view>({
     "crop",
     "demosaic",
     "lens",
+    "baseLook",
 });
 
 /// @brief Whether a setting means anything for every photograph.
@@ -104,10 +106,10 @@ enum class Applicability {
     RawOnly, ///< Needs a sensor to measure against (ADR 008).
 };
 
-/// @brief Whether a setting is part of a look, or belongs to one photograph.
+/// @brief Whether a setting is part of copied settings, or belongs to one photograph.
 enum class SettingScope {
-    /// @brief Part of the look: presets and copied settings carry it.
-    Look,
+    /// @brief Part of the copied settings: presets and copied settings carry it.
+    CopiedSettings,
 
     /// @brief The photograph's own, such as its grain seed: presets and copied settings leave
     /// it on the photograph they are applied to, and no panel shows it.
@@ -128,8 +130,8 @@ struct FieldDescriptor {
     /// @brief Panel the setting is shown in.
     SettingGroup group;
 
-    /// @brief Section of a look the setting is copied, pasted and saved with; absent for the
-    /// photograph's own settings, which no look carries.
+    /// @brief Section of copied settings the setting is copied, pasted and saved with; absent for
+    /// the photograph's own settings, which no copy carries.
     std::optional<CopySection> section;
 
     /// @brief Photographs the setting applies to.
@@ -138,9 +140,9 @@ struct FieldDescriptor {
     /// @brief Earliest pass boundary the setting changes.
     Stage affects;
 
-    /// @brief Whether the setting travels with a look; the rows of the many that do leave it
-    /// out.
-    SettingScope scope = SettingScope::Look;
+    /// @brief Whether the setting travels with copied settings; the rows of the many that do leave
+    /// it out.
+    SettingScope scope = SettingScope::CopiedSettings;
 };
 
 // Local to the table below: a captureless accessor to the leaf `path` of a
@@ -220,6 +222,9 @@ inline constexpr std::array developSettingDescriptors{
     FieldDescriptor{"filmicHighlights", ARRAW_ACCESSOR(float, tone.filmicHighlights),
                     SettingRange{noFilmicHighlights, fullFilmicHighlights}, SettingGroup::Tone,
                     CopySection::Tone, Applicability::Always, Stage::Pointwise},
+    FieldDescriptor{"baseLook", ARRAW_ACCESSOR(BaseLookId, tone.baseLook), std::nullopt,
+                    SettingGroup::Tone, CopySection::BaseLook, Applicability::RawOnly,
+                    Stage::Pointwise},
     FieldDescriptor{"texture", ARRAW_ACCESSOR(float, presence.texture),
                     SettingRange{weakestPresence, strongestPresence}, SettingGroup::Presence,
                     CopySection::Presence, Applicability::Always, Stage::Pointwise},

@@ -544,8 +544,8 @@ TEST_CASE("Lens is a copy section of the switches, never of the recorded lens",
                  .vignettingAmount = profileVignettingAmount,
                  .lateralCa = false,
                  .lens = kitLens()};
-    const Look look = lookOf(source.with(from));
-    CHECK(look.negative.lens == from.lens);
+    const CopiedSettings copiedSettings = copiedSettingsOf(source.with(from));
+    CHECK(copiedSettings.negative.lens == from.lens);
 
     Photo target = openPhoto(test::fixture("exif-32x24.dng"));
     NegativeSettings own = target.negative();
@@ -556,11 +556,11 @@ TEST_CASE("Lens is a copy section of the switches, never of the recorded lens",
     target = target.with(own);
 
     const std::vector<CopySection> sections{CopySection::Lens};
-    const AppliedLook applied = withLook(target, look, sections);
+    const AppliedCopiedSettings applied = withCopiedSettings(target, copiedSettings, sections);
     CHECK(applied.skipped.empty());
     CHECK(applied.negative.lens.distortion);
     CHECK(applied.negative.lens.vignettingAmount == profileVignettingAmount);
-    // The look says the third is off, and the section replaces all three.
+    // The copied settings say the third is off, and the section replaces all three.
     CHECK_FALSE(applied.negative.lens.lateralCa);
     // The record is per shot: the target keeps its own.
     CHECK(applied.negative.lens.lens == ownLens);
@@ -570,10 +570,10 @@ TEST_CASE("Lens is a copy section of the switches, never of the recorded lens",
 
     // Without the section nothing crosses.
     const std::vector<CopySection> exposureOnly{CopySection::Exposure};
-    CHECK(withLook(target, look, exposureOnly).negative == target.negative());
+    CHECK(withCopiedSettings(target, copiedSettings, exposureOnly).negative == target.negative());
 
     // The state-only overload cannot carry it, as for the demosaic.
-    CHECK_THROWS_AS(withLook(target.metadata(), target.state(), look, sections),
+    CHECK_THROWS_AS(withCopiedSettings(target.metadata(), target.state(), copiedSettings, sections),
                     std::invalid_argument);
 }
 
@@ -584,12 +584,12 @@ TEST_CASE("A paste records the target's own match, not the source's", "[lens][ne
     NegativeSettings from = source.negative();
     from.lens = {.distortion = true, .lens = kitLens()};
     from.lens.lens->model = "Canon EF 50mm f/1.8 STM";
-    const Look look = lookOf(source.with(from));
+    const CopiedSettings copiedSettings = copiedSettingsOf(source.with(from));
 
     // The target is the Canon fixture: its match is the kit lens, not the source's record.
     const Photo target = openPhoto(test::fixture(lensFixture));
     const std::vector<CopySection> sections{CopySection::Lens};
-    const AppliedLook applied = withLook(target, look, sections);
+    const AppliedCopiedSettings applied = withCopiedSettings(target, copiedSettings, sections);
     REQUIRE(applied.negative.lens.distortion);
     REQUIRE_FALSE(applied.negative.lens.lens);
 
@@ -607,15 +607,16 @@ TEST_CASE("Lens is skipped from a RAW to another kind, and the other way",
     on.lens.distortion = true;
     const std::vector<CopySection> sections{CopySection::Lens};
 
-    const AppliedLook toPng = withLook(png, lookOf(raw.with(on)), sections);
+    const AppliedCopiedSettings toPng =
+        withCopiedSettings(png, copiedSettingsOf(raw.with(on)), sections);
     CHECK(toPng.skipped == std::vector<CopySection>{CopySection::Lens});
     CHECK(toPng.negative == png.negative());
 
-    const AppliedLook toRaw = withLook(raw, lookOf(png), sections);
+    const AppliedCopiedSettings toRaw = withCopiedSettings(raw, copiedSettingsOf(png), sections);
     CHECK(toRaw.skipped == std::vector<CopySection>{CopySection::Lens});
 
     // Between two photographs that are not RAWs it applies to neither, and is not reported.
-    const AppliedLook between = withLook(png, lookOf(png), sections);
+    const AppliedCopiedSettings between = withCopiedSettings(png, copiedSettingsOf(png), sections);
     CHECK(between.skipped.empty());
     CHECK(between.negative == png.negative());
 }
@@ -661,10 +662,11 @@ TEST_CASE("A paste of the lens section carries the vignetting amount", "[lens][n
     const Photo source = openPhoto(test::fixture(lensFixture));
     NegativeSettings from = source.negative();
     from.lens.vignettingAmount = 60.0F;
-    const Look look = lookOf(source.with(from));
+    const CopiedSettings copiedSettings = copiedSettingsOf(source.with(from));
     const Photo target = openPhoto(test::fixture("exif-32x24.dng"));
     const std::vector<CopySection> sections{CopySection::Lens};
-    CHECK(withLook(target, look, sections).negative.lens.vignettingAmount == 60.0F);
+    CHECK(withCopiedSettings(target, copiedSettings, sections).negative.lens.vignettingAmount ==
+          60.0F);
 }
 
 TEST_CASE("A history step names the vignetting key when the amount moves",

@@ -344,9 +344,9 @@ TEST_CASE("The colour block runs after the shoulder", "[colour]") {
     const auto plan = planFor(ColorEncoding{workingEncoding}, DevelopState{settings});
     const Colour colour{6.0F, 2.0F, 0.5F};
 
-    const Colour rolled =
-        rollHighlights(plan.pointwise.shoulderKnee,
-                       shapeTone(plan.pointwise.tone, plan.pointwise.toWorking * colour));
+    const Colour rolled = rollHighlights(plan.pointwise.shoulderKnee,
+                                         shapeTone(plan.pointwise.tone, plan.pointwise.baseCurve,
+                                                   plan.pointwise.toWorking * colour));
     const Colour out = developPixel(plan.pointwise, colour);
     REQUIRE(chromaOf(out) == Approx(0.0F).margin(1e-4F));
     REQUIRE(toOklab(out).lightness == Approx(toOklab(rolled).lightness).margin(1e-4F));

@@ -81,6 +81,14 @@ TEST_CASE("An edit of one setting names it with its value", "[app][history]") {
     CHECK(textAt(model, 3).startsWith("Saturation "));
 }
 
+TEST_CASE("A change of base look names the look", "[app][history][baselook]") {
+    Built built;
+    built.then([](DevelopSettings& s) { s.tone.baseLook = BaseLookId{"standard"}; });
+    HistoryModel model;
+    model.setHistory(built.steps, 1, DevelopState{}, {}, std::nullopt);
+    CHECK(textAt(model, 1) == "Base look: Standard");
+}
+
 TEST_CASE("An edit of one setting without a number gives just its name", "[app][history]") {
     Built built;
     built.then([](DevelopSettings& s) { s.geometry.flipVertical = true; });

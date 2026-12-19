@@ -28,6 +28,7 @@ bool probeReadsCurves(PointwiseProbe probe) {
     switch (probe) {
     case PointwiseProbe::AfterMatrix:
     case PointwiseProbe::AfterExposure:
+    case PointwiseProbe::AfterBaseLook:
     case PointwiseProbe::AfterTone:
         return false;
     case PointwiseProbe::Developed:
@@ -36,6 +37,22 @@ bool probeReadsCurves(PointwiseProbe probe) {
         return true;
     }
     // An unknown probe is assumed to read them: the table costs an upload, never a wrong result.
+    return true;
+}
+
+bool probeReadsBaseCurve(PointwiseProbe probe) {
+    switch (probe) {
+    case PointwiseProbe::AfterMatrix:
+    case PointwiseProbe::AfterExposure:
+        return false;
+    case PointwiseProbe::AfterBaseLook:
+    case PointwiseProbe::AfterTone:
+    case PointwiseProbe::Developed:
+    case PointwiseProbe::AfterShoulder:
+    case PointwiseProbe::AfterCurves:
+        return true;
+    }
+    // An unknown probe is assumed to read it: the table costs an upload, never a wrong result.
     return true;
 }
 
@@ -148,6 +165,8 @@ GpuPointwiseBlock packPointwise(const PointwisePlan& plan, ImageSize source, Poi
     block.blackShift = plan.tone.blackShift;
     block.whiteShift = plan.tone.whiteShift;
     block.shapesTone = plan.tone.shapesTone ? 1U : 0U;
+    block.baseCurve = plan.baseCurve.active ? 1U : 0U;
+    block.contrastPivot = plan.tone.contrastPivot;
     // A knee no luminance reaches is how the plan says "no shoulder"; the
     // shader is told so outright rather than trusted with an infinity. The
     // shader's comparison is the CPU's `!(luminance > knee)`, so a NaN
@@ -155,6 +174,7 @@ GpuPointwiseBlock packPointwise(const PointwisePlan& plan, ImageSize source, Poi
     const bool rolls = std::isfinite(plan.shoulderKnee);
     block.rollsHighlights = rolls ? 1U : 0U;
     block.shoulderKnee = rolls ? plan.shoulderKnee : 0.0F;
+    block.clipBandLow = plan.clipBandLow;
     const ColorAdjustmentPlan& colour = plan.colorAdjustments;
     block.convertsToGrayscale = colour.convertsToGrayscale ? 1U : 0U;
     block.saturation = colour.chroma.saturation;
@@ -298,8 +318,8 @@ GpuGeometryBlock packGeometry(const GeometryPlan& plan) {
     return block;
 }
 
-ImageBuffer packToneCurves(const ToneCurvePlan& curves) {
-    ImageBuffer image({static_cast<std::uint32_t>(toneCurveSamples), 1}, workingFormat,
+ImageBuffer packToneCurves(const ToneCurvePlan& curves, const CurvePlan& baseCurve) {
+    ImageBuffer image({static_cast<std::uint32_t>(toneCurveSamples), 2}, workingFormat,
                       workingEncoding);
     const auto samples = image.samples<float>();
     for (std::size_t index = 0; index < toneCurveSamples; ++index) {
@@ -307,6 +327,7 @@ ImageBuffer packToneCurves(const ToneCurvePlan& curves) {
         samples[index * 4 + 1] = curves.red.table[index];
         samples[index * 4 + 2] = curves.green.table[index];
         samples[index * 4 + 3] = curves.blue.table[index];
+        samples[(toneCurveSamples + index) * 4] = baseCurve.table[index];
     }
     return image;
 }

@@ -128,7 +128,7 @@ void bindSnapshots(nb::module_& m) {
                          "change them.")
         .def_ro("id", &Snapshot::id, "Identity.")
         .def_ro("parent", &Snapshot::parent,
-                "Snapshot the working look was based on when this one was captured, or None.")
+                "Snapshot the working settings were based on when this one was captured, or None.")
         .def_ro("name", &Snapshot::name, "Name; not unique.")
         .def_prop_ro(
             "created", [](const Snapshot& self) { return datetimeOf(self.created); },

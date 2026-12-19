@@ -1,0 +1,207 @@
+{
+ "gains_EV_vs_A6400": {
+  "400D": -0.7599999999999976,
+  "80D": 0.0,
+  "A6400": 0.0,
+  "A6700": 0.08000000000000318,
+  "G16": -0.8999999999999977
+ },
+ "curve": {
+  "stops": [
+   -11.0,
+   -10.5,
+   -10.0,
+   -9.5,
+   -9.0,
+   -8.5,
+   -8.0,
+   -7.5,
+   -7.0,
+   -6.5,
+   -6.0,
+   -5.5,
+   -5.0,
+   -4.5,
+   -4.0,
+   -3.5,
+   -3.0,
+   -2.5,
+   -2.0,
+   -1.5,
+   -1.0,
+   -0.5,
+   0.0,
+   0.5,
+   1.0,
+   1.5,
+   2.0
+  ],
+  "Lstar": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.17,
+   1.31,
+   2.85,
+   4.86,
+   9.02,
+   16.07,
+   22.73,
+   33.26,
+   42.77,
+   53.37,
+   63.33,
+   74.01,
+   83.49,
+   91.6,
+   100.0,
+   100.0,
+   100.0,
+   100.0,
+   100.0,
+   100.0,
+   100.0
+  ]
+ },
+ "images": {
+  "DSC03443": {
+   "body": "A6400",
+   "adaptive": false,
+   "rms_body": 2.44,
+   "rms_zero": 2.44,
+   "best_gain": 0.1,
+   "rms_best": 2.03
+  },
+  "DSC04869": {
+   "body": "A6400",
+   "adaptive": false,
+   "rms_body": 1.43,
+   "rms_zero": 1.43,
+   "best_gain": -0.02,
+   "rms_best": 1.38
+  },
+  "_DSC2359": {
+   "body": "A6400",
+   "adaptive": false,
+   "rms_body": 0.57,
+   "rms_zero": 0.57,
+   "best_gain": -0.02,
+   "rms_best": 0.51
+  },
+  "_XYZ9799": {
+   "body": "A6400",
+   "adaptive": false,
+   "rms_body": 1.19,
+   "rms_zero": 1.19,
+   "best_gain": 0.04,
+   "rms_best": 1.03
+  },
+  "_XYW0937": {
+   "body": "A6400",
+   "adaptive": false,
+   "rms_body": 1.17,
+   "rms_zero": 1.17,
+   "best_gain": 0.0,
+   "rms_best": 1.17
+  },
+  "_XYW1192": {
+   "body": "A6400",
+   "adaptive": false,
+   "rms_body": 0.61,
+   "rms_zero": 0.61,
+   "best_gain": -0.02,
+   "rms_best": 0.48
+  },
+  "_A670006": {
+   "body": "A6700",
+   "adaptive": true,
+   "rms_body": 3.64,
+   "rms_zero": 4.02,
+   "best_gain": 0.1,
+   "rms_best": 3.61
+  },
+  "_A670490": {
+   "body": "A6700",
+   "adaptive": true,
+   "rms_body": 0.91,
+   "rms_zero": 1.06,
+   "best_gain": 0.06,
+   "rms_best": 0.86
+  },
+  "_A671547": {
+   "body": "A6700",
+   "adaptive": false,
+   "rms_body": 0.72,
+   "rms_zero": 1.38,
+   "best_gain": 0.08,
+   "rms_best": 0.72
+  },
+  "IMG_0770": {
+   "body": "G16",
+   "adaptive": false,
+   "rms_body": 1.63,
+   "rms_zero": 16.52,
+   "best_gain": -0.82,
+   "rms_best": 0.15
+  },
+  "IMG_3456": {
+   "body": "G16",
+   "adaptive": false,
+   "rms_body": 2.06,
+   "rms_zero": 19.14,
+   "best_gain": -0.98,
+   "rms_best": 1.37
+  },
+  "IMG_5608": {
+   "body": "G16",
+   "adaptive": false,
+   "rms_body": 1.02,
+   "rms_zero": 18.07,
+   "best_gain": -0.92,
+   "rms_best": 0.99
+  },
+  "_MG_1870": {
+   "body": "400D",
+   "adaptive": false,
+   "rms_body": 5.45,
+   "rms_zero": 13.57,
+   "best_gain": -0.76,
+   "rms_best": 5.45
+  },
+  "IMG_2579": {
+   "body": "80D",
+   "adaptive": true,
+   "rms_body": 3.42,
+   "rms_zero": 3.42,
+   "best_gain": 0.22,
+   "rms_best": 0.76
+  },
+  "IMG_2801": {
+   "body": "80D",
+   "adaptive": true,
+   "rms_body": 6.35,
+   "rms_zero": 6.35,
+   "best_gain": 0.36,
+   "rms_best": 1.47
+  },
+  "IMG_2839": {
+   "body": "80D",
+   "adaptive": true,
+   "rms_body": 5.03,
+   "rms_zero": 5.03,
+   "best_gain": 0.4,
+   "rms_best": 0.97
+  },
+  "IMG_2842": {
+   "body": "80D",
+   "adaptive": true,
+   "rms_body": 7.47,
+   "rms_zero": 7.47,
+   "best_gain": 0.38,
+   "rms_best": 1.67
+  }
+ }
+}

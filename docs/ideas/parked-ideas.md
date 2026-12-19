@@ -21,7 +21,7 @@ What bears on it:
   so values would be translated approximately, not copied. Hence "best effort".
 - The library-owned edit operations of step (a) of the roadmap, which apply a
   partial state through the compound rules, are the natural place to apply an
-  imported look.
+  imported set of settings.
 
 ## Brainstorm, not yet reviewed (2026-10-07)
 

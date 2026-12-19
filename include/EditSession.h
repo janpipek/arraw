@@ -53,7 +53,7 @@ struct HistoryStep {
     /// ::arraw::EditSession::updateNegative change it from one step to the next.
     NegativeSettings negative;
 
-    /// @brief Snapshot the working look was based on after the step, if any (ADR 056).
+    /// @brief Snapshot the working settings were based on after the step, if any (ADR 056).
     ///
     /// Beside the state and the negative, so that undo and redo return the base too.
     /// ::arraw::EditSession::createSnapshot sets it on the current step without making a new one.
@@ -424,7 +424,7 @@ public:
         return unreadable_;
     }
 
-    /// @brief Snapshot the current look is based on, if any.
+    /// @brief Snapshot the current settings are based on, if any.
     [[nodiscard]] std::optional<SnapshotId> baseSnapshot() const noexcept {
         return base_;
     }
@@ -434,7 +434,7 @@ public:
         return savedBase_;
     }
 
-    /// @brief Captures the current look as a new snapshot, written to the sidecar at once.
+    /// @brief Captures the current settings as a new snapshot, written to the sidecar at once.
     ///
     /// Blocking: the write waits up to the lock timeout and parses the sidecar, so call it, like
     /// renameSnapshot(), deleteSnapshot() and refreshSnapshots(), from the thread that owns the
@@ -460,11 +460,11 @@ public:
     /// @throws std::runtime_error, ::arraw::SidecarLockTimeout as ::arraw::addSnapshot.
     SnapshotId createSnapshot(std::string name);
 
-    /// @brief Switches the working look to a snapshot, as one undoable step.
+    /// @brief Switches the working settings to a snapshot, as one undoable step.
     ///
     /// The step carries the snapshot's exact state and negative, bypassing lens rematching, and
     /// its ID as the base; the origin is ::arraw::EditOrigin::Restore and the detail the name. It
-    /// is a step even when the rendering is unchanged, if the base differs. When both the look
+    /// is a step even when the rendering is unchanged, if the base differs. When both the settings
     /// and the base already are the snapshot's there is no step. An open edit is committed first;
     /// a new step drops what could be redone.
     /// @param id Snapshot to restore.
@@ -503,7 +503,7 @@ public:
     /// ::arraw::discardUnreadableSnapshots.
     void discardUnreadableSnapshots();
 
-    /// @brief Prepares Create from the current look, for a writer thread to carry out.
+    /// @brief Prepares Create from the current settings, for a writer thread to carry out.
     ///
     /// Pure: nothing changes in the session and nothing is read or written. The draft takes the
     /// working base as parent and records the history position for finishSnapshotWrite() to anchor
@@ -511,7 +511,7 @@ public:
     /// @param name Name of the snapshot, 1 to ::arraw::maximumSnapshotNameBytes bytes.
     /// @return The write.
     /// @throws std::logic_error if an edit is open; the caller settles the gesture first.
-    /// @throws std::invalid_argument if the name or the look is invalid.
+    /// @throws std::invalid_argument if the name or the settings are invalid.
     [[nodiscard]] SnapshotWrite prepareCreateSnapshot(std::string name) const;
 
     /// @brief Prepares Rename, for a writer thread to carry out; pure.
@@ -654,7 +654,7 @@ private:
     /// Snapshots, as last read from or written to the sidecar.
     SnapshotCollection snapshots_;
 
-    /// Snapshot the current look is based on.
+    /// Snapshot the current settings are based on.
     std::optional<SnapshotId> base_;
 
     /// Snapshot the saved recipe is based on.

@@ -819,6 +819,8 @@ TEST_CASE("While stroking only the ring and the new dabs repaint", "[app][masks]
     f.release(f.at(0.2, 0.5));
     QTest::qWait(30);
     f.press(f.at(0.2, 0.5));
+    // The press may thin the grid for the stroke, and that repaints all; the moves may not.
+    BrushFixture::turn();
     recorder.painted = {};
     // A stroke at the left edge: the right of the widget is none of its business.
     f.move(f.at(0.22, 0.5));

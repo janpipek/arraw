@@ -240,6 +240,35 @@ weights were remeasured, and the develop dock keeps every slider at least
 
 ## Next
 
+**The next step: the Base Look (user, 2026-12-08).** The default export is dark and flat because the
+default develop is a plain linear render; a Base Look (a baseline exposure and a base curve under the
+tone controls, sliders at 0) is meant to fix that. The study with all measurements, the prior art and 15
+open questions is `docs/ideas/base-look-study.md`; the architecture draft is ADR 060 (Proposed). Order:
+1. (Done 2026-12-10: ADR 060 accepted; Match Camera and DNG `BaselineExposure` deferred, no EXIF or makernote
+   compensation, target is the camera JPG alone, priority bodies A6400 and A6700, per-model baseline not for now.)
+   Settle the open points of the study (per-model baseline, "Match Camera", DNG `BaselineExposure`, the
+   target between the median and the camera) and amend ADR 060 (prior art, the joint-fit result, those
+   points); accept it.
+2. Rename `arraw::Look` to `CopiedSettings` (and `lookOf`, `withLook`, `AppliedLook`,
+   `SettingScope::Look`, Python's `with_look`), a mechanical change of about 190 occurrences before step 4
+   (decided 2026-12-08, not started).
+3. Fit "Standard" from the data (curve and per-model baselines; more RAWs wanted: other bodies, skin and
+   reds, ALO and DRO off), extending the fit to the top end with a raised-exposure render.
+4. Implement per ADR 060 (done on the base-look branch: sidecar version 4, the chain, the GPU, the CLI's
+   `--base-look`, Python's `base_look` and `base_looks()`, the panel and the curve overlay); the
+   existing edits stay Linear, new photos get Standard, Reset moves an old Linear photo to Standard.
+   Open: the CPU cost of the Pointwise pass alone and of the Contrast power at slope 1 (ADR 060 E4;
+   a whole-export figure is recorded there: about +0.85 s at 24 MP).
+5. Blown areas stay white (ADR 061, accepted and implemented 2026-12-17 on `clip-signal-impl`: `whitenClipped`
+   beside `rollHighlights`, `PointwisePlan::clipBandLow`, the shader's `clipBandLow`; a clipped RAW pixel
+   is exactly 255 at any Exposure, under Dehaze, a mask and 3000 K). Open: the vignetting limitation (a
+   corner whose lens gain is above 1 can read as saturated and whiten at a lowered Exposure; remedy now is
+   a lower vignetting amount), a per-pixel sensor white (postponed, see the ADR), a band driven by the
+   Filmic Highlights amount, the signal read after colour noise reduction (a few clipped pixels of a
+   RAW with it on miss exact white; ADR 061), and cached thumbnails (film strip and snapshots) that
+   keep the old render until the settings change, which wants an engine render version in
+   `ThumbnailCache::developedKey` and `snapshotThumbnailKey`.
+
 The order and the decisions are in `docs/ideas/architecture-roadmap.md`;
 loose ideas are in `docs/ideas/parked-ideas.md`. Of step (a), planned in
 `docs/ideas/looks-and-history-plan.md`, one step remains, after local

@@ -11,6 +11,7 @@ def test_defaults_match_cpp_defaults():
     t = s.tone
     assert (t.exposure, t.contrast, t.shadows, t.highlights, t.blacks, t.whites) == (0,) * 6
     assert t.filmic_highlights == 25.0
+    assert t.base_look == "linear"
     g = s.geometry
     assert g.rotation == arraw.QuarterTurn.NONE
     assert not g.flip_horizontal and not g.flip_vertical
@@ -359,3 +360,28 @@ def test_repr_is_readable_and_evaluable():
 )
 def test_repr_roundtrip(obj):
     assert eval(repr(obj), vars(arraw)) == obj
+
+
+def test_base_look_is_a_string_id_that_defaults_to_linear():
+    assert arraw.DevelopSettings().tone.base_look == "linear"
+    assert arraw.DevelopSettings().with_(base_look="standard").tone.base_look == "standard"
+    assert arraw.ToneSettings(base_look="standard").base_look == "standard"
+    with pytest.raises(TypeError):
+        arraw.ToneSettings(base_look=3)
+
+
+def test_with_refuses_a_look_this_build_does_not_know():
+    with pytest.raises(ValueError):
+        arraw.DevelopSettings().with_(base_look="vivid")
+    with pytest.raises(ValueError):
+        arraw.DevelopSettings().with_(base_look="Standard")
+
+
+def test_base_looks_lists_the_catalogue_oldest_first():
+    looks = arraw.base_looks()
+    assert [look.id for look in looks][:2] == ["linear", "standard"]
+    assert all(isinstance(look, arraw.BaseLookInfo) for look in looks)
+    assert {look.id: look.name for look in looks}["standard"] == "Standard"
+    assert all(look.offered for look in looks)
+    # The default for a RAW is one of the listed looks.
+    assert "standard" in {look.id for look in looks}

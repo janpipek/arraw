@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ColorSpaces.h"
+#include "ToneCurve.h"
 #include "TransferFunctions.h"
 
 #include <ColorEncoding.h>
@@ -133,9 +134,16 @@ struct TonePlan {
     /// One leaves the tone scale alone.
     float contrastSlope = 1.0F;
 
+    /// @brief The perceptual value Contrast leaves where it was.
+    ///
+    /// ::arraw::greyPivot for Linear, and the base look's image of it, `L(greyPivot)`, for a look
+    /// with a curve (ADR 060, section 2b). Carried so that a pixel under a mask can resolve its
+    /// own contrast about the same pivot (::arraw::amountsAt).
+    float contrastPivot = greyPivot;
+
     /// @brief What the raised value is multiplied by to bring grey back.
     ///
-    /// `greyPivot^(1 - contrastSlope)`, worked out once: a power law through
+    /// `contrastPivot^(1 - contrastSlope)`, worked out once: a power law through
     /// the pivot written as a multiply and a power rather than as a divide, a
     /// power and a multiply. With no contrast asked for it is exactly one, so
     /// the stage returns precisely the value it was given.
@@ -184,9 +192,10 @@ struct TonePlan {
 
 /// @brief Resolves a contrast slope into what the raised value is multiplied by.
 /// @param slope Exponent from ::arraw::contrastSlopeFor.
-/// @return `greyPivot^(1 - slope)`.
-[[nodiscard]] inline float contrastScaleFor(float slope) noexcept {
-    return std::pow(greyPivot, 1.0F - slope);
+/// @param pivot The perceptual value Contrast leaves fixed; ::arraw::greyPivot for Linear.
+/// @return `pivot^(1 - slope)`.
+[[nodiscard]] inline float contrastScaleFor(float slope, float pivot = greyPivot) noexcept {
+    return std::pow(pivot, 1.0F - slope);
 }
 
 /// @brief Resolves Shadows or Highlights into how far the region moves.
@@ -209,34 +218,44 @@ struct TonePlan {
 
 /// @brief Resolves Basic Tone into the coefficients of the chain.
 /// @param amounts Settings, finite and inside their ranges.
+/// @param pivot The perceptual value Contrast leaves fixed; ::arraw::greyPivot for Linear.
 /// @return The tone plan.
-[[nodiscard]] inline TonePlan resolveTone(const ToneAmounts& amounts) noexcept {
+[[nodiscard]] inline TonePlan resolveTone(const ToneAmounts& amounts,
+                                          float pivot = greyPivot) noexcept {
     const float slope = contrastSlopeFor(amounts.contrast);
     return {.exposureGain = exposureGainFor(amounts.exposure),
             .shapesTone = amounts.contrast != 0.0F || amounts.shadows != 0.0F ||
                           amounts.highlights != 0.0F || amounts.blacks != 0.0F ||
                           amounts.whites != 0.0F,
             .contrastSlope = slope,
-            .contrastScale = contrastScaleFor(slope),
+            .contrastPivot = pivot,
+            .contrastScale = contrastScaleFor(slope, pivot),
             .shadowShift = regionalShiftFor(amounts.shadows),
             .highlightShift = regionalShiftFor(amounts.highlights),
             .blackShift = endpointShiftFor(amounts.blacks),
             .whiteShift = endpointShiftFor(amounts.whites)};
 }
 
-/// @brief Shapes one luminance through the tone controls, in their fixed order.
+/// @brief Shapes one luminance through the base look's curve and the tone controls, in their
+/// fixed order.
 ///
-/// Contrast is a straight line in log--log through the grey pivot: monotone
-/// everywhere, never negative, and continuing smoothly past white rather than
+/// The base look's curve acts first, on the perceptual coordinate, so every control after it acts
+/// on the look's output (ADR 060, section 2b). Contrast is a straight line in log--log through the
+/// grey pivot: monotone everywhere, never negative, and continuing smoothly past white rather than
 /// flattening into it. The four regional controls are smooth windows added on
 /// top, each fading out where the next one's territory begins (ADR 013).
 /// @param tone Resolved tone controls.
+/// @param baseCurve The base look's curve; skipped when inactive.
 /// @param luminance Linear luminance to shape.
 /// @return The shaped linear luminance.
 ///
 /// Mirrored by `src/gpu/shaders/develop.frag`, which must change with it.
-[[nodiscard]] inline float shapeLuminance(const TonePlan& tone, float luminance) {
+[[nodiscard]] inline float shapeLuminance(const TonePlan& tone, const CurvePlan& baseCurve,
+                                          float luminance) {
     float value = toPerceptual(luminance);
+    if (baseCurve.active) {
+        value = evaluateCurve(baseCurve, value);
+    }
     value = tone.contrastScale * std::pow(value, tone.contrastSlope);
 
     // The global shape first, then the regions, then the ends -- each reading
@@ -266,11 +285,13 @@ inline constexpr float liftedBlackThreshold = 1.0e-20F;
 /// ADR 010 puts it. A colour with no brightness has no ratio to scale by, and
 /// takes the shaped value neutrally — which is what a lifted black is.
 /// @param tone Resolved tone controls.
+/// @param baseCurve The base look's curve; skipped when inactive.
 /// @param colour Colour in the working encoding.
 /// @return The colour with its tone shaped.
 ///
 /// Mirrored by `src/gpu/shaders/develop.frag`, which must change with it.
-[[nodiscard]] constexpr Colour shapeTone(const TonePlan& tone, Colour colour) {
+[[nodiscard]] constexpr Colour shapeTone(const TonePlan& tone, const CurvePlan& baseCurve,
+                                         Colour colour) {
     if (!tone.shapesTone) {
         return colour;
     }
@@ -279,13 +300,24 @@ inline constexpr float liftedBlackThreshold = 1.0e-20F;
                             colorspaces::workingLuminance[1] * colour[1] +
                             colorspaces::workingLuminance[2] * colour[2];
     if (!(luminance > liftedBlackThreshold)) {
-        const float lifted = shapeLuminance(tone, 0.0F);
+        const float lifted = shapeLuminance(tone, baseCurve, 0.0F);
         return {lifted, lifted, lifted};
     }
 
-    const float ratio = shapeLuminance(tone, luminance) / luminance;
+    const float ratio = shapeLuminance(tone, baseCurve, luminance) / luminance;
     return {colour[0] * ratio, colour[1] * ratio, colour[2] * ratio};
 }
+
+/// @brief The source's minimum channel at which a pixel starts to count as blown (ADR 061).
+///
+/// One stop below LibRaw's clip level of 1; the band that ends at ::arraw::clipBandHigh is one EV
+/// wide.
+inline constexpr float clipBandLowValue = 0.5F;
+
+/// @brief The source's minimum channel from which a pixel is wholly blown (ADR 061).
+///
+/// A little below 1, to absorb white levels that land a little short of it.
+inline constexpr float clipBandHigh = 0.99F;
 
 /// @brief Rolls a colour's brightest values toward white rather than clipping.
 ///
@@ -325,6 +357,34 @@ inline constexpr float liftedBlackThreshold = 1.0e-20F;
     return {rolled + chroma * (colour[0] * ratio - rolled),
             rolled + chroma * (colour[1] * ratio - rolled),
             rolled + chroma * (colour[2] * ratio - rolled)};
+}
+
+/// @brief Blends a pixel the sensor clipped to white, after the shoulder (ADR 061).
+///
+/// The clip signal is `s = smoothstep(low, high, min(source))`, from the pixel as it entered the
+/// pointwise chain, so masks, Presence, curves, Basic Tone and white balance cannot move it. The
+/// blend `colour + s * (1 - colour)` moves toward neutral white, so it never adds chroma, and a
+/// pixel with `s = 0` is returned untouched: everything more than one EV below saturation keeps
+/// ADR 010's bits.
+/// @param clipBandLow ::arraw::PointwisePlan::clipBandLow; 0 turns the blend off.
+/// @param source The pixel as it entered the chain, in the source's encoding.
+/// @param colour The developed colour after the shoulder, in the working encoding.
+/// @return The colour blended toward white by the clip signal.
+///
+/// Mirrored by `src/gpu/shaders/develop.frag`, which must change with it.
+[[nodiscard]] constexpr Colour whitenClipped(float clipBandLow, Colour source, Colour colour) {
+    if (!(clipBandLow > 0.0F)) {
+        return colour;
+    }
+    const float least = std::min({source[0], source[1], source[2]});
+    const float x =
+        std::clamp((least - clipBandLow) * (1.0F / (clipBandHigh - clipBandLow)), 0.0F, 1.0F);
+    const float s = x * x * (3.0F - 2.0F * x);
+    if (!(s > 0.0F)) {
+        return colour;
+    }
+    return {colour[0] + s * (1.0F - colour[0]), colour[1] + s * (1.0F - colour[1]),
+            colour[2] + s * (1.0F - colour[2])};
 }
 
 /// @brief Checks the tone settings are finite and clamps them into their ranges.

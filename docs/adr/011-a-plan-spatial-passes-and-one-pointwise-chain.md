@@ -290,3 +290,10 @@ checkpoints is now the engine's: `CheckpointLadder` with `resumeOrDevelop` and
 `resumeOrDevelopOnGpu` hold, search and refresh the rungs by the rule above,
 and every render runs one stage table through one driver. See
 [ADR 045](045-a-render-runs-one-stage-table-and-keeps-its-checkpoints-on-a-ladder.md).
+
+## Note, 2026-12-11 (the base look)
+
+[ADR 060](060-a-base-look-is-a-gain-and-a-curve-under-the-tone-controls.md) adds to the pointwise chain: the baseline is a gain in `toWorking`, so the order of the
+stages is unchanged, and the base curve is the first step of the perceptual block (`toPerceptual`,
+the curve, Contrast, the windows, `toLinear`). The curve-input tap, and so the histogram, includes
+the look. A look change resumes before `Stage::Pointwise`, sharing every earlier checkpoint.

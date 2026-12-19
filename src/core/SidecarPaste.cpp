@@ -8,12 +8,14 @@
 
 using namespace arraw;
 
-SidecarPaste arraw::pasteToSidecar(const std::filesystem::path& photo, const Look& look,
+SidecarPaste arraw::pasteToSidecar(const std::filesystem::path& photo,
+                                   const CopiedSettings& copiedSettings,
                                    std::span<const CopySection> sections,
                                    const LensDatabase* lensDatabase, DiagnosticLog& log,
                                    const GrainEntropy& entropy) {
     OpenDocument document = openDocument(photo, log);
-    const AppliedLook applied = withLook(document.photo, look, sections, entropy);
+    const AppliedCopiedSettings applied =
+        withCopiedSettings(document.photo, copiedSettings, sections, entropy);
     SidecarPaste result{SidecarPasteStatus::Unchanged, applied.skipped};
     // As MainWindow::pasteSettings: with no database the lens could not be recorded.
     if (lensDatabase == nullptr && applied.negative.lens.any() && !applied.negative.lens.lens &&

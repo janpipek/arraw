@@ -1,0 +1,9228 @@
+{
+ "note": "Arraw linear-render luminance (gain undone, stops = log2 Y, Y=1 is sensor white at default exposure) against camera-preview L*, per shot; filmic shoulder off; non-adaptive shots only",
+ "clip": 0.9,
+ "camera_clip_Lstar": 98.0,
+ "exposures": [
+  0,
+  1,
+  2
+ ],
+ "shots": {
+  "DSC03443": {
+   "body": "A6400",
+   "group": "primary",
+   "adaptive": false,
+   "preview_size": [
+    1616,
+    1080
+   ],
+   "adobe_rgb_preview": false,
+   "x_max_usable": -2.1852,
+   "x_max_any": -2.1852,
+   "pct_max_usable": 99.9,
+   "max_gain_mismatch_stops": 0.0002,
+   "rows": [
+    {
+     "pct": 0.1,
+     "x_stops": -8.1617,
+     "Y_default": 0.003492,
+     "Lstar": 2.17,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 0.2,
+     "x_stops": -8.0536,
+     "Y_default": 0.003764,
+     "Lstar": 2.19,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 0.5,
+     "x_stops": -7.8924,
+     "Y_default": 0.004209,
+     "Lstar": 2.47,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 1.0,
+     "x_stops": -7.7553,
+     "Y_default": 0.004628,
+     "Lstar": 2.74,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 2.0,
+     "x_stops": -7.6012,
+     "Y_default": 0.00515,
+     "Lstar": 3.02,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 3.0,
+     "x_stops": -7.5051,
+     "Y_default": 0.005505,
+     "Lstar": 3.32,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 4.0,
+     "x_stops": -7.4267,
+     "Y_default": 0.005812,
+     "Lstar": 3.62,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 5.0,
+     "x_stops": -7.3586,
+     "Y_default": 0.006093,
+     "Lstar": 3.66,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 6.0,
+     "x_stops": -7.2965,
+     "Y_default": 0.006361,
+     "Lstar": 3.97,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 7.0,
+     "x_stops": -7.2391,
+     "Y_default": 0.006619,
+     "Lstar": 4.14,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 8.0,
+     "x_stops": -7.1859,
+     "Y_default": 0.006868,
+     "Lstar": 4.32,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 9.0,
+     "x_stops": -7.1358,
+     "Y_default": 0.007111,
+     "Lstar": 4.53,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 10.0,
+     "x_stops": -7.0907,
+     "Y_default": 0.007337,
+     "Lstar": 4.68,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 11.0,
+     "x_stops": -7.0491,
+     "Y_default": 0.007551,
+     "Lstar": 4.88,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 12.0,
+     "x_stops": -7.0104,
+     "Y_default": 0.007756,
+     "Lstar": 5.06,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 13.0,
+     "x_stops": -6.9762,
+     "Y_default": 0.007943,
+     "Lstar": 5.12,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 14.0,
+     "x_stops": -6.9451,
+     "Y_default": 0.008115,
+     "Lstar": 5.44,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 15.0,
+     "x_stops": -6.9158,
+     "Y_default": 0.008282,
+     "Lstar": 5.46,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 16.0,
+     "x_stops": -6.8891,
+     "Y_default": 0.008437,
+     "Lstar": 5.68,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 17.0,
+     "x_stops": -6.8637,
+     "Y_default": 0.008586,
+     "Lstar": 5.86,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 18.0,
+     "x_stops": -6.8398,
+     "Y_default": 0.00873,
+     "Lstar": 5.86,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 19.0,
+     "x_stops": -6.8176,
+     "Y_default": 0.008865,
+     "Lstar": 5.88,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 20.0,
+     "x_stops": -6.7953,
+     "Y_default": 0.009004,
+     "Lstar": 6.11,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 21.0,
+     "x_stops": -6.7737,
+     "Y_default": 0.009139,
+     "Lstar": 6.29,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 22.0,
+     "x_stops": -6.7523,
+     "Y_default": 0.009276,
+     "Lstar": 6.32,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 23.0,
+     "x_stops": -6.7312,
+     "Y_default": 0.009413,
+     "Lstar": 6.39,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 24.0,
+     "x_stops": -6.7099,
+     "Y_default": 0.009552,
+     "Lstar": 6.55,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 25.0,
+     "x_stops": -6.6886,
+     "Y_default": 0.009695,
+     "Lstar": 6.77,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 26.0,
+     "x_stops": -6.6667,
+     "Y_default": 0.009843,
+     "Lstar": 6.82,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 27.0,
+     "x_stops": -6.6442,
+     "Y_default": 0.009998,
+     "Lstar": 7.02,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 28.0,
+     "x_stops": -6.621,
+     "Y_default": 0.01016,
+     "Lstar": 7.25,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 29.0,
+     "x_stops": -6.5968,
+     "Y_default": 0.010332,
+     "Lstar": 7.32,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 30.0,
+     "x_stops": -6.5709,
+     "Y_default": 0.010519,
+     "Lstar": 7.71,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 31.0,
+     "x_stops": -6.5427,
+     "Y_default": 0.010726,
+     "Lstar": 7.79,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 32.0,
+     "x_stops": -6.5122,
+     "Y_default": 0.010955,
+     "Lstar": 8.22,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 33.0,
+     "x_stops": -6.4797,
+     "Y_default": 0.011205,
+     "Lstar": 8.32,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 34.0,
+     "x_stops": -6.4432,
+     "Y_default": 0.011492,
+     "Lstar": 8.76,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 35.0,
+     "x_stops": -6.4048,
+     "Y_default": 0.011802,
+     "Lstar": 9.23,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 36.0,
+     "x_stops": -6.3639,
+     "Y_default": 0.012142,
+     "Lstar": 9.52,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 37.0,
+     "x_stops": -6.3238,
+     "Y_default": 0.012484,
+     "Lstar": 9.84,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 38.0,
+     "x_stops": -6.2849,
+     "Y_default": 0.012825,
+     "Lstar": 10.27,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 39.0,
+     "x_stops": -6.2472,
+     "Y_default": 0.013164,
+     "Lstar": 10.74,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 40.0,
+     "x_stops": -6.211,
+     "Y_default": 0.013499,
+     "Lstar": 10.84,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 41.0,
+     "x_stops": -6.1766,
+     "Y_default": 0.013825,
+     "Lstar": 11.26,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 42.0,
+     "x_stops": -6.1435,
+     "Y_default": 0.014146,
+     "Lstar": 11.73,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 43.0,
+     "x_stops": -6.1113,
+     "Y_default": 0.014465,
+     "Lstar": 11.83,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 44.0,
+     "x_stops": -6.0787,
+     "Y_default": 0.014796,
+     "Lstar": 12.22,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 45.0,
+     "x_stops": -6.0486,
+     "Y_default": 0.015108,
+     "Lstar": 12.71,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 46.0,
+     "x_stops": -6.0178,
+     "Y_default": 0.015433,
+     "Lstar": 12.81,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 47.0,
+     "x_stops": -5.9878,
+     "Y_default": 0.015758,
+     "Lstar": 13.2,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 48.0,
+     "x_stops": -5.9594,
+     "Y_default": 0.016071,
+     "Lstar": 13.68,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 49.0,
+     "x_stops": -5.9321,
+     "Y_default": 0.016378,
+     "Lstar": 13.79,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 50.0,
+     "x_stops": -5.905,
+     "Y_default": 0.016689,
+     "Lstar": 14.17,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 51.0,
+     "x_stops": -5.8789,
+     "Y_default": 0.016993,
+     "Lstar": 14.4,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 52.0,
+     "x_stops": -5.8536,
+     "Y_default": 0.017294,
+     "Lstar": 14.65,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 53.0,
+     "x_stops": -5.8284,
+     "Y_default": 0.017599,
+     "Lstar": 15.13,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 54.0,
+     "x_stops": -5.8035,
+     "Y_default": 0.017905,
+     "Lstar": 15.17,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 55.0,
+     "x_stops": -5.7789,
+     "Y_default": 0.018212,
+     "Lstar": 15.61,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 56.0,
+     "x_stops": -5.7543,
+     "Y_default": 0.018526,
+     "Lstar": 15.68,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 57.0,
+     "x_stops": -5.7302,
+     "Y_default": 0.018838,
+     "Lstar": 16.08,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 58.0,
+     "x_stops": -5.7061,
+     "Y_default": 0.019156,
+     "Lstar": 16.31,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 59.0,
+     "x_stops": -5.6824,
+     "Y_default": 0.019473,
+     "Lstar": 16.57,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 60.0,
+     "x_stops": -5.6586,
+     "Y_default": 0.019796,
+     "Lstar": 16.89,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 61.0,
+     "x_stops": -5.6348,
+     "Y_default": 0.020126,
+     "Lstar": 17.11,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 62.0,
+     "x_stops": -5.6109,
+     "Y_default": 0.020462,
+     "Lstar": 17.5,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 63.0,
+     "x_stops": -5.5856,
+     "Y_default": 0.020824,
+     "Lstar": 17.58,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 64.0,
+     "x_stops": -5.5603,
+     "Y_default": 0.021192,
+     "Lstar": 18.05,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 65.0,
+     "x_stops": -5.5338,
+     "Y_default": 0.021586,
+     "Lstar": 18.44,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 66.0,
+     "x_stops": -5.5063,
+     "Y_default": 0.022001,
+     "Lstar": 18.66,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 67.0,
+     "x_stops": -5.4782,
+     "Y_default": 0.022433,
+     "Lstar": 19.03,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 68.0,
+     "x_stops": -5.4499,
+     "Y_default": 0.022877,
+     "Lstar": 19.44,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 69.0,
+     "x_stops": -5.4218,
+     "Y_default": 0.023327,
+     "Lstar": 19.81,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 70.0,
+     "x_stops": -5.3941,
+     "Y_default": 0.02378,
+     "Lstar": 20.05,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 71.0,
+     "x_stops": -5.3667,
+     "Y_default": 0.024236,
+     "Lstar": 20.51,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 72.0,
+     "x_stops": -5.339,
+     "Y_default": 0.024706,
+     "Lstar": 20.83,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 73.0,
+     "x_stops": -5.3114,
+     "Y_default": 0.025183,
+     "Lstar": 21.1,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 74.0,
+     "x_stops": -5.2812,
+     "Y_default": 0.025715,
+     "Lstar": 21.43,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 75.0,
+     "x_stops": -5.2435,
+     "Y_default": 0.026397,
+     "Lstar": 21.75,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 76.0,
+     "x_stops": -5.1802,
+     "Y_default": 0.027581,
+     "Lstar": 22.2,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 77.0,
+     "x_stops": -5.0108,
+     "Y_default": 0.031017,
+     "Lstar": 23.11,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 78.0,
+     "x_stops": -4.8239,
+     "Y_default": 0.035307,
+     "Lstar": 25.63,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 79.0,
+     "x_stops": -4.6333,
+     "Y_default": 0.040293,
+     "Lstar": 28.6,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 80.0,
+     "x_stops": -4.4629,
+     "Y_default": 0.045345,
+     "Lstar": 31.89,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 81.0,
+     "x_stops": -4.322,
+     "Y_default": 0.049996,
+     "Lstar": 35.25,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 82.0,
+     "x_stops": -4.2135,
+     "Y_default": 0.053902,
+     "Lstar": 38.16,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 83.0,
+     "x_stops": -4.1192,
+     "Y_default": 0.057544,
+     "Lstar": 40.43,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 84.0,
+     "x_stops": -4.0374,
+     "Y_default": 0.060899,
+     "Lstar": 42.58,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 85.0,
+     "x_stops": -3.9607,
+     "Y_default": 0.064226,
+     "Lstar": 44.4,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 86.0,
+     "x_stops": -3.8856,
+     "Y_default": 0.067656,
+     "Lstar": 46.12,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 87.0,
+     "x_stops": -3.8091,
+     "Y_default": 0.071341,
+     "Lstar": 47.69,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 88.0,
+     "x_stops": -3.725,
+     "Y_default": 0.075623,
+     "Lstar": 49.3,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 89.0,
+     "x_stops": -3.6339,
+     "Y_default": 0.080552,
+     "Lstar": 51.12,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 90.0,
+     "x_stops": -3.5406,
+     "Y_default": 0.085936,
+     "Lstar": 52.96,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 91.0,
+     "x_stops": -3.4403,
+     "Y_default": 0.092121,
+     "Lstar": 54.9,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 92.0,
+     "x_stops": -3.319,
+     "Y_default": 0.1002,
+     "Lstar": 57.08,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 93.0,
+     "x_stops": -3.1813,
+     "Y_default": 0.11024,
+     "Lstar": 59.54,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 94.0,
+     "x_stops": -3.0374,
+     "Y_default": 0.121801,
+     "Lstar": 62.41,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 95.0,
+     "x_stops": -2.8739,
+     "Y_default": 0.136415,
+     "Lstar": 65.55,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 96.0,
+     "x_stops": -2.7266,
+     "Y_default": 0.151086,
+     "Lstar": 68.62,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 97.0,
+     "x_stops": -2.6038,
+     "Y_default": 0.164509,
+     "Lstar": 71.29,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 98.0,
+     "x_stops": -2.5073,
+     "Y_default": 0.17588,
+     "Lstar": 73.85,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 99.0,
+     "x_stops": -2.3941,
+     "Y_default": 0.190236,
+     "Lstar": 76.56,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 99.5,
+     "x_stops": -2.3099,
+     "Y_default": 0.20168,
+     "Lstar": 78.3,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 99.8,
+     "x_stops": -2.227,
+     "Y_default": 0.213609,
+     "Lstar": 79.81,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 99.9,
+     "x_stops": -2.1852,
+     "Y_default": 0.219882,
+     "Lstar": 80.48,
+     "exposure_used": 1,
+     "camera_clipped": false
+    }
+   ]
+  },
+  "DSC04869": {
+   "body": "A6400",
+   "group": "primary",
+   "adaptive": false,
+   "preview_size": [
+    1080,
+    1616
+   ],
+   "adobe_rgb_preview": false,
+   "x_max_usable": -0.5566,
+   "x_max_any": -0.5566,
+   "pct_max_usable": 99.8,
+   "max_gain_mismatch_stops": 0.0001,
+   "rows": [
+    {
+     "pct": 0.1,
+     "x_stops": -7.8665,
+     "Y_default": 0.004285,
+     "Lstar": 2.37,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 0.2,
+     "x_stops": -7.6199,
+     "Y_default": 0.005084,
+     "Lstar": 2.74,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 0.5,
+     "x_stops": -7.2639,
+     "Y_default": 0.006506,
+     "Lstar": 3.44,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 1.0,
+     "x_stops": -7.0967,
+     "Y_default": 0.007306,
+     "Lstar": 3.97,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 2.0,
+     "x_stops": -6.9374,
+     "Y_default": 0.008159,
+     "Lstar": 4.46,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 3.0,
+     "x_stops": -6.8238,
+     "Y_default": 0.008828,
+     "Lstar": 4.96,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 4.0,
+     "x_stops": -6.7377,
+     "Y_default": 0.00937,
+     "Lstar": 5.4,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 5.0,
+     "x_stops": -6.6721,
+     "Y_default": 0.009806,
+     "Lstar": 5.77,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 6.0,
+     "x_stops": -6.6215,
+     "Y_default": 0.010156,
+     "Lstar": 6.02,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 7.0,
+     "x_stops": -6.5779,
+     "Y_default": 0.010468,
+     "Lstar": 6.31,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 8.0,
+     "x_stops": -6.5364,
+     "Y_default": 0.010774,
+     "Lstar": 6.56,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 9.0,
+     "x_stops": -6.4958,
+     "Y_default": 0.011081,
+     "Lstar": 6.86,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 10.0,
+     "x_stops": -6.4556,
+     "Y_default": 0.011394,
+     "Lstar": 7.17,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 11.0,
+     "x_stops": -6.4159,
+     "Y_default": 0.011712,
+     "Lstar": 7.45,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 12.0,
+     "x_stops": -6.376,
+     "Y_default": 0.01204,
+     "Lstar": 7.88,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 13.0,
+     "x_stops": -6.3356,
+     "Y_default": 0.012382,
+     "Lstar": 8.21,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 14.0,
+     "x_stops": -6.2974,
+     "Y_default": 0.012714,
+     "Lstar": 8.59,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 15.0,
+     "x_stops": -6.2598,
+     "Y_default": 0.01305,
+     "Lstar": 8.93,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 16.0,
+     "x_stops": -6.2234,
+     "Y_default": 0.013383,
+     "Lstar": 9.18,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 17.0,
+     "x_stops": -6.1869,
+     "Y_default": 0.013726,
+     "Lstar": 9.57,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 18.0,
+     "x_stops": -6.1505,
+     "Y_default": 0.014077,
+     "Lstar": 9.89,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 19.0,
+     "x_stops": -6.1151,
+     "Y_default": 0.014427,
+     "Lstar": 10.18,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 20.0,
+     "x_stops": -6.0803,
+     "Y_default": 0.014779,
+     "Lstar": 10.57,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 21.0,
+     "x_stops": -6.0461,
+     "Y_default": 0.015134,
+     "Lstar": 10.9,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 22.0,
+     "x_stops": -6.0134,
+     "Y_default": 0.015481,
+     "Lstar": 11.19,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 23.0,
+     "x_stops": -5.9815,
+     "Y_default": 0.015827,
+     "Lstar": 11.51,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 24.0,
+     "x_stops": -5.95,
+     "Y_default": 0.016176,
+     "Lstar": 11.86,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 25.0,
+     "x_stops": -5.9199,
+     "Y_default": 0.016518,
+     "Lstar": 12.13,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 26.0,
+     "x_stops": -5.891,
+     "Y_default": 0.016852,
+     "Lstar": 12.39,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 27.0,
+     "x_stops": -5.8636,
+     "Y_default": 0.017174,
+     "Lstar": 12.69,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 28.0,
+     "x_stops": -5.8379,
+     "Y_default": 0.017484,
+     "Lstar": 12.98,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 29.0,
+     "x_stops": -5.8126,
+     "Y_default": 0.017792,
+     "Lstar": 13.27,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 30.0,
+     "x_stops": -5.7883,
+     "Y_default": 0.018094,
+     "Lstar": 13.54,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 31.0,
+     "x_stops": -5.7645,
+     "Y_default": 0.018396,
+     "Lstar": 13.76,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 32.0,
+     "x_stops": -5.7406,
+     "Y_default": 0.018702,
+     "Lstar": 14.04,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 33.0,
+     "x_stops": -5.7174,
+     "Y_default": 0.019006,
+     "Lstar": 14.24,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 34.0,
+     "x_stops": -5.6939,
+     "Y_default": 0.019318,
+     "Lstar": 14.53,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 35.0,
+     "x_stops": -5.6707,
+     "Y_default": 0.019631,
+     "Lstar": 14.75,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 36.0,
+     "x_stops": -5.6474,
+     "Y_default": 0.019951,
+     "Lstar": 15.04,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 37.0,
+     "x_stops": -5.6246,
+     "Y_default": 0.020269,
+     "Lstar": 15.27,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 38.0,
+     "x_stops": -5.6015,
+     "Y_default": 0.020596,
+     "Lstar": 15.53,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 39.0,
+     "x_stops": -5.5796,
+     "Y_default": 0.020911,
+     "Lstar": 15.81,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 40.0,
+     "x_stops": -5.5568,
+     "Y_default": 0.021244,
+     "Lstar": 16.05,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 41.0,
+     "x_stops": -5.5347,
+     "Y_default": 0.021573,
+     "Lstar": 16.33,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 42.0,
+     "x_stops": -5.5116,
+     "Y_default": 0.02192,
+     "Lstar": 16.6,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 43.0,
+     "x_stops": -5.4887,
+     "Y_default": 0.022271,
+     "Lstar": 16.88,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 44.0,
+     "x_stops": -5.4666,
+     "Y_default": 0.022614,
+     "Lstar": 17.11,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 45.0,
+     "x_stops": -5.4444,
+     "Y_default": 0.022965,
+     "Lstar": 17.38,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 46.0,
+     "x_stops": -5.4224,
+     "Y_default": 0.023319,
+     "Lstar": 17.66,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 47.0,
+     "x_stops": -5.4,
+     "Y_default": 0.023682,
+     "Lstar": 17.92,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 48.0,
+     "x_stops": -5.3773,
+     "Y_default": 0.024058,
+     "Lstar": 18.21,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 49.0,
+     "x_stops": -5.3549,
+     "Y_default": 0.024435,
+     "Lstar": 18.48,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 50.0,
+     "x_stops": -5.3318,
+     "Y_default": 0.02483,
+     "Lstar": 18.77,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 51.0,
+     "x_stops": -5.3095,
+     "Y_default": 0.025216,
+     "Lstar": 19.05,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 52.0,
+     "x_stops": -5.2876,
+     "Y_default": 0.025602,
+     "Lstar": 19.34,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 53.0,
+     "x_stops": -5.2652,
+     "Y_default": 0.026002,
+     "Lstar": 19.64,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 54.0,
+     "x_stops": -5.2425,
+     "Y_default": 0.026414,
+     "Lstar": 19.9,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 55.0,
+     "x_stops": -5.2198,
+     "Y_default": 0.026833,
+     "Lstar": 20.2,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 56.0,
+     "x_stops": -5.1962,
+     "Y_default": 0.027276,
+     "Lstar": 20.51,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 57.0,
+     "x_stops": -5.173,
+     "Y_default": 0.027718,
+     "Lstar": 20.79,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 58.0,
+     "x_stops": -5.1501,
+     "Y_default": 0.028162,
+     "Lstar": 21.09,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 59.0,
+     "x_stops": -5.1275,
+     "Y_default": 0.028607,
+     "Lstar": 21.42,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 60.0,
+     "x_stops": -5.1042,
+     "Y_default": 0.029073,
+     "Lstar": 21.71,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 61.0,
+     "x_stops": -5.0801,
+     "Y_default": 0.029561,
+     "Lstar": 22.05,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 62.0,
+     "x_stops": -5.0564,
+     "Y_default": 0.030051,
+     "Lstar": 22.37,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 63.0,
+     "x_stops": -5.032,
+     "Y_default": 0.030564,
+     "Lstar": 22.72,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 64.0,
+     "x_stops": -5.007,
+     "Y_default": 0.0311,
+     "Lstar": 23.09,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 65.0,
+     "x_stops": -4.9808,
+     "Y_default": 0.031668,
+     "Lstar": 23.45,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 66.0,
+     "x_stops": -4.9536,
+     "Y_default": 0.032271,
+     "Lstar": 23.86,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 67.0,
+     "x_stops": -4.9252,
+     "Y_default": 0.032913,
+     "Lstar": 24.25,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 68.0,
+     "x_stops": -4.8963,
+     "Y_default": 0.033579,
+     "Lstar": 24.67,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 69.0,
+     "x_stops": -4.8659,
+     "Y_default": 0.034294,
+     "Lstar": 25.1,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 70.0,
+     "x_stops": -4.8355,
+     "Y_default": 0.035025,
+     "Lstar": 25.56,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 71.0,
+     "x_stops": -4.8042,
+     "Y_default": 0.035792,
+     "Lstar": 26.03,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 72.0,
+     "x_stops": -4.7733,
+     "Y_default": 0.036568,
+     "Lstar": 26.5,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 73.0,
+     "x_stops": -4.7397,
+     "Y_default": 0.037429,
+     "Lstar": 27.02,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 74.0,
+     "x_stops": -4.7062,
+     "Y_default": 0.038309,
+     "Lstar": 27.53,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 75.0,
+     "x_stops": -4.6716,
+     "Y_default": 0.039239,
+     "Lstar": 28.1,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 76.0,
+     "x_stops": -4.6354,
+     "Y_default": 0.040235,
+     "Lstar": 28.68,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 77.0,
+     "x_stops": -4.5995,
+     "Y_default": 0.041249,
+     "Lstar": 29.32,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 78.0,
+     "x_stops": -4.5617,
+     "Y_default": 0.042344,
+     "Lstar": 29.98,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 79.0,
+     "x_stops": -4.5192,
+     "Y_default": 0.043611,
+     "Lstar": 30.75,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 80.0,
+     "x_stops": -4.4738,
+     "Y_default": 0.045004,
+     "Lstar": 31.62,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 81.0,
+     "x_stops": -4.4248,
+     "Y_default": 0.046558,
+     "Lstar": 32.56,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 82.0,
+     "x_stops": -4.3717,
+     "Y_default": 0.048304,
+     "Lstar": 33.6,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 83.0,
+     "x_stops": -4.3167,
+     "Y_default": 0.050182,
+     "Lstar": 34.69,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 84.0,
+     "x_stops": -4.2574,
+     "Y_default": 0.052286,
+     "Lstar": 35.95,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 85.0,
+     "x_stops": -4.1918,
+     "Y_default": 0.054719,
+     "Lstar": 37.29,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 86.0,
+     "x_stops": -4.1232,
+     "Y_default": 0.057385,
+     "Lstar": 38.72,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 87.0,
+     "x_stops": -4.0472,
+     "Y_default": 0.060486,
+     "Lstar": 40.34,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 88.0,
+     "x_stops": -3.9642,
+     "Y_default": 0.064069,
+     "Lstar": 42.17,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 89.0,
+     "x_stops": -3.8709,
+     "Y_default": 0.068349,
+     "Lstar": 44.24,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 90.0,
+     "x_stops": -3.7641,
+     "Y_default": 0.073605,
+     "Lstar": 46.61,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 91.0,
+     "x_stops": -3.6339,
+     "Y_default": 0.080554,
+     "Lstar": 49.3,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 92.0,
+     "x_stops": -3.4826,
+     "Y_default": 0.089463,
+     "Lstar": 52.28,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 93.0,
+     "x_stops": -3.307,
+     "Y_default": 0.101043,
+     "Lstar": 55.6,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 94.0,
+     "x_stops": -3.092,
+     "Y_default": 0.117275,
+     "Lstar": 59.98,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 95.0,
+     "x_stops": -2.8319,
+     "Y_default": 0.14045,
+     "Lstar": 65.62,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 96.0,
+     "x_stops": -2.5046,
+     "Y_default": 0.176212,
+     "Lstar": 72.15,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 97.0,
+     "x_stops": -2.1719,
+     "Y_default": 0.221914,
+     "Lstar": 78.31,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 98.0,
+     "x_stops": -1.8032,
+     "Y_default": 0.286541,
+     "Lstar": 84.39,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 99.0,
+     "x_stops": -1.2945,
+     "Y_default": 0.407667,
+     "Lstar": 91.59,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 99.5,
+     "x_stops": -0.9703,
+     "Y_default": 0.510383,
+     "Lstar": 94.82,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 99.8,
+     "x_stops": -0.5566,
+     "Y_default": 0.679903,
+     "Lstar": 96.88,
+     "exposure_used": 0,
+     "camera_clipped": false
+    }
+   ]
+  },
+  "_DSC2359": {
+   "body": "A6400",
+   "group": "primary",
+   "adaptive": false,
+   "preview_size": [
+    1080,
+    1088
+   ],
+   "adobe_rgb_preview": true,
+   "x_max_usable": -2.0906,
+   "x_max_any": -2.0906,
+   "pct_max_usable": 99.9,
+   "max_gain_mismatch_stops": 0.0002,
+   "rows": [
+    {
+     "pct": 0.1,
+     "x_stops": -7.5859,
+     "Y_default": 0.005205,
+     "Lstar": 0.87,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 0.2,
+     "x_stops": -7.4781,
+     "Y_default": 0.005609,
+     "Lstar": 1.03,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 0.5,
+     "x_stops": -7.2902,
+     "Y_default": 0.006389,
+     "Lstar": 1.34,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 1.0,
+     "x_stops": -7.1102,
+     "Y_default": 0.007238,
+     "Lstar": 1.78,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 2.0,
+     "x_stops": -6.8904,
+     "Y_default": 0.008429,
+     "Lstar": 2.39,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 3.0,
+     "x_stops": -6.746,
+     "Y_default": 0.009317,
+     "Lstar": 3.0,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 4.0,
+     "x_stops": -6.6391,
+     "Y_default": 0.010033,
+     "Lstar": 3.47,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 5.0,
+     "x_stops": -6.5492,
+     "Y_default": 0.010678,
+     "Lstar": 3.95,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 6.0,
+     "x_stops": -6.4712,
+     "Y_default": 0.011272,
+     "Lstar": 4.54,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 7.0,
+     "x_stops": -6.4017,
+     "Y_default": 0.011828,
+     "Lstar": 5.01,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 8.0,
+     "x_stops": -6.3367,
+     "Y_default": 0.012373,
+     "Lstar": 5.48,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 9.0,
+     "x_stops": -6.2756,
+     "Y_default": 0.012908,
+     "Lstar": 5.99,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 10.0,
+     "x_stops": -6.2167,
+     "Y_default": 0.013446,
+     "Lstar": 6.51,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 11.0,
+     "x_stops": -6.1601,
+     "Y_default": 0.013984,
+     "Lstar": 7.12,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 12.0,
+     "x_stops": -6.1054,
+     "Y_default": 0.014524,
+     "Lstar": 7.75,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 13.0,
+     "x_stops": -6.0497,
+     "Y_default": 0.015095,
+     "Lstar": 8.37,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 14.0,
+     "x_stops": -5.9929,
+     "Y_default": 0.015702,
+     "Lstar": 9.03,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 15.0,
+     "x_stops": -5.9361,
+     "Y_default": 0.016332,
+     "Lstar": 9.79,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 16.0,
+     "x_stops": -5.8746,
+     "Y_default": 0.017044,
+     "Lstar": 10.58,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 17.0,
+     "x_stops": -5.8097,
+     "Y_default": 0.017829,
+     "Lstar": 11.32,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 18.0,
+     "x_stops": -5.7418,
+     "Y_default": 0.018688,
+     "Lstar": 12.26,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 19.0,
+     "x_stops": -5.6715,
+     "Y_default": 0.019621,
+     "Lstar": 13.15,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 20.0,
+     "x_stops": -5.597,
+     "Y_default": 0.020661,
+     "Lstar": 14.1,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 21.0,
+     "x_stops": -5.5206,
+     "Y_default": 0.021784,
+     "Lstar": 15.18,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 22.0,
+     "x_stops": -5.4388,
+     "Y_default": 0.023055,
+     "Lstar": 16.34,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 23.0,
+     "x_stops": -5.3559,
+     "Y_default": 0.024419,
+     "Lstar": 17.5,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 24.0,
+     "x_stops": -5.2712,
+     "Y_default": 0.025894,
+     "Lstar": 18.76,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 25.0,
+     "x_stops": -5.1911,
+     "Y_default": 0.027374,
+     "Lstar": 19.96,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 26.0,
+     "x_stops": -5.116,
+     "Y_default": 0.028836,
+     "Lstar": 21.1,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 27.0,
+     "x_stops": -5.0441,
+     "Y_default": 0.030308,
+     "Lstar": 22.28,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 28.0,
+     "x_stops": -4.9791,
+     "Y_default": 0.031706,
+     "Lstar": 23.35,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 29.0,
+     "x_stops": -4.9164,
+     "Y_default": 0.033115,
+     "Lstar": 24.43,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 30.0,
+     "x_stops": -4.8558,
+     "Y_default": 0.034535,
+     "Lstar": 25.44,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 31.0,
+     "x_stops": -4.7986,
+     "Y_default": 0.035932,
+     "Lstar": 26.43,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 32.0,
+     "x_stops": -4.7461,
+     "Y_default": 0.037264,
+     "Lstar": 27.39,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 33.0,
+     "x_stops": -4.6974,
+     "Y_default": 0.038543,
+     "Lstar": 28.31,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 34.0,
+     "x_stops": -4.6515,
+     "Y_default": 0.03979,
+     "Lstar": 29.19,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 35.0,
+     "x_stops": -4.6072,
+     "Y_default": 0.041028,
+     "Lstar": 30.06,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 36.0,
+     "x_stops": -4.5651,
+     "Y_default": 0.042244,
+     "Lstar": 30.89,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 37.0,
+     "x_stops": -4.5261,
+     "Y_default": 0.043401,
+     "Lstar": 31.65,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 38.0,
+     "x_stops": -4.4884,
+     "Y_default": 0.044552,
+     "Lstar": 32.38,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 39.0,
+     "x_stops": -4.4526,
+     "Y_default": 0.045669,
+     "Lstar": 33.15,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 40.0,
+     "x_stops": -4.418,
+     "Y_default": 0.046778,
+     "Lstar": 33.83,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 41.0,
+     "x_stops": -4.3855,
+     "Y_default": 0.047843,
+     "Lstar": 34.57,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 42.0,
+     "x_stops": -4.3551,
+     "Y_default": 0.048864,
+     "Lstar": 35.18,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 43.0,
+     "x_stops": -4.3258,
+     "Y_default": 0.049867,
+     "Lstar": 35.86,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 44.0,
+     "x_stops": -4.2983,
+     "Y_default": 0.050824,
+     "Lstar": 36.44,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 45.0,
+     "x_stops": -4.2722,
+     "Y_default": 0.051752,
+     "Lstar": 37.09,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 46.0,
+     "x_stops": -4.2468,
+     "Y_default": 0.052675,
+     "Lstar": 37.64,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 47.0,
+     "x_stops": -4.2226,
+     "Y_default": 0.053563,
+     "Lstar": 38.21,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 48.0,
+     "x_stops": -4.1992,
+     "Y_default": 0.05444,
+     "Lstar": 38.65,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 49.0,
+     "x_stops": -4.1768,
+     "Y_default": 0.055292,
+     "Lstar": 39.24,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 50.0,
+     "x_stops": -4.1554,
+     "Y_default": 0.056117,
+     "Lstar": 39.75,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 51.0,
+     "x_stops": -4.1346,
+     "Y_default": 0.056932,
+     "Lstar": 40.18,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 52.0,
+     "x_stops": -4.1138,
+     "Y_default": 0.057761,
+     "Lstar": 40.68,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 53.0,
+     "x_stops": -4.094,
+     "Y_default": 0.058557,
+     "Lstar": 41.13,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 54.0,
+     "x_stops": -4.0745,
+     "Y_default": 0.059353,
+     "Lstar": 41.56,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 55.0,
+     "x_stops": -4.0553,
+     "Y_default": 0.060151,
+     "Lstar": 41.99,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 56.0,
+     "x_stops": -4.036,
+     "Y_default": 0.060959,
+     "Lstar": 42.42,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 57.0,
+     "x_stops": -4.0175,
+     "Y_default": 0.061745,
+     "Lstar": 42.84,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 58.0,
+     "x_stops": -3.9989,
+     "Y_default": 0.062549,
+     "Lstar": 43.26,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 59.0,
+     "x_stops": -3.9804,
+     "Y_default": 0.063354,
+     "Lstar": 43.65,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 60.0,
+     "x_stops": -3.962,
+     "Y_default": 0.06417,
+     "Lstar": 44.04,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 61.0,
+     "x_stops": -3.9434,
+     "Y_default": 0.064999,
+     "Lstar": 44.47,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 62.0,
+     "x_stops": -3.9246,
+     "Y_default": 0.065852,
+     "Lstar": 44.89,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 63.0,
+     "x_stops": -3.9054,
+     "Y_default": 0.066736,
+     "Lstar": 45.31,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 64.0,
+     "x_stops": -3.8865,
+     "Y_default": 0.067615,
+     "Lstar": 45.73,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 65.0,
+     "x_stops": -3.8668,
+     "Y_default": 0.068543,
+     "Lstar": 46.15,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 66.0,
+     "x_stops": -3.8467,
+     "Y_default": 0.069507,
+     "Lstar": 46.57,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 67.0,
+     "x_stops": -3.8258,
+     "Y_default": 0.070521,
+     "Lstar": 46.98,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 68.0,
+     "x_stops": -3.8032,
+     "Y_default": 0.071636,
+     "Lstar": 47.46,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 69.0,
+     "x_stops": -3.7791,
+     "Y_default": 0.07284,
+     "Lstar": 48.02,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 70.0,
+     "x_stops": -3.7516,
+     "Y_default": 0.074242,
+     "Lstar": 48.47,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 71.0,
+     "x_stops": -3.7219,
+     "Y_default": 0.075788,
+     "Lstar": 49.08,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 72.0,
+     "x_stops": -3.6874,
+     "Y_default": 0.077621,
+     "Lstar": 49.7,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 73.0,
+     "x_stops": -3.6474,
+     "Y_default": 0.079805,
+     "Lstar": 50.48,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 74.0,
+     "x_stops": -3.5984,
+     "Y_default": 0.082559,
+     "Lstar": 51.32,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 75.0,
+     "x_stops": -3.5364,
+     "Y_default": 0.086187,
+     "Lstar": 52.38,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 76.0,
+     "x_stops": -3.4581,
+     "Y_default": 0.090993,
+     "Lstar": 53.7,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 77.0,
+     "x_stops": -3.3568,
+     "Y_default": 0.097615,
+     "Lstar": 55.36,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 78.0,
+     "x_stops": -3.233,
+     "Y_default": 0.106359,
+     "Lstar": 57.56,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 79.0,
+     "x_stops": -3.1203,
+     "Y_default": 0.115003,
+     "Lstar": 59.97,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 80.0,
+     "x_stops": -2.9806,
+     "Y_default": 0.126689,
+     "Lstar": 62.36,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 81.0,
+     "x_stops": -2.8109,
+     "Y_default": 0.142508,
+     "Lstar": 65.42,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 82.0,
+     "x_stops": -2.6807,
+     "Y_default": 0.155966,
+     "Lstar": 69.31,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 83.0,
+     "x_stops": -2.6321,
+     "Y_default": 0.161308,
+     "Lstar": 71.29,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 84.0,
+     "x_stops": -2.5747,
+     "Y_default": 0.167851,
+     "Lstar": 72.1,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 85.0,
+     "x_stops": -2.526,
+     "Y_default": 0.173615,
+     "Lstar": 73.25,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 86.0,
+     "x_stops": -2.4909,
+     "Y_default": 0.177893,
+     "Lstar": 74.05,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 87.0,
+     "x_stops": -2.4649,
+     "Y_default": 0.181126,
+     "Lstar": 74.78,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 88.0,
+     "x_stops": -2.4453,
+     "Y_default": 0.183608,
+     "Lstar": 75.15,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 89.0,
+     "x_stops": -2.4257,
+     "Y_default": 0.186123,
+     "Lstar": 75.51,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 90.0,
+     "x_stops": -2.4052,
+     "Y_default": 0.188779,
+     "Lstar": 75.88,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 91.0,
+     "x_stops": -2.3825,
+     "Y_default": 0.191774,
+     "Lstar": 76.24,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 92.0,
+     "x_stops": -2.3556,
+     "Y_default": 0.195391,
+     "Lstar": 76.74,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 93.0,
+     "x_stops": -2.324,
+     "Y_default": 0.199715,
+     "Lstar": 77.32,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 94.0,
+     "x_stops": -2.2959,
+     "Y_default": 0.203647,
+     "Lstar": 77.83,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 95.0,
+     "x_stops": -2.2685,
+     "Y_default": 0.20755,
+     "Lstar": 78.35,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 96.0,
+     "x_stops": -2.248,
+     "Y_default": 0.210519,
+     "Lstar": 78.74,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 97.0,
+     "x_stops": -2.2325,
+     "Y_default": 0.212794,
+     "Lstar": 78.93,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 98.0,
+     "x_stops": -2.2106,
+     "Y_default": 0.216051,
+     "Lstar": 79.37,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 99.0,
+     "x_stops": -2.1818,
+     "Y_default": 0.220402,
+     "Lstar": 79.84,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 99.5,
+     "x_stops": -2.1517,
+     "Y_default": 0.225046,
+     "Lstar": 80.14,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 99.8,
+     "x_stops": -2.113,
+     "Y_default": 0.231159,
+     "Lstar": 80.74,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 99.9,
+     "x_stops": -2.0906,
+     "Y_default": 0.234777,
+     "Lstar": 81.1,
+     "exposure_used": 1,
+     "camera_clipped": false
+    }
+   ]
+  },
+  "_XYZ9799": {
+   "body": "A6400",
+   "group": "primary",
+   "adaptive": false,
+   "preview_size": [
+    1088,
+    1080
+   ],
+   "adobe_rgb_preview": true,
+   "x_max_usable": -0.5577,
+   "x_max_any": -0.5577,
+   "pct_max_usable": 99.9,
+   "max_gain_mismatch_stops": 0.0001,
+   "rows": [
+    {
+     "pct": 0.1,
+     "x_stops": -7.5653,
+     "Y_default": 0.00528,
+     "Lstar": 0.94,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 0.2,
+     "x_stops": -7.392,
+     "Y_default": 0.005954,
+     "Lstar": 1.22,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 0.5,
+     "x_stops": -7.1414,
+     "Y_default": 0.007083,
+     "Lstar": 1.7,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 1.0,
+     "x_stops": -6.9035,
+     "Y_default": 0.008353,
+     "Lstar": 2.39,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 2.0,
+     "x_stops": -6.5742,
+     "Y_default": 0.010495,
+     "Lstar": 3.91,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 3.0,
+     "x_stops": -6.3498,
+     "Y_default": 0.012261,
+     "Lstar": 5.57,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 4.0,
+     "x_stops": -6.1763,
+     "Y_default": 0.013827,
+     "Lstar": 7.23,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 5.0,
+     "x_stops": -6.0415,
+     "Y_default": 0.015182,
+     "Lstar": 8.83,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 6.0,
+     "x_stops": -5.9339,
+     "Y_default": 0.016357,
+     "Lstar": 10.25,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 7.0,
+     "x_stops": -5.8479,
+     "Y_default": 0.017363,
+     "Lstar": 11.5,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 8.0,
+     "x_stops": -5.7751,
+     "Y_default": 0.018261,
+     "Lstar": 12.54,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 9.0,
+     "x_stops": -5.7116,
+     "Y_default": 0.019082,
+     "Lstar": 13.48,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 10.0,
+     "x_stops": -5.6597,
+     "Y_default": 0.019782,
+     "Lstar": 14.36,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 11.0,
+     "x_stops": -5.6178,
+     "Y_default": 0.020365,
+     "Lstar": 15.1,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 12.0,
+     "x_stops": -5.5804,
+     "Y_default": 0.020899,
+     "Lstar": 15.75,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 13.0,
+     "x_stops": -5.5449,
+     "Y_default": 0.02142,
+     "Lstar": 16.3,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 14.0,
+     "x_stops": -5.5105,
+     "Y_default": 0.021937,
+     "Lstar": 16.78,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 15.0,
+     "x_stops": -5.478,
+     "Y_default": 0.022437,
+     "Lstar": 17.24,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 16.0,
+     "x_stops": -5.4487,
+     "Y_default": 0.022898,
+     "Lstar": 17.75,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 17.0,
+     "x_stops": -5.423,
+     "Y_default": 0.023309,
+     "Lstar": 18.22,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 18.0,
+     "x_stops": -5.3999,
+     "Y_default": 0.023685,
+     "Lstar": 18.62,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 19.0,
+     "x_stops": -5.3783,
+     "Y_default": 0.024042,
+     "Lstar": 18.97,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 20.0,
+     "x_stops": -5.3581,
+     "Y_default": 0.024381,
+     "Lstar": 19.29,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 21.0,
+     "x_stops": -5.339,
+     "Y_default": 0.024706,
+     "Lstar": 19.6,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 22.0,
+     "x_stops": -5.3204,
+     "Y_default": 0.025027,
+     "Lstar": 19.9,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 23.0,
+     "x_stops": -5.3023,
+     "Y_default": 0.025342,
+     "Lstar": 20.16,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 24.0,
+     "x_stops": -5.2849,
+     "Y_default": 0.02565,
+     "Lstar": 20.45,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 25.0,
+     "x_stops": -5.2673,
+     "Y_default": 0.025965,
+     "Lstar": 20.7,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 26.0,
+     "x_stops": -5.2498,
+     "Y_default": 0.026281,
+     "Lstar": 20.95,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 27.0,
+     "x_stops": -5.2326,
+     "Y_default": 0.026596,
+     "Lstar": 21.19,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 28.0,
+     "x_stops": -5.214,
+     "Y_default": 0.026941,
+     "Lstar": 21.44,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 29.0,
+     "x_stops": -5.1951,
+     "Y_default": 0.027297,
+     "Lstar": 21.65,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 30.0,
+     "x_stops": -5.1749,
+     "Y_default": 0.027682,
+     "Lstar": 21.92,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 31.0,
+     "x_stops": -5.1531,
+     "Y_default": 0.028103,
+     "Lstar": 22.15,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 32.0,
+     "x_stops": -5.1296,
+     "Y_default": 0.028564,
+     "Lstar": 22.41,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 33.0,
+     "x_stops": -5.1052,
+     "Y_default": 0.029052,
+     "Lstar": 22.68,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 34.0,
+     "x_stops": -5.0784,
+     "Y_default": 0.029597,
+     "Lstar": 22.99,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 35.0,
+     "x_stops": -5.0512,
+     "Y_default": 0.030161,
+     "Lstar": 23.31,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 36.0,
+     "x_stops": -5.0217,
+     "Y_default": 0.030783,
+     "Lstar": 23.65,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 37.0,
+     "x_stops": -4.9921,
+     "Y_default": 0.031422,
+     "Lstar": 24.05,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 38.0,
+     "x_stops": -4.9611,
+     "Y_default": 0.032104,
+     "Lstar": 24.43,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 39.0,
+     "x_stops": -4.9287,
+     "Y_default": 0.032833,
+     "Lstar": 24.86,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 40.0,
+     "x_stops": -4.8958,
+     "Y_default": 0.033592,
+     "Lstar": 25.29,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 41.0,
+     "x_stops": -4.8632,
+     "Y_default": 0.034357,
+     "Lstar": 25.76,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 42.0,
+     "x_stops": -4.831,
+     "Y_default": 0.035135,
+     "Lstar": 26.23,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 43.0,
+     "x_stops": -4.7987,
+     "Y_default": 0.03593,
+     "Lstar": 26.73,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 44.0,
+     "x_stops": -4.7675,
+     "Y_default": 0.036714,
+     "Lstar": 27.23,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 45.0,
+     "x_stops": -4.7361,
+     "Y_default": 0.037522,
+     "Lstar": 27.75,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 46.0,
+     "x_stops": -4.7031,
+     "Y_default": 0.038391,
+     "Lstar": 28.35,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 47.0,
+     "x_stops": -4.6701,
+     "Y_default": 0.039279,
+     "Lstar": 28.92,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 48.0,
+     "x_stops": -4.6375,
+     "Y_default": 0.040177,
+     "Lstar": 29.47,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 49.0,
+     "x_stops": -4.6052,
+     "Y_default": 0.041087,
+     "Lstar": 30.08,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 50.0,
+     "x_stops": -4.5722,
+     "Y_default": 0.042036,
+     "Lstar": 30.74,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 51.0,
+     "x_stops": -4.5405,
+     "Y_default": 0.042972,
+     "Lstar": 31.3,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 52.0,
+     "x_stops": -4.5086,
+     "Y_default": 0.043932,
+     "Lstar": 31.95,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 53.0,
+     "x_stops": -4.4776,
+     "Y_default": 0.044885,
+     "Lstar": 32.62,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 54.0,
+     "x_stops": -4.4457,
+     "Y_default": 0.045889,
+     "Lstar": 33.27,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 55.0,
+     "x_stops": -4.4135,
+     "Y_default": 0.046926,
+     "Lstar": 33.95,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 56.0,
+     "x_stops": -4.381,
+     "Y_default": 0.047994,
+     "Lstar": 34.56,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 57.0,
+     "x_stops": -4.3493,
+     "Y_default": 0.049059,
+     "Lstar": 35.3,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 58.0,
+     "x_stops": -4.3169,
+     "Y_default": 0.050176,
+     "Lstar": 35.98,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 59.0,
+     "x_stops": -4.285,
+     "Y_default": 0.051295,
+     "Lstar": 36.72,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 60.0,
+     "x_stops": -4.2541,
+     "Y_default": 0.052406,
+     "Lstar": 37.49,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 61.0,
+     "x_stops": -4.2235,
+     "Y_default": 0.05353,
+     "Lstar": 38.21,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 62.0,
+     "x_stops": -4.1947,
+     "Y_default": 0.054611,
+     "Lstar": 38.95,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 63.0,
+     "x_stops": -4.1673,
+     "Y_default": 0.055656,
+     "Lstar": 39.72,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 64.0,
+     "x_stops": -4.1414,
+     "Y_default": 0.056664,
+     "Lstar": 40.37,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 65.0,
+     "x_stops": -4.116,
+     "Y_default": 0.057673,
+     "Lstar": 41.05,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 66.0,
+     "x_stops": -4.0915,
+     "Y_default": 0.058658,
+     "Lstar": 41.67,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 67.0,
+     "x_stops": -4.0676,
+     "Y_default": 0.059639,
+     "Lstar": 42.3,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 68.0,
+     "x_stops": -4.0445,
+     "Y_default": 0.060603,
+     "Lstar": 42.83,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 69.0,
+     "x_stops": -4.0219,
+     "Y_default": 0.061557,
+     "Lstar": 43.4,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 70.0,
+     "x_stops": -3.9985,
+     "Y_default": 0.062563,
+     "Lstar": 44.01,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 71.0,
+     "x_stops": -3.9745,
+     "Y_default": 0.063613,
+     "Lstar": 44.56,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 72.0,
+     "x_stops": -3.9501,
+     "Y_default": 0.0647,
+     "Lstar": 45.22,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 73.0,
+     "x_stops": -3.9248,
+     "Y_default": 0.065844,
+     "Lstar": 45.87,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 74.0,
+     "x_stops": -3.8988,
+     "Y_default": 0.067042,
+     "Lstar": 46.57,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 75.0,
+     "x_stops": -3.8722,
+     "Y_default": 0.068287,
+     "Lstar": 47.27,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 76.0,
+     "x_stops": -3.8453,
+     "Y_default": 0.069575,
+     "Lstar": 47.95,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 77.0,
+     "x_stops": -3.8184,
+     "Y_default": 0.070886,
+     "Lstar": 48.6,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 78.0,
+     "x_stops": -3.7912,
+     "Y_default": 0.072233,
+     "Lstar": 49.25,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 79.0,
+     "x_stops": -3.7645,
+     "Y_default": 0.073582,
+     "Lstar": 49.85,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 80.0,
+     "x_stops": -3.7374,
+     "Y_default": 0.074979,
+     "Lstar": 50.5,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 81.0,
+     "x_stops": -3.7099,
+     "Y_default": 0.076418,
+     "Lstar": 51.11,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 82.0,
+     "x_stops": -3.6829,
+     "Y_default": 0.077867,
+     "Lstar": 51.8,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 83.0,
+     "x_stops": -3.6543,
+     "Y_default": 0.079425,
+     "Lstar": 52.46,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 84.0,
+     "x_stops": -3.6254,
+     "Y_default": 0.081027,
+     "Lstar": 53.03,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 85.0,
+     "x_stops": -3.5957,
+     "Y_default": 0.082718,
+     "Lstar": 53.63,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 86.0,
+     "x_stops": -3.5634,
+     "Y_default": 0.084586,
+     "Lstar": 54.22,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 87.0,
+     "x_stops": -3.5263,
+     "Y_default": 0.086789,
+     "Lstar": 54.91,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 88.0,
+     "x_stops": -3.4841,
+     "Y_default": 0.089366,
+     "Lstar": 55.53,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 89.0,
+     "x_stops": -3.4365,
+     "Y_default": 0.092367,
+     "Lstar": 56.27,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 90.0,
+     "x_stops": -3.3845,
+     "Y_default": 0.095753,
+     "Lstar": 57.28,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 91.0,
+     "x_stops": -3.3264,
+     "Y_default": 0.099688,
+     "Lstar": 58.4,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 92.0,
+     "x_stops": -3.2543,
+     "Y_default": 0.104803,
+     "Lstar": 59.64,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 93.0,
+     "x_stops": -3.1263,
+     "Y_default": 0.114519,
+     "Lstar": 61.18,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 94.0,
+     "x_stops": -2.9696,
+     "Y_default": 0.127666,
+     "Lstar": 64.04,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 95.0,
+     "x_stops": -2.4564,
+     "Y_default": 0.182199,
+     "Lstar": 67.96,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 96.0,
+     "x_stops": -2.1798,
+     "Y_default": 0.220712,
+     "Lstar": 78.97,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 97.0,
+     "x_stops": -2.0642,
+     "Y_default": 0.239125,
+     "Lstar": 81.2,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 98.0,
+     "x_stops": -1.7396,
+     "Y_default": 0.299445,
+     "Lstar": 82.71,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 99.0,
+     "x_stops": -0.7484,
+     "Y_default": 0.595263,
+     "Lstar": 95.57,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 99.5,
+     "x_stops": -0.6195,
+     "Y_default": 0.650906,
+     "Lstar": 96.39,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 99.8,
+     "x_stops": -0.5801,
+     "Y_default": 0.668928,
+     "Lstar": 96.55,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 99.9,
+     "x_stops": -0.5577,
+     "Y_default": 0.679366,
+     "Lstar": 96.73,
+     "exposure_used": 0,
+     "camera_clipped": false
+    }
+   ]
+  },
+  "_XYW0937": {
+   "body": "A6400",
+   "group": "primary",
+   "adaptive": false,
+   "preview_size": [
+    1080,
+    1616
+   ],
+   "adobe_rgb_preview": true,
+   "x_max_usable": -2.6486,
+   "x_max_any": -2.6486,
+   "pct_max_usable": 99.9,
+   "max_gain_mismatch_stops": 0.0002,
+   "rows": [
+    {
+     "pct": 0.1,
+     "x_stops": -9.0799,
+     "Y_default": 0.001848,
+     "Lstar": 0.09,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 0.2,
+     "x_stops": -8.8855,
+     "Y_default": 0.002114,
+     "Lstar": 0.12,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 0.5,
+     "x_stops": -8.6082,
+     "Y_default": 0.002562,
+     "Lstar": 0.18,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 1.0,
+     "x_stops": -8.3703,
+     "Y_default": 0.003022,
+     "Lstar": 0.26,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 2.0,
+     "x_stops": -8.0902,
+     "Y_default": 0.003669,
+     "Lstar": 0.38,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 3.0,
+     "x_stops": -7.9091,
+     "Y_default": 0.00416,
+     "Lstar": 0.5,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 4.0,
+     "x_stops": -7.7607,
+     "Y_default": 0.004611,
+     "Lstar": 0.6,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 5.0,
+     "x_stops": -7.6253,
+     "Y_default": 0.005065,
+     "Lstar": 0.75,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 6.0,
+     "x_stops": -7.4984,
+     "Y_default": 0.00553,
+     "Lstar": 0.91,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 7.0,
+     "x_stops": -7.3838,
+     "Y_default": 0.005988,
+     "Lstar": 1.09,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 8.0,
+     "x_stops": -7.2861,
+     "Y_default": 0.006407,
+     "Lstar": 1.24,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 9.0,
+     "x_stops": -7.2058,
+     "Y_default": 0.006774,
+     "Lstar": 1.41,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 10.0,
+     "x_stops": -7.1409,
+     "Y_default": 0.007085,
+     "Lstar": 1.58,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 11.0,
+     "x_stops": -7.0831,
+     "Y_default": 0.007375,
+     "Lstar": 1.68,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 12.0,
+     "x_stops": -7.0288,
+     "Y_default": 0.007658,
+     "Lstar": 1.87,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 13.0,
+     "x_stops": -6.9753,
+     "Y_default": 0.007947,
+     "Lstar": 2.01,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 14.0,
+     "x_stops": -6.9248,
+     "Y_default": 0.008231,
+     "Lstar": 2.19,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 15.0,
+     "x_stops": -6.8782,
+     "Y_default": 0.008501,
+     "Lstar": 2.36,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 16.0,
+     "x_stops": -6.8329,
+     "Y_default": 0.008772,
+     "Lstar": 2.49,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 17.0,
+     "x_stops": -6.7907,
+     "Y_default": 0.009032,
+     "Lstar": 2.67,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 18.0,
+     "x_stops": -6.7507,
+     "Y_default": 0.009286,
+     "Lstar": 2.82,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 19.0,
+     "x_stops": -6.7122,
+     "Y_default": 0.009538,
+     "Lstar": 3.01,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 20.0,
+     "x_stops": -6.676,
+     "Y_default": 0.00978,
+     "Lstar": 3.18,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 21.0,
+     "x_stops": -6.6417,
+     "Y_default": 0.010015,
+     "Lstar": 3.36,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 22.0,
+     "x_stops": -6.6087,
+     "Y_default": 0.010246,
+     "Lstar": 3.56,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 23.0,
+     "x_stops": -6.5775,
+     "Y_default": 0.01047,
+     "Lstar": 3.73,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 24.0,
+     "x_stops": -6.5476,
+     "Y_default": 0.01069,
+     "Lstar": 3.94,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 25.0,
+     "x_stops": -6.5181,
+     "Y_default": 0.010911,
+     "Lstar": 4.12,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 26.0,
+     "x_stops": -6.4899,
+     "Y_default": 0.011126,
+     "Lstar": 4.32,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 27.0,
+     "x_stops": -6.4623,
+     "Y_default": 0.011341,
+     "Lstar": 4.52,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 28.0,
+     "x_stops": -6.4358,
+     "Y_default": 0.011551,
+     "Lstar": 4.74,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 29.0,
+     "x_stops": -6.4099,
+     "Y_default": 0.01176,
+     "Lstar": 4.95,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 30.0,
+     "x_stops": -6.384,
+     "Y_default": 0.011974,
+     "Lstar": 5.14,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 31.0,
+     "x_stops": -6.359,
+     "Y_default": 0.012183,
+     "Lstar": 5.37,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 32.0,
+     "x_stops": -6.334,
+     "Y_default": 0.012396,
+     "Lstar": 5.57,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 33.0,
+     "x_stops": -6.3091,
+     "Y_default": 0.012612,
+     "Lstar": 5.82,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 34.0,
+     "x_stops": -6.2845,
+     "Y_default": 0.012828,
+     "Lstar": 6.02,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 35.0,
+     "x_stops": -6.2601,
+     "Y_default": 0.013047,
+     "Lstar": 6.25,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 36.0,
+     "x_stops": -6.2361,
+     "Y_default": 0.013266,
+     "Lstar": 6.49,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 37.0,
+     "x_stops": -6.2126,
+     "Y_default": 0.013484,
+     "Lstar": 6.71,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 38.0,
+     "x_stops": -6.1885,
+     "Y_default": 0.013711,
+     "Lstar": 6.96,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 39.0,
+     "x_stops": -6.1654,
+     "Y_default": 0.013933,
+     "Lstar": 7.22,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 40.0,
+     "x_stops": -6.1422,
+     "Y_default": 0.014159,
+     "Lstar": 7.48,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 41.0,
+     "x_stops": -6.1192,
+     "Y_default": 0.014386,
+     "Lstar": 7.75,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 42.0,
+     "x_stops": -6.0963,
+     "Y_default": 0.014616,
+     "Lstar": 8.0,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 43.0,
+     "x_stops": -6.0736,
+     "Y_default": 0.014848,
+     "Lstar": 8.3,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 44.0,
+     "x_stops": -6.0517,
+     "Y_default": 0.015075,
+     "Lstar": 8.55,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 45.0,
+     "x_stops": -6.029,
+     "Y_default": 0.015315,
+     "Lstar": 8.83,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 46.0,
+     "x_stops": -6.0068,
+     "Y_default": 0.015552,
+     "Lstar": 9.09,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 47.0,
+     "x_stops": -5.9846,
+     "Y_default": 0.015793,
+     "Lstar": 9.35,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 48.0,
+     "x_stops": -5.9627,
+     "Y_default": 0.016034,
+     "Lstar": 9.64,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 49.0,
+     "x_stops": -5.9405,
+     "Y_default": 0.016283,
+     "Lstar": 9.89,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 50.0,
+     "x_stops": -5.9182,
+     "Y_default": 0.016536,
+     "Lstar": 10.19,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 51.0,
+     "x_stops": -5.8962,
+     "Y_default": 0.016791,
+     "Lstar": 10.45,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 52.0,
+     "x_stops": -5.8736,
+     "Y_default": 0.017056,
+     "Lstar": 10.75,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 53.0,
+     "x_stops": -5.8508,
+     "Y_default": 0.017327,
+     "Lstar": 11.07,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 54.0,
+     "x_stops": -5.828,
+     "Y_default": 0.017603,
+     "Lstar": 11.33,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 55.0,
+     "x_stops": -5.805,
+     "Y_default": 0.017887,
+     "Lstar": 11.66,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 56.0,
+     "x_stops": -5.7806,
+     "Y_default": 0.018191,
+     "Lstar": 12.0,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 57.0,
+     "x_stops": -5.7552,
+     "Y_default": 0.018514,
+     "Lstar": 12.3,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 58.0,
+     "x_stops": -5.729,
+     "Y_default": 0.018853,
+     "Lstar": 12.66,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 59.0,
+     "x_stops": -5.7014,
+     "Y_default": 0.019218,
+     "Lstar": 13.05,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 60.0,
+     "x_stops": -5.6724,
+     "Y_default": 0.019608,
+     "Lstar": 13.44,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 61.0,
+     "x_stops": -5.6418,
+     "Y_default": 0.020028,
+     "Lstar": 13.84,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 62.0,
+     "x_stops": -5.6079,
+     "Y_default": 0.020505,
+     "Lstar": 14.34,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 63.0,
+     "x_stops": -5.5705,
+     "Y_default": 0.021044,
+     "Lstar": 14.85,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 64.0,
+     "x_stops": -5.5291,
+     "Y_default": 0.021656,
+     "Lstar": 15.42,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 65.0,
+     "x_stops": -5.483,
+     "Y_default": 0.022359,
+     "Lstar": 16.05,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 66.0,
+     "x_stops": -5.433,
+     "Y_default": 0.023148,
+     "Lstar": 16.76,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 67.0,
+     "x_stops": -5.3773,
+     "Y_default": 0.024059,
+     "Lstar": 17.54,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 68.0,
+     "x_stops": -5.3182,
+     "Y_default": 0.025066,
+     "Lstar": 18.35,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 69.0,
+     "x_stops": -5.2526,
+     "Y_default": 0.02623,
+     "Lstar": 19.26,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 70.0,
+     "x_stops": -5.1786,
+     "Y_default": 0.027612,
+     "Lstar": 20.31,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 71.0,
+     "x_stops": -5.0876,
+     "Y_default": 0.029408,
+     "Lstar": 21.63,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 72.0,
+     "x_stops": -4.9612,
+     "Y_default": 0.032101,
+     "Lstar": 23.36,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 73.0,
+     "x_stops": -4.7291,
+     "Y_default": 0.037704,
+     "Lstar": 26.02,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 74.0,
+     "x_stops": -4.2869,
+     "Y_default": 0.051228,
+     "Lstar": 32.18,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 75.0,
+     "x_stops": -3.925,
+     "Y_default": 0.065837,
+     "Lstar": 41.18,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 76.0,
+     "x_stops": -3.7194,
+     "Y_default": 0.07592,
+     "Lstar": 48.11,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 77.0,
+     "x_stops": -3.6795,
+     "Y_default": 0.078046,
+     "Lstar": 51.25,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 78.0,
+     "x_stops": -3.6391,
+     "Y_default": 0.080265,
+     "Lstar": 52.28,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 79.0,
+     "x_stops": -3.6097,
+     "Y_default": 0.081914,
+     "Lstar": 53.01,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 80.0,
+     "x_stops": -3.5818,
+     "Y_default": 0.083519,
+     "Lstar": 53.46,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 81.0,
+     "x_stops": -3.5561,
+     "Y_default": 0.085016,
+     "Lstar": 53.88,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 82.0,
+     "x_stops": -3.5373,
+     "Y_default": 0.08613,
+     "Lstar": 54.25,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 83.0,
+     "x_stops": -3.52,
+     "Y_default": 0.087172,
+     "Lstar": 54.61,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 84.0,
+     "x_stops": -3.5038,
+     "Y_default": 0.088159,
+     "Lstar": 54.89,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 85.0,
+     "x_stops": -3.4885,
+     "Y_default": 0.089097,
+     "Lstar": 55.08,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 86.0,
+     "x_stops": -3.4741,
+     "Y_default": 0.089992,
+     "Lstar": 55.4,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 87.0,
+     "x_stops": -3.4605,
+     "Y_default": 0.090845,
+     "Lstar": 55.57,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 88.0,
+     "x_stops": -3.4476,
+     "Y_default": 0.091656,
+     "Lstar": 55.85,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 89.0,
+     "x_stops": -3.435,
+     "Y_default": 0.092461,
+     "Lstar": 55.98,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 90.0,
+     "x_stops": -3.4224,
+     "Y_default": 0.093274,
+     "Lstar": 56.26,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 91.0,
+     "x_stops": -3.4094,
+     "Y_default": 0.09412,
+     "Lstar": 56.42,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 92.0,
+     "x_stops": -3.3961,
+     "Y_default": 0.09499,
+     "Lstar": 56.67,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 93.0,
+     "x_stops": -3.3826,
+     "Y_default": 0.095879,
+     "Lstar": 56.96,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 94.0,
+     "x_stops": -3.3689,
+     "Y_default": 0.096794,
+     "Lstar": 57.16,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 95.0,
+     "x_stops": -3.3553,
+     "Y_default": 0.097716,
+     "Lstar": 57.45,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 96.0,
+     "x_stops": -3.343,
+     "Y_default": 0.09855,
+     "Lstar": 57.61,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 97.0,
+     "x_stops": -3.3311,
+     "Y_default": 0.099366,
+     "Lstar": 57.92,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 98.0,
+     "x_stops": -3.3139,
+     "Y_default": 0.100555,
+     "Lstar": 58.27,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 99.0,
+     "x_stops": -3.1712,
+     "Y_default": 0.111014,
+     "Lstar": 61.09,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 99.5,
+     "x_stops": -2.9107,
+     "Y_default": 0.132984,
+     "Lstar": 66.55,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 99.8,
+     "x_stops": -2.7136,
+     "Y_default": 0.152454,
+     "Lstar": 70.2,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 99.9,
+     "x_stops": -2.6486,
+     "Y_default": 0.159473,
+     "Lstar": 71.33,
+     "exposure_used": 1,
+     "camera_clipped": false
+    }
+   ]
+  },
+  "_XYW1192": {
+   "body": "A6400",
+   "group": "primary",
+   "adaptive": false,
+   "preview_size": [
+    1616,
+    1080
+   ],
+   "adobe_rgb_preview": true,
+   "x_max_usable": -1.5987,
+   "x_max_any": -1.5987,
+   "pct_max_usable": 99.5,
+   "max_gain_mismatch_stops": 0.0001,
+   "rows": [
+    {
+     "pct": 0.1,
+     "x_stops": -9.4998,
+     "Y_default": 0.001381,
+     "Lstar": 0.1,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 0.2,
+     "x_stops": -8.9106,
+     "Y_default": 0.002078,
+     "Lstar": 0.16,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 0.5,
+     "x_stops": -8.3776,
+     "Y_default": 0.003007,
+     "Lstar": 0.32,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 1.0,
+     "x_stops": -8.0543,
+     "Y_default": 0.003762,
+     "Lstar": 0.48,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 2.0,
+     "x_stops": -7.6733,
+     "Y_default": 0.004899,
+     "Lstar": 0.85,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 3.0,
+     "x_stops": -7.3226,
+     "Y_default": 0.006247,
+     "Lstar": 1.46,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 4.0,
+     "x_stops": -6.985,
+     "Y_default": 0.007894,
+     "Lstar": 2.36,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 5.0,
+     "x_stops": -6.6953,
+     "Y_default": 0.00965,
+     "Lstar": 3.65,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 6.0,
+     "x_stops": -6.4629,
+     "Y_default": 0.011336,
+     "Lstar": 5.09,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 7.0,
+     "x_stops": -6.2536,
+     "Y_default": 0.013106,
+     "Lstar": 6.85,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 8.0,
+     "x_stops": -6.07,
+     "Y_default": 0.014885,
+     "Lstar": 8.84,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 9.0,
+     "x_stops": -5.9015,
+     "Y_default": 0.016729,
+     "Lstar": 10.92,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 10.0,
+     "x_stops": -5.7434,
+     "Y_default": 0.018666,
+     "Lstar": 12.9,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 11.0,
+     "x_stops": -5.5981,
+     "Y_default": 0.020644,
+     "Lstar": 14.82,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 12.0,
+     "x_stops": -5.4704,
+     "Y_default": 0.022555,
+     "Lstar": 16.61,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 13.0,
+     "x_stops": -5.3517,
+     "Y_default": 0.02449,
+     "Lstar": 18.3,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 14.0,
+     "x_stops": -5.2395,
+     "Y_default": 0.026469,
+     "Lstar": 19.9,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 15.0,
+     "x_stops": -5.1364,
+     "Y_default": 0.028431,
+     "Lstar": 21.4,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 16.0,
+     "x_stops": -5.0409,
+     "Y_default": 0.030377,
+     "Lstar": 22.85,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 17.0,
+     "x_stops": -4.9524,
+     "Y_default": 0.032299,
+     "Lstar": 24.27,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 18.0,
+     "x_stops": -4.8687,
+     "Y_default": 0.034229,
+     "Lstar": 25.57,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 19.0,
+     "x_stops": -4.7904,
+     "Y_default": 0.036138,
+     "Lstar": 26.87,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 20.0,
+     "x_stops": -4.7172,
+     "Y_default": 0.038017,
+     "Lstar": 28.12,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 21.0,
+     "x_stops": -4.6497,
+     "Y_default": 0.039839,
+     "Lstar": 29.3,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 22.0,
+     "x_stops": -4.5885,
+     "Y_default": 0.041565,
+     "Lstar": 30.44,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 23.0,
+     "x_stops": -4.5311,
+     "Y_default": 0.043253,
+     "Lstar": 31.51,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 24.0,
+     "x_stops": -4.48,
+     "Y_default": 0.044812,
+     "Lstar": 32.5,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 25.0,
+     "x_stops": -4.4341,
+     "Y_default": 0.04626,
+     "Lstar": 33.4,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 26.0,
+     "x_stops": -4.3912,
+     "Y_default": 0.047655,
+     "Lstar": 34.25,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 27.0,
+     "x_stops": -4.3529,
+     "Y_default": 0.048938,
+     "Lstar": 35.06,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 28.0,
+     "x_stops": -4.3184,
+     "Y_default": 0.050124,
+     "Lstar": 35.82,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 29.0,
+     "x_stops": -4.2876,
+     "Y_default": 0.051203,
+     "Lstar": 36.52,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 30.0,
+     "x_stops": -4.2595,
+     "Y_default": 0.052212,
+     "Lstar": 37.14,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 31.0,
+     "x_stops": -4.2333,
+     "Y_default": 0.05317,
+     "Lstar": 37.73,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 32.0,
+     "x_stops": -4.2093,
+     "Y_default": 0.05406,
+     "Lstar": 38.28,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 33.0,
+     "x_stops": -4.1869,
+     "Y_default": 0.054905,
+     "Lstar": 38.8,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 34.0,
+     "x_stops": -4.1659,
+     "Y_default": 0.055711,
+     "Lstar": 39.28,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 35.0,
+     "x_stops": -4.1462,
+     "Y_default": 0.056478,
+     "Lstar": 39.74,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 36.0,
+     "x_stops": -4.1276,
+     "Y_default": 0.057211,
+     "Lstar": 40.19,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 37.0,
+     "x_stops": -4.109,
+     "Y_default": 0.057953,
+     "Lstar": 40.61,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 38.0,
+     "x_stops": -4.0908,
+     "Y_default": 0.058688,
+     "Lstar": 41.03,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 39.0,
+     "x_stops": -4.073,
+     "Y_default": 0.059417,
+     "Lstar": 41.44,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 40.0,
+     "x_stops": -4.056,
+     "Y_default": 0.060121,
+     "Lstar": 41.84,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 41.0,
+     "x_stops": -4.0394,
+     "Y_default": 0.060817,
+     "Lstar": 42.21,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 42.0,
+     "x_stops": -4.0226,
+     "Y_default": 0.061528,
+     "Lstar": 42.59,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 43.0,
+     "x_stops": -4.0063,
+     "Y_default": 0.062229,
+     "Lstar": 42.96,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 44.0,
+     "x_stops": -3.9899,
+     "Y_default": 0.062938,
+     "Lstar": 43.33,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 45.0,
+     "x_stops": -3.9739,
+     "Y_default": 0.063641,
+     "Lstar": 43.69,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 46.0,
+     "x_stops": -3.9579,
+     "Y_default": 0.064352,
+     "Lstar": 44.05,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 47.0,
+     "x_stops": -3.9417,
+     "Y_default": 0.065078,
+     "Lstar": 44.4,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 48.0,
+     "x_stops": -3.925,
+     "Y_default": 0.065837,
+     "Lstar": 44.75,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 49.0,
+     "x_stops": -3.9085,
+     "Y_default": 0.066591,
+     "Lstar": 45.1,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 50.0,
+     "x_stops": -3.8923,
+     "Y_default": 0.067343,
+     "Lstar": 45.47,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 51.0,
+     "x_stops": -3.8758,
+     "Y_default": 0.068117,
+     "Lstar": 45.8,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 52.0,
+     "x_stops": -3.859,
+     "Y_default": 0.068918,
+     "Lstar": 46.15,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 53.0,
+     "x_stops": -3.8418,
+     "Y_default": 0.069741,
+     "Lstar": 46.5,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 54.0,
+     "x_stops": -3.8244,
+     "Y_default": 0.070587,
+     "Lstar": 46.84,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 55.0,
+     "x_stops": -3.8072,
+     "Y_default": 0.071438,
+     "Lstar": 47.21,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 56.0,
+     "x_stops": -3.79,
+     "Y_default": 0.072292,
+     "Lstar": 47.56,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 57.0,
+     "x_stops": -3.772,
+     "Y_default": 0.073199,
+     "Lstar": 47.93,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 58.0,
+     "x_stops": -3.7542,
+     "Y_default": 0.07411,
+     "Lstar": 48.3,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 59.0,
+     "x_stops": -3.736,
+     "Y_default": 0.075052,
+     "Lstar": 48.67,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 60.0,
+     "x_stops": -3.7177,
+     "Y_default": 0.076007,
+     "Lstar": 49.05,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 61.0,
+     "x_stops": -3.6992,
+     "Y_default": 0.076987,
+     "Lstar": 49.42,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 62.0,
+     "x_stops": -3.6805,
+     "Y_default": 0.077994,
+     "Lstar": 49.78,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 63.0,
+     "x_stops": -3.6615,
+     "Y_default": 0.079028,
+     "Lstar": 50.15,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 64.0,
+     "x_stops": -3.6418,
+     "Y_default": 0.080112,
+     "Lstar": 50.53,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 65.0,
+     "x_stops": -3.6227,
+     "Y_default": 0.081182,
+     "Lstar": 50.91,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 66.0,
+     "x_stops": -3.6028,
+     "Y_default": 0.082309,
+     "Lstar": 51.29,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 67.0,
+     "x_stops": -3.5827,
+     "Y_default": 0.083466,
+     "Lstar": 51.68,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 68.0,
+     "x_stops": -3.5616,
+     "Y_default": 0.084693,
+     "Lstar": 52.07,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 69.0,
+     "x_stops": -3.5404,
+     "Y_default": 0.085949,
+     "Lstar": 52.48,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 70.0,
+     "x_stops": -3.5182,
+     "Y_default": 0.087279,
+     "Lstar": 52.89,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 71.0,
+     "x_stops": -3.4954,
+     "Y_default": 0.088674,
+     "Lstar": 53.32,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 72.0,
+     "x_stops": -3.4719,
+     "Y_default": 0.090128,
+     "Lstar": 53.75,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 73.0,
+     "x_stops": -3.4474,
+     "Y_default": 0.09167,
+     "Lstar": 54.2,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 74.0,
+     "x_stops": -3.4222,
+     "Y_default": 0.093283,
+     "Lstar": 54.67,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 75.0,
+     "x_stops": -3.3964,
+     "Y_default": 0.094971,
+     "Lstar": 55.14,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 76.0,
+     "x_stops": -3.3702,
+     "Y_default": 0.096707,
+     "Lstar": 55.64,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 77.0,
+     "x_stops": -3.3436,
+     "Y_default": 0.09851,
+     "Lstar": 56.14,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 78.0,
+     "x_stops": -3.3164,
+     "Y_default": 0.100381,
+     "Lstar": 56.67,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 79.0,
+     "x_stops": -3.289,
+     "Y_default": 0.102308,
+     "Lstar": 57.22,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 80.0,
+     "x_stops": -3.2601,
+     "Y_default": 0.10438,
+     "Lstar": 57.78,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 81.0,
+     "x_stops": -3.2307,
+     "Y_default": 0.106531,
+     "Lstar": 58.36,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 82.0,
+     "x_stops": -3.1995,
+     "Y_default": 0.108858,
+     "Lstar": 58.96,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 83.0,
+     "x_stops": -3.1669,
+     "Y_default": 0.111348,
+     "Lstar": 59.58,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 84.0,
+     "x_stops": -3.1332,
+     "Y_default": 0.113974,
+     "Lstar": 60.24,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 85.0,
+     "x_stops": -3.0986,
+     "Y_default": 0.116744,
+     "Lstar": 60.93,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 86.0,
+     "x_stops": -3.0618,
+     "Y_default": 0.119761,
+     "Lstar": 61.65,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 87.0,
+     "x_stops": -3.0223,
+     "Y_default": 0.123079,
+     "Lstar": 62.41,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 88.0,
+     "x_stops": -2.981,
+     "Y_default": 0.126655,
+     "Lstar": 63.22,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 89.0,
+     "x_stops": -2.9366,
+     "Y_default": 0.130613,
+     "Lstar": 64.08,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 90.0,
+     "x_stops": -2.8897,
+     "Y_default": 0.13493,
+     "Lstar": 64.99,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 91.0,
+     "x_stops": -2.8398,
+     "Y_default": 0.139682,
+     "Lstar": 65.98,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 92.0,
+     "x_stops": -2.7862,
+     "Y_default": 0.144972,
+     "Lstar": 67.06,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 93.0,
+     "x_stops": -2.7272,
+     "Y_default": 0.151019,
+     "Lstar": 68.24,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 94.0,
+     "x_stops": -2.6607,
+     "Y_default": 0.158144,
+     "Lstar": 69.52,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 95.0,
+     "x_stops": -2.5824,
+     "Y_default": 0.166969,
+     "Lstar": 71.0,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 96.0,
+     "x_stops": -2.4905,
+     "Y_default": 0.177947,
+     "Lstar": 72.7,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 97.0,
+     "x_stops": -2.3713,
+     "Y_default": 0.193275,
+     "Lstar": 74.78,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 98.0,
+     "x_stops": -2.2065,
+     "Y_default": 0.216656,
+     "Lstar": 77.6,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 99.0,
+     "x_stops": -1.9162,
+     "Y_default": 0.264958,
+     "Lstar": 82.1,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 99.5,
+     "x_stops": -1.5987,
+     "Y_default": 0.330183,
+     "Lstar": 86.73,
+     "exposure_used": 0,
+     "camera_clipped": false
+    }
+   ]
+  },
+  "_A671547": {
+   "body": "A6700",
+   "group": "primary",
+   "adaptive": false,
+   "preview_size": [
+    1616,
+    1080
+   ],
+   "adobe_rgb_preview": true,
+   "x_max_usable": -1.3445,
+   "x_max_any": -1.3445,
+   "pct_max_usable": 98.0,
+   "max_gain_mismatch_stops": 0.0001,
+   "rows": [
+    {
+     "pct": 0.1,
+     "x_stops": -9.1212,
+     "Y_default": 0.001796,
+     "Lstar": 0.23,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 0.2,
+     "x_stops": -8.8149,
+     "Y_default": 0.00222,
+     "Lstar": 0.25,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 0.5,
+     "x_stops": -8.528,
+     "Y_default": 0.002709,
+     "Lstar": 0.35,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 1.0,
+     "x_stops": -8.21,
+     "Y_default": 0.003377,
+     "Lstar": 0.58,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 2.0,
+     "x_stops": -7.855,
+     "Y_default": 0.004319,
+     "Lstar": 0.88,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 3.0,
+     "x_stops": -7.7015,
+     "Y_default": 0.004804,
+     "Lstar": 1.1,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 4.0,
+     "x_stops": -7.5551,
+     "Y_default": 0.005317,
+     "Lstar": 1.33,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 5.0,
+     "x_stops": -7.4354,
+     "Y_default": 0.005777,
+     "Lstar": 1.57,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 6.0,
+     "x_stops": -7.304,
+     "Y_default": 0.006328,
+     "Lstar": 1.99,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 7.0,
+     "x_stops": -7.1651,
+     "Y_default": 0.006968,
+     "Lstar": 2.39,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 8.0,
+     "x_stops": -7.0355,
+     "Y_default": 0.007623,
+     "Lstar": 2.9,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 9.0,
+     "x_stops": -6.9154,
+     "Y_default": 0.008284,
+     "Lstar": 3.36,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 10.0,
+     "x_stops": -6.8122,
+     "Y_default": 0.008899,
+     "Lstar": 3.86,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 11.0,
+     "x_stops": -6.7249,
+     "Y_default": 0.009454,
+     "Lstar": 4.45,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 12.0,
+     "x_stops": -6.6464,
+     "Y_default": 0.009983,
+     "Lstar": 4.97,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 13.0,
+     "x_stops": -6.5722,
+     "Y_default": 0.01051,
+     "Lstar": 5.49,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 14.0,
+     "x_stops": -6.4982,
+     "Y_default": 0.011063,
+     "Lstar": 6.05,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 15.0,
+     "x_stops": -6.4274,
+     "Y_default": 0.011619,
+     "Lstar": 6.8,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 16.0,
+     "x_stops": -6.3606,
+     "Y_default": 0.01217,
+     "Lstar": 7.49,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 17.0,
+     "x_stops": -6.2913,
+     "Y_default": 0.012768,
+     "Lstar": 8.19,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 18.0,
+     "x_stops": -6.2262,
+     "Y_default": 0.013358,
+     "Lstar": 8.86,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 19.0,
+     "x_stops": -6.1689,
+     "Y_default": 0.013899,
+     "Lstar": 9.58,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 20.0,
+     "x_stops": -6.1156,
+     "Y_default": 0.014422,
+     "Lstar": 10.19,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 21.0,
+     "x_stops": -6.0651,
+     "Y_default": 0.014936,
+     "Lstar": 10.77,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 22.0,
+     "x_stops": -6.0138,
+     "Y_default": 0.015476,
+     "Lstar": 11.38,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 23.0,
+     "x_stops": -5.9629,
+     "Y_default": 0.016032,
+     "Lstar": 12.0,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 24.0,
+     "x_stops": -5.9097,
+     "Y_default": 0.016634,
+     "Lstar": 12.6,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 25.0,
+     "x_stops": -5.856,
+     "Y_default": 0.017265,
+     "Lstar": 13.26,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 26.0,
+     "x_stops": -5.8033,
+     "Y_default": 0.017907,
+     "Lstar": 13.92,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 27.0,
+     "x_stops": -5.7515,
+     "Y_default": 0.018563,
+     "Lstar": 14.68,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 28.0,
+     "x_stops": -5.7005,
+     "Y_default": 0.019231,
+     "Lstar": 15.3,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 29.0,
+     "x_stops": -5.6518,
+     "Y_default": 0.01989,
+     "Lstar": 15.96,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 30.0,
+     "x_stops": -5.6054,
+     "Y_default": 0.02054,
+     "Lstar": 16.6,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 31.0,
+     "x_stops": -5.5596,
+     "Y_default": 0.021203,
+     "Lstar": 17.25,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 32.0,
+     "x_stops": -5.5122,
+     "Y_default": 0.021912,
+     "Lstar": 17.93,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 33.0,
+     "x_stops": -5.4655,
+     "Y_default": 0.022632,
+     "Lstar": 18.58,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 34.0,
+     "x_stops": -5.4211,
+     "Y_default": 0.023339,
+     "Lstar": 19.2,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 35.0,
+     "x_stops": -5.3784,
+     "Y_default": 0.02404,
+     "Lstar": 19.84,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 36.0,
+     "x_stops": -5.3347,
+     "Y_default": 0.024779,
+     "Lstar": 20.51,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 37.0,
+     "x_stops": -5.2913,
+     "Y_default": 0.025536,
+     "Lstar": 21.18,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 38.0,
+     "x_stops": -5.2496,
+     "Y_default": 0.026284,
+     "Lstar": 21.78,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 39.0,
+     "x_stops": -5.2066,
+     "Y_default": 0.02708,
+     "Lstar": 22.48,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 40.0,
+     "x_stops": -5.1624,
+     "Y_default": 0.027923,
+     "Lstar": 23.14,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 41.0,
+     "x_stops": -5.1175,
+     "Y_default": 0.028805,
+     "Lstar": 23.77,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 42.0,
+     "x_stops": -5.0732,
+     "Y_default": 0.029704,
+     "Lstar": 24.54,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 43.0,
+     "x_stops": -5.0278,
+     "Y_default": 0.030654,
+     "Lstar": 25.22,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 44.0,
+     "x_stops": -4.9814,
+     "Y_default": 0.031656,
+     "Lstar": 26.04,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 45.0,
+     "x_stops": -4.9348,
+     "Y_default": 0.032696,
+     "Lstar": 26.77,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 46.0,
+     "x_stops": -4.889,
+     "Y_default": 0.03375,
+     "Lstar": 27.54,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 47.0,
+     "x_stops": -4.8464,
+     "Y_default": 0.03476,
+     "Lstar": 28.3,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 48.0,
+     "x_stops": -4.8043,
+     "Y_default": 0.035791,
+     "Lstar": 29.02,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 49.0,
+     "x_stops": -4.7638,
+     "Y_default": 0.03681,
+     "Lstar": 29.76,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 50.0,
+     "x_stops": -4.7222,
+     "Y_default": 0.037886,
+     "Lstar": 30.44,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 51.0,
+     "x_stops": -4.6805,
+     "Y_default": 0.038997,
+     "Lstar": 31.25,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 52.0,
+     "x_stops": -4.6401,
+     "Y_default": 0.040105,
+     "Lstar": 31.94,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 53.0,
+     "x_stops": -4.5995,
+     "Y_default": 0.041249,
+     "Lstar": 32.68,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 54.0,
+     "x_stops": -4.5597,
+     "Y_default": 0.042401,
+     "Lstar": 33.44,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 55.0,
+     "x_stops": -4.5202,
+     "Y_default": 0.043579,
+     "Lstar": 34.17,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 56.0,
+     "x_stops": -4.4782,
+     "Y_default": 0.044868,
+     "Lstar": 34.95,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 57.0,
+     "x_stops": -4.435,
+     "Y_default": 0.046229,
+     "Lstar": 35.76,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 58.0,
+     "x_stops": -4.3925,
+     "Y_default": 0.047613,
+     "Lstar": 36.59,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 59.0,
+     "x_stops": -4.3501,
+     "Y_default": 0.049032,
+     "Lstar": 37.42,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 60.0,
+     "x_stops": -4.3083,
+     "Y_default": 0.050474,
+     "Lstar": 38.23,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 61.0,
+     "x_stops": -4.2666,
+     "Y_default": 0.051955,
+     "Lstar": 39.02,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 62.0,
+     "x_stops": -4.2215,
+     "Y_default": 0.053606,
+     "Lstar": 39.88,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 63.0,
+     "x_stops": -4.1789,
+     "Y_default": 0.055212,
+     "Lstar": 40.78,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 64.0,
+     "x_stops": -4.1366,
+     "Y_default": 0.056854,
+     "Lstar": 41.64,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 65.0,
+     "x_stops": -4.0945,
+     "Y_default": 0.058539,
+     "Lstar": 42.5,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 66.0,
+     "x_stops": -4.052,
+     "Y_default": 0.060288,
+     "Lstar": 43.36,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 67.0,
+     "x_stops": -4.0094,
+     "Y_default": 0.062096,
+     "Lstar": 44.2,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 68.0,
+     "x_stops": -3.9654,
+     "Y_default": 0.064015,
+     "Lstar": 45.12,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 69.0,
+     "x_stops": -3.9176,
+     "Y_default": 0.066173,
+     "Lstar": 46.12,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 70.0,
+     "x_stops": -3.8672,
+     "Y_default": 0.068526,
+     "Lstar": 47.15,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 71.0,
+     "x_stops": -3.8213,
+     "Y_default": 0.070743,
+     "Lstar": 48.16,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 72.0,
+     "x_stops": -3.7761,
+     "Y_default": 0.072992,
+     "Lstar": 49.09,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 73.0,
+     "x_stops": -3.7322,
+     "Y_default": 0.07525,
+     "Lstar": 49.97,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 74.0,
+     "x_stops": -3.6849,
+     "Y_default": 0.077755,
+     "Lstar": 50.98,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 75.0,
+     "x_stops": -3.6367,
+     "Y_default": 0.080399,
+     "Lstar": 52.03,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 76.0,
+     "x_stops": -3.5872,
+     "Y_default": 0.083207,
+     "Lstar": 53.12,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 77.0,
+     "x_stops": -3.54,
+     "Y_default": 0.085969,
+     "Lstar": 54.11,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 78.0,
+     "x_stops": -3.492,
+     "Y_default": 0.088881,
+     "Lstar": 55.12,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 79.0,
+     "x_stops": -3.4452,
+     "Y_default": 0.091812,
+     "Lstar": 56.06,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 80.0,
+     "x_stops": -3.4044,
+     "Y_default": 0.094443,
+     "Lstar": 56.99,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 81.0,
+     "x_stops": -3.365,
+     "Y_default": 0.097061,
+     "Lstar": 57.77,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 82.0,
+     "x_stops": -3.3231,
+     "Y_default": 0.099917,
+     "Lstar": 58.56,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 83.0,
+     "x_stops": -3.2791,
+     "Y_default": 0.103011,
+     "Lstar": 59.39,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 84.0,
+     "x_stops": -3.2341,
+     "Y_default": 0.106275,
+     "Lstar": 60.24,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 85.0,
+     "x_stops": -3.1905,
+     "Y_default": 0.109535,
+     "Lstar": 61.08,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 86.0,
+     "x_stops": -3.147,
+     "Y_default": 0.112892,
+     "Lstar": 61.91,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 87.0,
+     "x_stops": -3.0993,
+     "Y_default": 0.116682,
+     "Lstar": 62.85,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 88.0,
+     "x_stops": -3.0452,
+     "Y_default": 0.121146,
+     "Lstar": 63.9,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 89.0,
+     "x_stops": -2.9839,
+     "Y_default": 0.1264,
+     "Lstar": 65.06,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 90.0,
+     "x_stops": -2.9106,
+     "Y_default": 0.13299,
+     "Lstar": 66.42,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 91.0,
+     "x_stops": -2.813,
+     "Y_default": 0.142296,
+     "Lstar": 68.13,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 92.0,
+     "x_stops": -2.6876,
+     "Y_default": 0.155221,
+     "Lstar": 70.32,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 93.0,
+     "x_stops": -2.5319,
+     "Y_default": 0.172909,
+     "Lstar": 73.27,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 94.0,
+     "x_stops": -2.3613,
+     "Y_default": 0.194612,
+     "Lstar": 76.46,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 95.0,
+     "x_stops": -2.1404,
+     "Y_default": 0.22681,
+     "Lstar": 80.03,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 96.0,
+     "x_stops": -1.9076,
+     "Y_default": 0.266531,
+     "Lstar": 83.61,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 97.0,
+     "x_stops": -1.6262,
+     "Y_default": 0.323934,
+     "Lstar": 87.52,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 98.0,
+     "x_stops": -1.3445,
+     "Y_default": 0.393793,
+     "Lstar": 91.05,
+     "exposure_used": 0,
+     "camera_clipped": false
+    }
+   ]
+  },
+  "IMG_0770": {
+   "body": "G16",
+   "group": "other",
+   "adaptive": false,
+   "preview_size": [
+    1600,
+    1200
+   ],
+   "adobe_rgb_preview": false,
+   "x_max_usable": -2.1026,
+   "x_max_any": -2.1026,
+   "pct_max_usable": 99.9,
+   "max_gain_mismatch_stops": 0.0,
+   "rows": [
+    {
+     "pct": 0.1,
+     "x_stops": -5.535,
+     "Y_default": 0.021567,
+     "Lstar": 5.89,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 0.2,
+     "x_stops": -5.309,
+     "Y_default": 0.025225,
+     "Lstar": 7.33,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 0.5,
+     "x_stops": -4.7989,
+     "Y_default": 0.035925,
+     "Lstar": 12.25,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 1.0,
+     "x_stops": -4.1721,
+     "Y_default": 0.055473,
+     "Lstar": 21.11,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 2.0,
+     "x_stops": -3.9046,
+     "Y_default": 0.066773,
+     "Lstar": 29.06,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 3.0,
+     "x_stops": -3.833,
+     "Y_default": 0.070169,
+     "Lstar": 30.32,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 4.0,
+     "x_stops": -3.8073,
+     "Y_default": 0.071431,
+     "Lstar": 31.15,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 5.0,
+     "x_stops": -3.7939,
+     "Y_default": 0.072099,
+     "Lstar": 31.42,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 6.0,
+     "x_stops": -3.7846,
+     "Y_default": 0.072566,
+     "Lstar": 31.56,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 7.0,
+     "x_stops": -3.7769,
+     "Y_default": 0.072955,
+     "Lstar": 31.68,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 8.0,
+     "x_stops": -3.7701,
+     "Y_default": 0.073298,
+     "Lstar": 31.83,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 9.0,
+     "x_stops": -3.7638,
+     "Y_default": 0.073618,
+     "Lstar": 31.95,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 10.0,
+     "x_stops": -3.7579,
+     "Y_default": 0.07392,
+     "Lstar": 32.03,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 11.0,
+     "x_stops": -3.7523,
+     "Y_default": 0.074208,
+     "Lstar": 32.24,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 12.0,
+     "x_stops": -3.7467,
+     "Y_default": 0.074496,
+     "Lstar": 32.36,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 13.0,
+     "x_stops": -3.7412,
+     "Y_default": 0.074779,
+     "Lstar": 32.36,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 14.0,
+     "x_stops": -3.7359,
+     "Y_default": 0.075053,
+     "Lstar": 32.4,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 15.0,
+     "x_stops": -3.7306,
+     "Y_default": 0.075329,
+     "Lstar": 32.66,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 16.0,
+     "x_stops": -3.7253,
+     "Y_default": 0.075607,
+     "Lstar": 32.71,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 17.0,
+     "x_stops": -3.7199,
+     "Y_default": 0.07589,
+     "Lstar": 32.77,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 18.0,
+     "x_stops": -3.7144,
+     "Y_default": 0.076183,
+     "Lstar": 32.8,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 19.0,
+     "x_stops": -3.7089,
+     "Y_default": 0.076474,
+     "Lstar": 33.07,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 20.0,
+     "x_stops": -3.7034,
+     "Y_default": 0.076767,
+     "Lstar": 33.07,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 21.0,
+     "x_stops": -3.6978,
+     "Y_default": 0.077063,
+     "Lstar": 33.18,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 22.0,
+     "x_stops": -3.6922,
+     "Y_default": 0.077364,
+     "Lstar": 33.34,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 23.0,
+     "x_stops": -3.6866,
+     "Y_default": 0.077665,
+     "Lstar": 33.48,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 24.0,
+     "x_stops": -3.681,
+     "Y_default": 0.077965,
+     "Lstar": 33.48,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 25.0,
+     "x_stops": -3.6755,
+     "Y_default": 0.078264,
+     "Lstar": 33.63,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 26.0,
+     "x_stops": -3.67,
+     "Y_default": 0.078562,
+     "Lstar": 33.89,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 27.0,
+     "x_stops": -3.6646,
+     "Y_default": 0.078856,
+     "Lstar": 33.89,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 28.0,
+     "x_stops": -3.6593,
+     "Y_default": 0.079151,
+     "Lstar": 33.89,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 29.0,
+     "x_stops": -3.6539,
+     "Y_default": 0.079443,
+     "Lstar": 34.04,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 30.0,
+     "x_stops": -3.6487,
+     "Y_default": 0.079729,
+     "Lstar": 34.3,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 31.0,
+     "x_stops": -3.6436,
+     "Y_default": 0.080012,
+     "Lstar": 34.3,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 32.0,
+     "x_stops": -3.6386,
+     "Y_default": 0.08029,
+     "Lstar": 34.3,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 33.0,
+     "x_stops": -3.6335,
+     "Y_default": 0.080575,
+     "Lstar": 34.45,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 34.0,
+     "x_stops": -3.6285,
+     "Y_default": 0.080858,
+     "Lstar": 34.52,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 35.0,
+     "x_stops": -3.6233,
+     "Y_default": 0.081145,
+     "Lstar": 34.71,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 36.0,
+     "x_stops": -3.6182,
+     "Y_default": 0.081433,
+     "Lstar": 34.71,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 37.0,
+     "x_stops": -3.613,
+     "Y_default": 0.081728,
+     "Lstar": 34.86,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 38.0,
+     "x_stops": -3.6079,
+     "Y_default": 0.082017,
+     "Lstar": 34.87,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 39.0,
+     "x_stops": -3.6027,
+     "Y_default": 0.082316,
+     "Lstar": 35.12,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 40.0,
+     "x_stops": -3.5974,
+     "Y_default": 0.082617,
+     "Lstar": 35.12,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 41.0,
+     "x_stops": -3.5922,
+     "Y_default": 0.082919,
+     "Lstar": 35.22,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 42.0,
+     "x_stops": -3.5868,
+     "Y_default": 0.083226,
+     "Lstar": 35.27,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 43.0,
+     "x_stops": -3.5816,
+     "Y_default": 0.083529,
+     "Lstar": 35.53,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 44.0,
+     "x_stops": -3.5762,
+     "Y_default": 0.083841,
+     "Lstar": 35.53,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 45.0,
+     "x_stops": -3.5708,
+     "Y_default": 0.084155,
+     "Lstar": 35.58,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 46.0,
+     "x_stops": -3.5654,
+     "Y_default": 0.084471,
+     "Lstar": 35.68,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 47.0,
+     "x_stops": -3.56,
+     "Y_default": 0.084785,
+     "Lstar": 35.94,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 48.0,
+     "x_stops": -3.5549,
+     "Y_default": 0.085091,
+     "Lstar": 35.94,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 49.0,
+     "x_stops": -3.5496,
+     "Y_default": 0.085402,
+     "Lstar": 36.04,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 50.0,
+     "x_stops": -3.5444,
+     "Y_default": 0.085707,
+     "Lstar": 36.35,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 51.0,
+     "x_stops": -3.5392,
+     "Y_default": 0.086017,
+     "Lstar": 36.35,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 52.0,
+     "x_stops": -3.5341,
+     "Y_default": 0.086322,
+     "Lstar": 36.35,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 53.0,
+     "x_stops": -3.5291,
+     "Y_default": 0.086624,
+     "Lstar": 36.39,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 54.0,
+     "x_stops": -3.524,
+     "Y_default": 0.086928,
+     "Lstar": 36.75,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 55.0,
+     "x_stops": -3.519,
+     "Y_default": 0.087233,
+     "Lstar": 36.75,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 56.0,
+     "x_stops": -3.5141,
+     "Y_default": 0.08753,
+     "Lstar": 36.75,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 57.0,
+     "x_stops": -3.5092,
+     "Y_default": 0.087828,
+     "Lstar": 36.75,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 58.0,
+     "x_stops": -3.5043,
+     "Y_default": 0.088126,
+     "Lstar": 37.01,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 59.0,
+     "x_stops": -3.4995,
+     "Y_default": 0.088422,
+     "Lstar": 37.16,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 60.0,
+     "x_stops": -3.4947,
+     "Y_default": 0.088712,
+     "Lstar": 37.16,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 61.0,
+     "x_stops": -3.4901,
+     "Y_default": 0.088999,
+     "Lstar": 37.16,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 62.0,
+     "x_stops": -3.4854,
+     "Y_default": 0.089287,
+     "Lstar": 37.21,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 63.0,
+     "x_stops": -3.4808,
+     "Y_default": 0.089575,
+     "Lstar": 37.57,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 64.0,
+     "x_stops": -3.4762,
+     "Y_default": 0.089859,
+     "Lstar": 37.57,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 65.0,
+     "x_stops": -3.4716,
+     "Y_default": 0.090148,
+     "Lstar": 37.57,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 66.0,
+     "x_stops": -3.4671,
+     "Y_default": 0.09043,
+     "Lstar": 37.57,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 67.0,
+     "x_stops": -3.4626,
+     "Y_default": 0.090712,
+     "Lstar": 37.97,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 68.0,
+     "x_stops": -3.4578,
+     "Y_default": 0.091009,
+     "Lstar": 37.97,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 69.0,
+     "x_stops": -3.4533,
+     "Y_default": 0.091299,
+     "Lstar": 37.97,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 70.0,
+     "x_stops": -3.4487,
+     "Y_default": 0.091588,
+     "Lstar": 37.97,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 71.0,
+     "x_stops": -3.444,
+     "Y_default": 0.091885,
+     "Lstar": 38.08,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 72.0,
+     "x_stops": -3.4393,
+     "Y_default": 0.092186,
+     "Lstar": 38.38,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 73.0,
+     "x_stops": -3.4348,
+     "Y_default": 0.092477,
+     "Lstar": 38.38,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 74.0,
+     "x_stops": -3.4301,
+     "Y_default": 0.092779,
+     "Lstar": 38.38,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 75.0,
+     "x_stops": -3.4254,
+     "Y_default": 0.093081,
+     "Lstar": 38.38,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 76.0,
+     "x_stops": -3.4206,
+     "Y_default": 0.093386,
+     "Lstar": 38.78,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 77.0,
+     "x_stops": -3.4159,
+     "Y_default": 0.093692,
+     "Lstar": 38.78,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 78.0,
+     "x_stops": -3.4112,
+     "Y_default": 0.094003,
+     "Lstar": 38.78,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 79.0,
+     "x_stops": -3.4063,
+     "Y_default": 0.09432,
+     "Lstar": 38.78,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 80.0,
+     "x_stops": -3.4015,
+     "Y_default": 0.094633,
+     "Lstar": 39.19,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 81.0,
+     "x_stops": -3.3966,
+     "Y_default": 0.094953,
+     "Lstar": 39.19,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 82.0,
+     "x_stops": -3.3916,
+     "Y_default": 0.095284,
+     "Lstar": 39.19,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 83.0,
+     "x_stops": -3.3866,
+     "Y_default": 0.095614,
+     "Lstar": 39.19,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 84.0,
+     "x_stops": -3.3815,
+     "Y_default": 0.095956,
+     "Lstar": 39.59,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 85.0,
+     "x_stops": -3.3762,
+     "Y_default": 0.09631,
+     "Lstar": 39.59,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 86.0,
+     "x_stops": -3.371,
+     "Y_default": 0.096659,
+     "Lstar": 39.59,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 87.0,
+     "x_stops": -3.3655,
+     "Y_default": 0.097024,
+     "Lstar": 39.69,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 88.0,
+     "x_stops": -3.36,
+     "Y_default": 0.097397,
+     "Lstar": 39.99,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 89.0,
+     "x_stops": -3.3544,
+     "Y_default": 0.097777,
+     "Lstar": 39.99,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 90.0,
+     "x_stops": -3.3486,
+     "Y_default": 0.098165,
+     "Lstar": 39.99,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 91.0,
+     "x_stops": -3.3428,
+     "Y_default": 0.098567,
+     "Lstar": 40.4,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 92.0,
+     "x_stops": -3.3367,
+     "Y_default": 0.09898,
+     "Lstar": 40.4,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 93.0,
+     "x_stops": -3.3307,
+     "Y_default": 0.099394,
+     "Lstar": 40.4,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 94.0,
+     "x_stops": -3.3244,
+     "Y_default": 0.099827,
+     "Lstar": 40.8,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 95.0,
+     "x_stops": -3.3178,
+     "Y_default": 0.100284,
+     "Lstar": 40.8,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 96.0,
+     "x_stops": -3.3106,
+     "Y_default": 0.10079,
+     "Lstar": 40.8,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 97.0,
+     "x_stops": -3.3025,
+     "Y_default": 0.101355,
+     "Lstar": 41.2,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 98.0,
+     "x_stops": -3.2924,
+     "Y_default": 0.102066,
+     "Lstar": 41.2,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 99.0,
+     "x_stops": -3.2756,
+     "Y_default": 0.103266,
+     "Lstar": 41.6,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 99.5,
+     "x_stops": -3.1796,
+     "Y_default": 0.110366,
+     "Lstar": 42.0,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 99.8,
+     "x_stops": -2.5601,
+     "Y_default": 0.169559,
+     "Lstar": 53.73,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 99.9,
+     "x_stops": -2.1026,
+     "Y_default": 0.23284,
+     "Lstar": 63.55,
+     "exposure_used": 1,
+     "camera_clipped": false
+    }
+   ]
+  },
+  "IMG_3456": {
+   "body": "G16",
+   "group": "other",
+   "adaptive": false,
+   "preview_size": [
+    1600,
+    1200
+   ],
+   "adobe_rgb_preview": false,
+   "x_max_usable": -0.8562,
+   "x_max_any": -0.8562,
+   "pct_max_usable": 94.0,
+   "max_gain_mismatch_stops": 0.0001,
+   "rows": [
+    {
+     "pct": 0.1,
+     "x_stops": -5.1244,
+     "Y_default": 0.028668,
+     "Lstar": 9.77,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 0.2,
+     "x_stops": -4.8854,
+     "Y_default": 0.033833,
+     "Lstar": 12.08,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 0.5,
+     "x_stops": -4.4828,
+     "Y_default": 0.044726,
+     "Lstar": 16.63,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 1.0,
+     "x_stops": -4.134,
+     "Y_default": 0.056956,
+     "Lstar": 21.41,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 2.0,
+     "x_stops": -3.7873,
+     "Y_default": 0.072426,
+     "Lstar": 26.78,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 3.0,
+     "x_stops": -3.5647,
+     "Y_default": 0.084514,
+     "Lstar": 30.73,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 4.0,
+     "x_stops": -3.4138,
+     "Y_default": 0.093831,
+     "Lstar": 33.76,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 5.0,
+     "x_stops": -3.3037,
+     "Y_default": 0.101272,
+     "Lstar": 35.86,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 6.0,
+     "x_stops": -3.2116,
+     "Y_default": 0.107946,
+     "Lstar": 37.55,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 7.0,
+     "x_stops": -3.1289,
+     "Y_default": 0.114317,
+     "Lstar": 39.03,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 8.0,
+     "x_stops": -3.0432,
+     "Y_default": 0.121314,
+     "Lstar": 40.51,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 9.0,
+     "x_stops": -2.9553,
+     "Y_default": 0.128936,
+     "Lstar": 42.08,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 10.0,
+     "x_stops": -2.8676,
+     "Y_default": 0.137015,
+     "Lstar": 43.63,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 11.0,
+     "x_stops": -2.7888,
+     "Y_default": 0.144708,
+     "Lstar": 45.09,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 12.0,
+     "x_stops": -2.7347,
+     "Y_default": 0.150234,
+     "Lstar": 46.39,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 13.0,
+     "x_stops": -2.6959,
+     "Y_default": 0.15433,
+     "Lstar": 47.58,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 14.0,
+     "x_stops": -2.6626,
+     "Y_default": 0.157937,
+     "Lstar": 48.63,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 15.0,
+     "x_stops": -2.6327,
+     "Y_default": 0.161244,
+     "Lstar": 49.54,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 16.0,
+     "x_stops": -2.6057,
+     "Y_default": 0.164293,
+     "Lstar": 50.39,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 17.0,
+     "x_stops": -2.5833,
+     "Y_default": 0.166859,
+     "Lstar": 51.12,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 18.0,
+     "x_stops": -2.5637,
+     "Y_default": 0.169137,
+     "Lstar": 51.69,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 19.0,
+     "x_stops": -2.5457,
+     "Y_default": 0.171264,
+     "Lstar": 52.27,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 20.0,
+     "x_stops": -2.5285,
+     "Y_default": 0.173324,
+     "Lstar": 52.82,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 21.0,
+     "x_stops": -2.5113,
+     "Y_default": 0.175392,
+     "Lstar": 53.32,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 22.0,
+     "x_stops": -2.4937,
+     "Y_default": 0.177548,
+     "Lstar": 53.78,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 23.0,
+     "x_stops": -2.4748,
+     "Y_default": 0.179897,
+     "Lstar": 54.12,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 24.0,
+     "x_stops": -2.4553,
+     "Y_default": 0.182345,
+     "Lstar": 54.49,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 25.0,
+     "x_stops": -2.4366,
+     "Y_default": 0.18472,
+     "Lstar": 54.84,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 26.0,
+     "x_stops": -2.4191,
+     "Y_default": 0.186975,
+     "Lstar": 55.19,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 27.0,
+     "x_stops": -2.402,
+     "Y_default": 0.189201,
+     "Lstar": 55.57,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 28.0,
+     "x_stops": -2.3851,
+     "Y_default": 0.191438,
+     "Lstar": 56.01,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 29.0,
+     "x_stops": -2.37,
+     "Y_default": 0.193443,
+     "Lstar": 56.44,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 30.0,
+     "x_stops": -2.3569,
+     "Y_default": 0.195211,
+     "Lstar": 56.84,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 31.0,
+     "x_stops": -2.345,
+     "Y_default": 0.196825,
+     "Lstar": 57.25,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 32.0,
+     "x_stops": -2.3335,
+     "Y_default": 0.198402,
+     "Lstar": 57.71,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 33.0,
+     "x_stops": -2.322,
+     "Y_default": 0.199991,
+     "Lstar": 58.15,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 34.0,
+     "x_stops": -2.3103,
+     "Y_default": 0.201616,
+     "Lstar": 58.55,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 35.0,
+     "x_stops": -2.2983,
+     "Y_default": 0.203305,
+     "Lstar": 58.92,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 36.0,
+     "x_stops": -2.2863,
+     "Y_default": 0.204998,
+     "Lstar": 59.15,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 37.0,
+     "x_stops": -2.2745,
+     "Y_default": 0.206689,
+     "Lstar": 59.4,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 38.0,
+     "x_stops": -2.2625,
+     "Y_default": 0.208405,
+     "Lstar": 59.69,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 39.0,
+     "x_stops": -2.2506,
+     "Y_default": 0.210132,
+     "Lstar": 59.97,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 40.0,
+     "x_stops": -2.2389,
+     "Y_default": 0.211854,
+     "Lstar": 60.17,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 41.0,
+     "x_stops": -2.2269,
+     "Y_default": 0.213621,
+     "Lstar": 60.45,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 42.0,
+     "x_stops": -2.2147,
+     "Y_default": 0.215427,
+     "Lstar": 60.81,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 43.0,
+     "x_stops": -2.2023,
+     "Y_default": 0.217292,
+     "Lstar": 60.98,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 44.0,
+     "x_stops": -2.1898,
+     "Y_default": 0.219176,
+     "Lstar": 61.21,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 45.0,
+     "x_stops": -2.1777,
+     "Y_default": 0.221021,
+     "Lstar": 61.57,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 46.0,
+     "x_stops": -2.1651,
+     "Y_default": 0.222971,
+     "Lstar": 61.88,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 47.0,
+     "x_stops": -2.1521,
+     "Y_default": 0.224985,
+     "Lstar": 62.06,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 48.0,
+     "x_stops": -2.1397,
+     "Y_default": 0.226931,
+     "Lstar": 62.33,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 49.0,
+     "x_stops": -2.127,
+     "Y_default": 0.228938,
+     "Lstar": 62.63,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 50.0,
+     "x_stops": -2.1141,
+     "Y_default": 0.230983,
+     "Lstar": 62.93,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 51.0,
+     "x_stops": -2.1015,
+     "Y_default": 0.233011,
+     "Lstar": 63.12,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 52.0,
+     "x_stops": -2.0885,
+     "Y_default": 0.235128,
+     "Lstar": 63.43,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 53.0,
+     "x_stops": -2.0755,
+     "Y_default": 0.23725,
+     "Lstar": 63.76,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 54.0,
+     "x_stops": -2.0629,
+     "Y_default": 0.239339,
+     "Lstar": 64.04,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 55.0,
+     "x_stops": -2.0503,
+     "Y_default": 0.241441,
+     "Lstar": 64.22,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 56.0,
+     "x_stops": -2.0382,
+     "Y_default": 0.243471,
+     "Lstar": 64.56,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 57.0,
+     "x_stops": -2.0261,
+     "Y_default": 0.245526,
+     "Lstar": 64.86,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 58.0,
+     "x_stops": -2.0141,
+     "Y_default": 0.247569,
+     "Lstar": 65.04,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 59.0,
+     "x_stops": -2.0022,
+     "Y_default": 0.249623,
+     "Lstar": 65.35,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 60.0,
+     "x_stops": -1.99,
+     "Y_default": 0.251738,
+     "Lstar": 65.64,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 61.0,
+     "x_stops": -1.9785,
+     "Y_default": 0.25375,
+     "Lstar": 65.93,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 62.0,
+     "x_stops": -1.967,
+     "Y_default": 0.255793,
+     "Lstar": 66.1,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 63.0,
+     "x_stops": -1.9553,
+     "Y_default": 0.257861,
+     "Lstar": 66.38,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 64.0,
+     "x_stops": -1.9437,
+     "Y_default": 0.25994,
+     "Lstar": 66.68,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 65.0,
+     "x_stops": -1.9326,
+     "Y_default": 0.261951,
+     "Lstar": 66.86,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 66.0,
+     "x_stops": -1.9221,
+     "Y_default": 0.263874,
+     "Lstar": 67.21,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 67.0,
+     "x_stops": -1.9113,
+     "Y_default": 0.265853,
+     "Lstar": 67.43,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 68.0,
+     "x_stops": -1.9011,
+     "Y_default": 0.267747,
+     "Lstar": 67.65,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 69.0,
+     "x_stops": -1.8907,
+     "Y_default": 0.269676,
+     "Lstar": 67.96,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 70.0,
+     "x_stops": -1.8803,
+     "Y_default": 0.271623,
+     "Lstar": 68.15,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 71.0,
+     "x_stops": -1.8693,
+     "Y_default": 0.273697,
+     "Lstar": 68.36,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 72.0,
+     "x_stops": -1.8585,
+     "Y_default": 0.275768,
+     "Lstar": 68.52,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 73.0,
+     "x_stops": -1.8477,
+     "Y_default": 0.27784,
+     "Lstar": 68.73,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 74.0,
+     "x_stops": -1.8363,
+     "Y_default": 0.280048,
+     "Lstar": 68.9,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 75.0,
+     "x_stops": -1.8235,
+     "Y_default": 0.282525,
+     "Lstar": 69.13,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 76.0,
+     "x_stops": -1.808,
+     "Y_default": 0.285585,
+     "Lstar": 69.3,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 77.0,
+     "x_stops": -1.7872,
+     "Y_default": 0.289732,
+     "Lstar": 69.54,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 78.0,
+     "x_stops": -1.7581,
+     "Y_default": 0.295646,
+     "Lstar": 69.79,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 79.0,
+     "x_stops": -1.7271,
+     "Y_default": 0.302051,
+     "Lstar": 70.05,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 80.0,
+     "x_stops": -1.6909,
+     "Y_default": 0.309735,
+     "Lstar": 70.44,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 81.0,
+     "x_stops": -1.6436,
+     "Y_default": 0.320055,
+     "Lstar": 71.04,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 82.0,
+     "x_stops": -1.5942,
+     "Y_default": 0.331204,
+     "Lstar": 71.73,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 83.0,
+     "x_stops": -1.5414,
+     "Y_default": 0.343556,
+     "Lstar": 72.5,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 84.0,
+     "x_stops": -1.4834,
+     "Y_default": 0.357647,
+     "Lstar": 73.61,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 85.0,
+     "x_stops": -1.4261,
+     "Y_default": 0.372148,
+     "Lstar": 74.66,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 86.0,
+     "x_stops": -1.3669,
+     "Y_default": 0.387729,
+     "Lstar": 75.86,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 87.0,
+     "x_stops": -1.3116,
+     "Y_default": 0.40287,
+     "Lstar": 77.09,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 88.0,
+     "x_stops": -1.247,
+     "Y_default": 0.421325,
+     "Lstar": 78.3,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 89.0,
+     "x_stops": -1.1793,
+     "Y_default": 0.441566,
+     "Lstar": 79.63,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 90.0,
+     "x_stops": -1.1078,
+     "Y_default": 0.463988,
+     "Lstar": 80.97,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 91.0,
+     "x_stops": -1.0447,
+     "Y_default": 0.484757,
+     "Lstar": 82.31,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 92.0,
+     "x_stops": -0.9901,
+     "Y_default": 0.503445,
+     "Lstar": 83.41,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 93.0,
+     "x_stops": -0.9258,
+     "Y_default": 0.526394,
+     "Lstar": 84.26,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 94.0,
+     "x_stops": -0.8562,
+     "Y_default": 0.552414,
+     "Lstar": 85.22,
+     "exposure_used": 0,
+     "camera_clipped": false
+    }
+   ]
+  },
+  "IMG_5608": {
+   "body": "G16",
+   "group": "other",
+   "adaptive": false,
+   "preview_size": [
+    1600,
+    1200
+   ],
+   "adobe_rgb_preview": false,
+   "x_max_usable": -0.6411,
+   "x_max_any": -0.6411,
+   "pct_max_usable": 99.9,
+   "max_gain_mismatch_stops": 0.0001,
+   "rows": [
+    {
+     "pct": 0.1,
+     "x_stops": -5.3159,
+     "Y_default": 0.025105,
+     "Lstar": 10.49,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 0.2,
+     "x_stops": -5.2345,
+     "Y_default": 0.026561,
+     "Lstar": 11.23,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 0.5,
+     "x_stops": -5.1038,
+     "Y_default": 0.029081,
+     "Lstar": 12.47,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 1.0,
+     "x_stops": -4.9861,
+     "Y_default": 0.031553,
+     "Lstar": 13.68,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 2.0,
+     "x_stops": -4.8455,
+     "Y_default": 0.034783,
+     "Lstar": 15.18,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 3.0,
+     "x_stops": -4.753,
+     "Y_default": 0.037086,
+     "Lstar": 16.2,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 4.0,
+     "x_stops": -4.6841,
+     "Y_default": 0.0389,
+     "Lstar": 16.99,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 5.0,
+     "x_stops": -4.6278,
+     "Y_default": 0.040448,
+     "Lstar": 17.63,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 6.0,
+     "x_stops": -4.579,
+     "Y_default": 0.041838,
+     "Lstar": 18.18,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 7.0,
+     "x_stops": -4.5351,
+     "Y_default": 0.043131,
+     "Lstar": 18.73,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 8.0,
+     "x_stops": -4.4957,
+     "Y_default": 0.044327,
+     "Lstar": 19.23,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 9.0,
+     "x_stops": -4.4591,
+     "Y_default": 0.045465,
+     "Lstar": 19.69,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 10.0,
+     "x_stops": -4.4247,
+     "Y_default": 0.046564,
+     "Lstar": 20.13,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 11.0,
+     "x_stops": -4.393,
+     "Y_default": 0.047596,
+     "Lstar": 20.54,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 12.0,
+     "x_stops": -4.3621,
+     "Y_default": 0.048628,
+     "Lstar": 20.93,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 13.0,
+     "x_stops": -4.3331,
+     "Y_default": 0.049615,
+     "Lstar": 21.33,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 14.0,
+     "x_stops": -4.3051,
+     "Y_default": 0.050586,
+     "Lstar": 21.74,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 15.0,
+     "x_stops": -4.2782,
+     "Y_default": 0.05154,
+     "Lstar": 22.1,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 16.0,
+     "x_stops": -4.2521,
+     "Y_default": 0.052479,
+     "Lstar": 22.47,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 17.0,
+     "x_stops": -4.2265,
+     "Y_default": 0.053419,
+     "Lstar": 22.82,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 18.0,
+     "x_stops": -4.2018,
+     "Y_default": 0.054342,
+     "Lstar": 23.18,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 19.0,
+     "x_stops": -4.178,
+     "Y_default": 0.055246,
+     "Lstar": 23.52,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 20.0,
+     "x_stops": -4.1545,
+     "Y_default": 0.056153,
+     "Lstar": 23.85,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 21.0,
+     "x_stops": -4.1316,
+     "Y_default": 0.057053,
+     "Lstar": 24.19,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 22.0,
+     "x_stops": -4.1085,
+     "Y_default": 0.057974,
+     "Lstar": 24.52,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 23.0,
+     "x_stops": -4.0858,
+     "Y_default": 0.058893,
+     "Lstar": 24.87,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 24.0,
+     "x_stops": -4.0635,
+     "Y_default": 0.059808,
+     "Lstar": 25.2,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 25.0,
+     "x_stops": -4.0412,
+     "Y_default": 0.060742,
+     "Lstar": 25.56,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 26.0,
+     "x_stops": -4.0189,
+     "Y_default": 0.061687,
+     "Lstar": 25.9,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 27.0,
+     "x_stops": -3.997,
+     "Y_default": 0.062629,
+     "Lstar": 26.26,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 28.0,
+     "x_stops": -3.9746,
+     "Y_default": 0.063612,
+     "Lstar": 26.62,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 29.0,
+     "x_stops": -3.9521,
+     "Y_default": 0.064608,
+     "Lstar": 26.98,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 30.0,
+     "x_stops": -3.9298,
+     "Y_default": 0.065617,
+     "Lstar": 27.36,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 31.0,
+     "x_stops": -3.9072,
+     "Y_default": 0.066653,
+     "Lstar": 27.73,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 32.0,
+     "x_stops": -3.8846,
+     "Y_default": 0.067702,
+     "Lstar": 28.1,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 33.0,
+     "x_stops": -3.8619,
+     "Y_default": 0.068777,
+     "Lstar": 28.48,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 34.0,
+     "x_stops": -3.8396,
+     "Y_default": 0.069851,
+     "Lstar": 28.88,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 35.0,
+     "x_stops": -3.8171,
+     "Y_default": 0.070947,
+     "Lstar": 29.25,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 36.0,
+     "x_stops": -3.7951,
+     "Y_default": 0.07204,
+     "Lstar": 29.64,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 37.0,
+     "x_stops": -3.7728,
+     "Y_default": 0.07316,
+     "Lstar": 30.03,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 38.0,
+     "x_stops": -3.7511,
+     "Y_default": 0.074269,
+     "Lstar": 30.42,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 39.0,
+     "x_stops": -3.7287,
+     "Y_default": 0.07543,
+     "Lstar": 30.8,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 40.0,
+     "x_stops": -3.7069,
+     "Y_default": 0.07658,
+     "Lstar": 31.19,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 41.0,
+     "x_stops": -3.6851,
+     "Y_default": 0.077746,
+     "Lstar": 31.58,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 42.0,
+     "x_stops": -3.6632,
+     "Y_default": 0.078933,
+     "Lstar": 31.96,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 43.0,
+     "x_stops": -3.6411,
+     "Y_default": 0.080155,
+     "Lstar": 32.36,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 44.0,
+     "x_stops": -3.6187,
+     "Y_default": 0.081406,
+     "Lstar": 32.76,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 45.0,
+     "x_stops": -3.5963,
+     "Y_default": 0.08268,
+     "Lstar": 33.16,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 46.0,
+     "x_stops": -3.5739,
+     "Y_default": 0.083972,
+     "Lstar": 33.56,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 47.0,
+     "x_stops": -3.5516,
+     "Y_default": 0.085282,
+     "Lstar": 33.97,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 48.0,
+     "x_stops": -3.5292,
+     "Y_default": 0.086615,
+     "Lstar": 34.38,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 49.0,
+     "x_stops": -3.5066,
+     "Y_default": 0.087984,
+     "Lstar": 34.79,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 50.0,
+     "x_stops": -3.4833,
+     "Y_default": 0.089417,
+     "Lstar": 35.21,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 51.0,
+     "x_stops": -3.4597,
+     "Y_default": 0.09089,
+     "Lstar": 35.63,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 52.0,
+     "x_stops": -3.436,
+     "Y_default": 0.0924,
+     "Lstar": 36.07,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 53.0,
+     "x_stops": -3.4128,
+     "Y_default": 0.093898,
+     "Lstar": 36.51,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 54.0,
+     "x_stops": -3.3889,
+     "Y_default": 0.095462,
+     "Lstar": 36.94,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 55.0,
+     "x_stops": -3.3658,
+     "Y_default": 0.097006,
+     "Lstar": 37.39,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 56.0,
+     "x_stops": -3.3419,
+     "Y_default": 0.098629,
+     "Lstar": 37.83,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 57.0,
+     "x_stops": -3.3181,
+     "Y_default": 0.100269,
+     "Lstar": 38.27,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 58.0,
+     "x_stops": -3.2939,
+     "Y_default": 0.10196,
+     "Lstar": 38.71,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 59.0,
+     "x_stops": -3.2694,
+     "Y_default": 0.103712,
+     "Lstar": 39.16,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 60.0,
+     "x_stops": -3.2447,
+     "Y_default": 0.105496,
+     "Lstar": 39.63,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 61.0,
+     "x_stops": -3.2204,
+     "Y_default": 0.107294,
+     "Lstar": 40.1,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 62.0,
+     "x_stops": -3.1956,
+     "Y_default": 0.109154,
+     "Lstar": 40.57,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 63.0,
+     "x_stops": -3.1699,
+     "Y_default": 0.111109,
+     "Lstar": 41.04,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 64.0,
+     "x_stops": -3.1445,
+     "Y_default": 0.113089,
+     "Lstar": 41.53,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 65.0,
+     "x_stops": -3.1188,
+     "Y_default": 0.115123,
+     "Lstar": 42.01,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 66.0,
+     "x_stops": -3.0932,
+     "Y_default": 0.11718,
+     "Lstar": 42.52,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 67.0,
+     "x_stops": -3.0669,
+     "Y_default": 0.119335,
+     "Lstar": 43.03,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 68.0,
+     "x_stops": -3.0403,
+     "Y_default": 0.121555,
+     "Lstar": 43.54,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 69.0,
+     "x_stops": -3.0129,
+     "Y_default": 0.123885,
+     "Lstar": 44.07,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 70.0,
+     "x_stops": -2.9853,
+     "Y_default": 0.126283,
+     "Lstar": 44.6,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 71.0,
+     "x_stops": -2.9564,
+     "Y_default": 0.128833,
+     "Lstar": 45.13,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 72.0,
+     "x_stops": -2.9273,
+     "Y_default": 0.131461,
+     "Lstar": 45.69,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 73.0,
+     "x_stops": -2.898,
+     "Y_default": 0.134157,
+     "Lstar": 46.25,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 74.0,
+     "x_stops": -2.8679,
+     "Y_default": 0.136987,
+     "Lstar": 46.82,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 75.0,
+     "x_stops": -2.837,
+     "Y_default": 0.13995,
+     "Lstar": 47.4,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 76.0,
+     "x_stops": -2.8046,
+     "Y_default": 0.143131,
+     "Lstar": 47.99,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 77.0,
+     "x_stops": -2.7717,
+     "Y_default": 0.146435,
+     "Lstar": 48.61,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 78.0,
+     "x_stops": -2.7376,
+     "Y_default": 0.149934,
+     "Lstar": 49.24,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 79.0,
+     "x_stops": -2.7026,
+     "Y_default": 0.153614,
+     "Lstar": 49.88,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 80.0,
+     "x_stops": -2.6662,
+     "Y_default": 0.157542,
+     "Lstar": 50.56,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 81.0,
+     "x_stops": -2.6279,
+     "Y_default": 0.161775,
+     "Lstar": 51.24,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 82.0,
+     "x_stops": -2.5878,
+     "Y_default": 0.166337,
+     "Lstar": 51.97,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 83.0,
+     "x_stops": -2.5451,
+     "Y_default": 0.171338,
+     "Lstar": 52.77,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 84.0,
+     "x_stops": -2.5004,
+     "Y_default": 0.176728,
+     "Lstar": 53.6,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 85.0,
+     "x_stops": -2.4526,
+     "Y_default": 0.182684,
+     "Lstar": 54.5,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 86.0,
+     "x_stops": -2.4023,
+     "Y_default": 0.189158,
+     "Lstar": 55.49,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 87.0,
+     "x_stops": -2.348,
+     "Y_default": 0.196413,
+     "Lstar": 56.57,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 88.0,
+     "x_stops": -2.2906,
+     "Y_default": 0.20439,
+     "Lstar": 57.75,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 89.0,
+     "x_stops": -2.2275,
+     "Y_default": 0.213527,
+     "Lstar": 59.04,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 90.0,
+     "x_stops": -2.1604,
+     "Y_default": 0.223692,
+     "Lstar": 60.46,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 91.0,
+     "x_stops": -2.0886,
+     "Y_default": 0.235102,
+     "Lstar": 62.02,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 92.0,
+     "x_stops": -2.0111,
+     "Y_default": 0.248083,
+     "Lstar": 63.67,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 93.0,
+     "x_stops": -1.9287,
+     "Y_default": 0.262662,
+     "Lstar": 65.53,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 94.0,
+     "x_stops": -1.8381,
+     "Y_default": 0.279693,
+     "Lstar": 67.52,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 95.0,
+     "x_stops": -1.7398,
+     "Y_default": 0.299412,
+     "Lstar": 69.62,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 96.0,
+     "x_stops": -1.6326,
+     "Y_default": 0.322497,
+     "Lstar": 71.99,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 97.0,
+     "x_stops": -1.5128,
+     "Y_default": 0.350423,
+     "Lstar": 74.6,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 98.0,
+     "x_stops": -1.3664,
+     "Y_default": 0.387863,
+     "Lstar": 77.77,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 99.0,
+     "x_stops": -1.1586,
+     "Y_default": 0.447933,
+     "Lstar": 82.09,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 99.5,
+     "x_stops": -0.9843,
+     "Y_default": 0.505461,
+     "Lstar": 85.49,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 99.8,
+     "x_stops": -0.7755,
+     "Y_default": 0.584192,
+     "Lstar": 88.83,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 99.9,
+     "x_stops": -0.6411,
+     "Y_default": 0.641206,
+     "Lstar": 90.84,
+     "exposure_used": 0,
+     "camera_clipped": false
+    }
+   ]
+  },
+  "_MG_1870": {
+   "body": "400D",
+   "group": "other",
+   "adaptive": false,
+   "preview_size": [
+    3888,
+    2592
+   ],
+   "adobe_rgb_preview": true,
+   "x_max_usable": -1.0988,
+   "x_max_any": -1.0988,
+   "pct_max_usable": 93.0,
+   "max_gain_mismatch_stops": 0.0007,
+   "rows": [
+    {
+     "pct": 0.2,
+     "x_stops": -12.4283,
+     "Y_default": 0.000181,
+     "Lstar": 0.04,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 0.5,
+     "x_stops": -8.396,
+     "Y_default": 0.002969,
+     "Lstar": 0.07,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 1.0,
+     "x_stops": -7.7878,
+     "Y_default": 0.004525,
+     "Lstar": 0.11,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 2.0,
+     "x_stops": -7.3892,
+     "Y_default": 0.005965,
+     "Lstar": 0.16,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 3.0,
+     "x_stops": -7.1888,
+     "Y_default": 0.006854,
+     "Lstar": 0.22,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 4.0,
+     "x_stops": -7.0464,
+     "Y_default": 0.007565,
+     "Lstar": 0.28,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 5.0,
+     "x_stops": -6.9315,
+     "Y_default": 0.008192,
+     "Lstar": 0.31,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 6.0,
+     "x_stops": -6.8347,
+     "Y_default": 0.008761,
+     "Lstar": 0.38,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 7.0,
+     "x_stops": -6.7473,
+     "Y_default": 0.009308,
+     "Lstar": 0.43,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 8.0,
+     "x_stops": -6.668,
+     "Y_default": 0.009834,
+     "Lstar": 0.49,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 9.0,
+     "x_stops": -6.5936,
+     "Y_default": 0.010355,
+     "Lstar": 0.56,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 10.0,
+     "x_stops": -6.5256,
+     "Y_default": 0.010854,
+     "Lstar": 0.61,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 11.0,
+     "x_stops": -6.4607,
+     "Y_default": 0.011354,
+     "Lstar": 0.66,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 12.0,
+     "x_stops": -6.3995,
+     "Y_default": 0.011846,
+     "Lstar": 0.73,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 13.0,
+     "x_stops": -6.3411,
+     "Y_default": 0.012335,
+     "Lstar": 0.79,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 14.0,
+     "x_stops": -6.2857,
+     "Y_default": 0.012818,
+     "Lstar": 0.86,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 15.0,
+     "x_stops": -6.2321,
+     "Y_default": 0.013303,
+     "Lstar": 0.95,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 16.0,
+     "x_stops": -6.1799,
+     "Y_default": 0.013793,
+     "Lstar": 1.03,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 17.0,
+     "x_stops": -6.1291,
+     "Y_default": 0.014288,
+     "Lstar": 1.09,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 18.0,
+     "x_stops": -6.0804,
+     "Y_default": 0.014778,
+     "Lstar": 1.18,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 19.0,
+     "x_stops": -6.0334,
+     "Y_default": 0.015268,
+     "Lstar": 1.27,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 20.0,
+     "x_stops": -5.9881,
+     "Y_default": 0.015754,
+     "Lstar": 1.36,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 21.0,
+     "x_stops": -5.9436,
+     "Y_default": 0.016248,
+     "Lstar": 1.46,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 22.0,
+     "x_stops": -5.899,
+     "Y_default": 0.016758,
+     "Lstar": 1.55,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 23.0,
+     "x_stops": -5.8559,
+     "Y_default": 0.017266,
+     "Lstar": 1.65,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 24.0,
+     "x_stops": -5.8131,
+     "Y_default": 0.017786,
+     "Lstar": 1.75,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 25.0,
+     "x_stops": -5.7727,
+     "Y_default": 0.018292,
+     "Lstar": 1.88,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 26.0,
+     "x_stops": -5.732,
+     "Y_default": 0.018814,
+     "Lstar": 1.99,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 27.0,
+     "x_stops": -5.6916,
+     "Y_default": 0.01935,
+     "Lstar": 2.12,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 28.0,
+     "x_stops": -5.6503,
+     "Y_default": 0.019911,
+     "Lstar": 2.25,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 29.0,
+     "x_stops": -5.6105,
+     "Y_default": 0.020467,
+     "Lstar": 2.37,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 30.0,
+     "x_stops": -5.5705,
+     "Y_default": 0.021043,
+     "Lstar": 2.52,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 31.0,
+     "x_stops": -5.5315,
+     "Y_default": 0.02162,
+     "Lstar": 2.67,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 32.0,
+     "x_stops": -5.4916,
+     "Y_default": 0.022226,
+     "Lstar": 2.84,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 33.0,
+     "x_stops": -5.4523,
+     "Y_default": 0.022841,
+     "Lstar": 3.03,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 34.0,
+     "x_stops": -5.4117,
+     "Y_default": 0.023492,
+     "Lstar": 3.21,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 35.0,
+     "x_stops": -5.3706,
+     "Y_default": 0.024171,
+     "Lstar": 3.41,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 36.0,
+     "x_stops": -5.329,
+     "Y_default": 0.024878,
+     "Lstar": 3.65,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 37.0,
+     "x_stops": -5.2871,
+     "Y_default": 0.025611,
+     "Lstar": 3.9,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 38.0,
+     "x_stops": -5.2443,
+     "Y_default": 0.026382,
+     "Lstar": 4.16,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 39.0,
+     "x_stops": -5.2013,
+     "Y_default": 0.02718,
+     "Lstar": 4.46,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 40.0,
+     "x_stops": -5.1584,
+     "Y_default": 0.028,
+     "Lstar": 4.79,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 41.0,
+     "x_stops": -5.1154,
+     "Y_default": 0.028849,
+     "Lstar": 5.17,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 42.0,
+     "x_stops": -5.0708,
+     "Y_default": 0.029753,
+     "Lstar": 5.56,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 43.0,
+     "x_stops": -5.026,
+     "Y_default": 0.030692,
+     "Lstar": 6.01,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 44.0,
+     "x_stops": -4.9806,
+     "Y_default": 0.031673,
+     "Lstar": 6.49,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 45.0,
+     "x_stops": -4.9334,
+     "Y_default": 0.032727,
+     "Lstar": 7.01,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 46.0,
+     "x_stops": -4.886,
+     "Y_default": 0.033819,
+     "Lstar": 7.6,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 47.0,
+     "x_stops": -4.839,
+     "Y_default": 0.034938,
+     "Lstar": 8.26,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 48.0,
+     "x_stops": -4.7909,
+     "Y_default": 0.036124,
+     "Lstar": 8.96,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 49.0,
+     "x_stops": -4.7419,
+     "Y_default": 0.037372,
+     "Lstar": 9.68,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 50.0,
+     "x_stops": -4.6925,
+     "Y_default": 0.038674,
+     "Lstar": 10.45,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 51.0,
+     "x_stops": -4.6413,
+     "Y_default": 0.04007,
+     "Lstar": 11.24,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 52.0,
+     "x_stops": -4.5898,
+     "Y_default": 0.041526,
+     "Lstar": 12.1,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 53.0,
+     "x_stops": -4.5365,
+     "Y_default": 0.043089,
+     "Lstar": 12.94,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 54.0,
+     "x_stops": -4.4828,
+     "Y_default": 0.044725,
+     "Lstar": 13.88,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 55.0,
+     "x_stops": -4.427,
+     "Y_default": 0.046487,
+     "Lstar": 14.86,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 56.0,
+     "x_stops": -4.3715,
+     "Y_default": 0.04831,
+     "Lstar": 15.89,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 57.0,
+     "x_stops": -4.3139,
+     "Y_default": 0.050277,
+     "Lstar": 16.99,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 58.0,
+     "x_stops": -4.2571,
+     "Y_default": 0.052298,
+     "Lstar": 18.13,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 59.0,
+     "x_stops": -4.198,
+     "Y_default": 0.054486,
+     "Lstar": 19.33,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 60.0,
+     "x_stops": -4.1383,
+     "Y_default": 0.056785,
+     "Lstar": 20.58,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 61.0,
+     "x_stops": -4.0783,
+     "Y_default": 0.059197,
+     "Lstar": 21.9,
+     "exposure_used": 2,
+     "camera_clipped": false
+    },
+    {
+     "pct": 62.0,
+     "x_stops": -4.0164,
+     "Y_default": 0.061793,
+     "Lstar": 23.28,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 63.0,
+     "x_stops": -3.9534,
+     "Y_default": 0.064552,
+     "Lstar": 24.74,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 64.0,
+     "x_stops": -3.8879,
+     "Y_default": 0.067549,
+     "Lstar": 26.32,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 65.0,
+     "x_stops": -3.8229,
+     "Y_default": 0.070664,
+     "Lstar": 27.91,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 66.0,
+     "x_stops": -3.7566,
+     "Y_default": 0.073984,
+     "Lstar": 29.54,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 67.0,
+     "x_stops": -3.689,
+     "Y_default": 0.077535,
+     "Lstar": 31.3,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 68.0,
+     "x_stops": -3.619,
+     "Y_default": 0.081388,
+     "Lstar": 33.1,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 69.0,
+     "x_stops": -3.5485,
+     "Y_default": 0.085465,
+     "Lstar": 35.01,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 70.0,
+     "x_stops": -3.4756,
+     "Y_default": 0.089893,
+     "Lstar": 37.0,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 71.0,
+     "x_stops": -3.3995,
+     "Y_default": 0.094768,
+     "Lstar": 39.03,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 72.0,
+     "x_stops": -3.3235,
+     "Y_default": 0.09989,
+     "Lstar": 41.15,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 73.0,
+     "x_stops": -3.2455,
+     "Y_default": 0.105439,
+     "Lstar": 43.31,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 74.0,
+     "x_stops": -3.167,
+     "Y_default": 0.111334,
+     "Lstar": 45.51,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 75.0,
+     "x_stops": -3.0872,
+     "Y_default": 0.117672,
+     "Lstar": 47.78,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 76.0,
+     "x_stops": -3.0058,
+     "Y_default": 0.1245,
+     "Lstar": 50.16,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 77.0,
+     "x_stops": -2.9209,
+     "Y_default": 0.132044,
+     "Lstar": 52.57,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 78.0,
+     "x_stops": -2.8342,
+     "Y_default": 0.140228,
+     "Lstar": 55.03,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 79.0,
+     "x_stops": -2.7451,
+     "Y_default": 0.149158,
+     "Lstar": 57.61,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 80.0,
+     "x_stops": -2.6556,
+     "Y_default": 0.158699,
+     "Lstar": 60.23,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 81.0,
+     "x_stops": -2.5597,
+     "Y_default": 0.169608,
+     "Lstar": 62.92,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 82.0,
+     "x_stops": -2.4625,
+     "Y_default": 0.181432,
+     "Lstar": 65.57,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 83.0,
+     "x_stops": -2.3622,
+     "Y_default": 0.194491,
+     "Lstar": 68.24,
+     "exposure_used": 1,
+     "camera_clipped": false
+    },
+    {
+     "pct": 84.0,
+     "x_stops": -2.2593,
+     "Y_default": 0.208873,
+     "Lstar": 70.91,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 85.0,
+     "x_stops": -2.1541,
+     "Y_default": 0.224673,
+     "Lstar": 73.61,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 86.0,
+     "x_stops": -2.0433,
+     "Y_default": 0.242613,
+     "Lstar": 76.34,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 87.0,
+     "x_stops": -1.9277,
+     "Y_default": 0.262847,
+     "Lstar": 78.97,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 88.0,
+     "x_stops": -1.81,
+     "Y_default": 0.285199,
+     "Lstar": 81.54,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 89.0,
+     "x_stops": -1.6856,
+     "Y_default": 0.310876,
+     "Lstar": 84.02,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 90.0,
+     "x_stops": -1.552,
+     "Y_default": 0.341031,
+     "Lstar": 86.36,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 91.0,
+     "x_stops": -1.4123,
+     "Y_default": 0.3757,
+     "Lstar": 88.53,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 92.0,
+     "x_stops": -1.2602,
+     "Y_default": 0.417495,
+     "Lstar": 90.47,
+     "exposure_used": 0,
+     "camera_clipped": false
+    },
+    {
+     "pct": 93.0,
+     "x_stops": -1.0988,
+     "Y_default": 0.466915,
+     "Lstar": 92.22,
+     "exposure_used": 0,
+     "camera_clipped": false
+    }
+   ]
+  }
+ }
+}

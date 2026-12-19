@@ -61,7 +61,7 @@ arraw-cli export photo.arw -o out/ --rotate 2.5 --crop-aspect 3:2
 arraw-cli export photo.arw -o out/ --rotate 90 --crop 0.1,0.2,0.8,0.9
 arraw-cli export photo.arw -o out/ --device gpu --gpu-backend vulkan   # no CPU fallback
 arraw-cli info photo.arw                  # includes the snapshots of its sidecar and their IDs
-arraw-cli export photo.arw -o out/ --snapshot 2   # render the look of snapshot 2 (see `info`)
+arraw-cli export photo.arw -o out/ --snapshot 2   # render the settings of snapshot 2 (see `info`)
 arraw-cli gpu-test                        # check the GPU backend works on this machine
 ```
 
@@ -100,7 +100,10 @@ Every input is attempted, so one bad frame does not abandon an overnight batch.
 See [ADR 006](docs/adr/006-the-command-line.md) for the full contract.
 
 Tone flags are `--exposure`, `--contrast`, `--shadows`, `--highlights`,
-`--blacks`, `--whites`, and `--filmic-highlights`. Colour flags are
+`--blacks`, `--whites`, and `--filmic-highlights`. `--base-look ID` picks the
+base look under them (`linear` or `standard`; `--help` lists the offered ids).
+A RAW with no sidecar starts on `standard`, other files ignore the flag, and an
+unknown id is a usage error. Colour flags are
 `--white-balance as-shot|custom`, `--temperature`, and `--tint`. Specifying
 temperature or tint implies custom white balance; combining either with an
 explicit `as-shot` is an error. Custom with neither value retains the applied

@@ -213,6 +213,6 @@ TEST_CASE("The plan has one block per stage, and the pointwise blocks have no st
     /// look at it, fails here.
     // decode is the one header outside the stages (ADR 049).
     STATIC_REQUIRE(test::fieldCount<ProcessingPlan> == stageCount + 1);
-    STATIC_REQUIRE(test::fieldCount<PointwisePlan> == 7);
-    STATIC_REQUIRE(test::fieldCount<TonePlan> == 8);
+    STATIC_REQUIRE(test::fieldCount<PointwisePlan> == 9);
+    STATIC_REQUIRE(test::fieldCount<TonePlan> == 9);
 }

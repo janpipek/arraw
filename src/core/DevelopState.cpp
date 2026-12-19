@@ -1,17 +1,20 @@
 #include "DevelopState.h"
 
+#include <BaseLooks.h>
 #include <SettingDescriptors.h>
 
 #include <algorithm>
 #include <cstddef>
 #include <format>
 #include <stdexcept>
+#include <string>
 #include <variant>
 
 arraw::DevelopState arraw::defaultStateFor(const ColorEncoding& encoding) {
     DevelopState state;
     if (std::holds_alternative<CameraNative>(encoding)) {
         state.settings.noiseReduction.color = rawDefaultColorNoiseReduction;
+        state.settings.tone.baseLook.token = std::string(defaultBaseLook());
     }
     return state;
 }

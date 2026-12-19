@@ -171,3 +171,9 @@ default, so sidecars written before a setting existed render as they did. A
 sidecar of marks alone, or one only another tool wrote in, records none, and
 the photograph starts from `defaultStateFor` its kind, as with no sidecar.
 `writeSidecarMarks` without an existing sidecar writes the marks alone.
+
+## Note, 2026-12-11 (the base look)
+
+[ADR 060](060-a-base-look-is-a-gain-and-a-curve-under-the-tone-controls.md) adds `arraw:baseLook` (JSON `baseLook`), a string id, a leaf of Tone. A document that omits
+it reads as Linear, so edits made before the setting existed render as they did; a RAW with no
+state of its own starts from Standard (`defaultStateFor`).

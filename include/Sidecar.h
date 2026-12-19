@@ -33,10 +33,12 @@ inline constexpr std::string_view sidecarPrefix = "arraw";
 
 /// @brief Newest version of the sidecar this arraw reads and writes.
 ///
+/// Version 4 adds `arraw:baseLook` (ADR 060, section 5): an older reader would ignore it and render
+/// Linear, so the version is raised once; a later look id is a value, not a format change.
 /// Version 3 adds spots, `arraw:spots` and `arraw:nextSpotId` (ADR 058's amendment). Version 2
 /// added snapshots and `arraw:activeStatePresent` (ADR 056). Every write of this arraw is the
 /// current version.
-inline constexpr int sidecarVersion = 3;
+inline constexpr int sidecarVersion = 4;
 
 /// @brief Time a writer waits for another writer's lock on a sidecar, in milliseconds.
 inline constexpr int sidecarLockTimeoutMilliseconds = 2000;

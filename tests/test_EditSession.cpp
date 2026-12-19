@@ -645,6 +645,8 @@ TEST_CASE("describeChange names exactly the row that changed, for every row",
                 field = UprightCropRect{0.1, 0.1, 0.9, 0.9};
             } else if constexpr (std::is_same_v<Field, CropAspect>) {
                 field = CropRatio{2.0};
+            } else if constexpr (std::is_same_v<Field, BaseLookId>) {
+                field.token = "standard";
             } else if constexpr (std::is_same_v<Field, ToneCurve>) {
                 field.points = {{0.0F, 0.1F}, {0.5F, 0.6F}, {1.0F, 1.0F}};
             } else {

@@ -1298,3 +1298,9 @@ the render of the 6 MP level, is accepted as a known limit.
 for the pointer path, and the brush coverage is drawn in the corrected frame by
 mapping each stroke's dab centres forward. The `BrushCoverageCache` key gains the
 lens block. Linear and radial masks are unchanged.
+
+## Note, 2026-12-11 (the base look)
+
+[ADR 060](060-a-base-look-is-a-gain-and-a-curve-under-the-tone-controls.md): the base look is global; there is no per-mask look. A mask's local Contrast pivots on the
+look's image of grey (`contrastPivot` of the plan), as the global one does, so a mask of strength
+k on the whole frame equals the global control.

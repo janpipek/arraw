@@ -84,7 +84,7 @@ TEST_CASE("An identity curve is off and the default plan leaves every colour bit
         expected = {expected[0] * plan.pointwise.tone.exposureGain,
                     expected[1] * plan.pointwise.tone.exposureGain,
                     expected[2] * plan.pointwise.tone.exposureGain};
-        expected = shapeTone(plan.pointwise.tone, expected);
+        expected = shapeTone(plan.pointwise.tone, plan.pointwise.baseCurve, expected);
         expected = rollHighlights(plan.pointwise.shoulderKnee, expected);
         expected = adjustColor(plan.pointwise.colorAdjustments, expected);
         REQUIRE(sameBits(developPixel(plan.pointwise, colour), expected));
@@ -389,7 +389,7 @@ TEST_CASE("The curves run after Basic Tone and before the shoulder", "[tonecurve
         value = {value[0] * plan.pointwise.tone.exposureGain,
                  value[1] * plan.pointwise.tone.exposureGain,
                  value[2] * plan.pointwise.tone.exposureGain};
-        value = shapeTone(plan.pointwise.tone, value);
+        value = shapeTone(plan.pointwise.tone, plan.pointwise.baseCurve, value);
 
         const Colour expected = rollHighlights(plan.pointwise.shoulderKnee,
                                                applyToneCurves(plan.pointwise.toneCurves, value));

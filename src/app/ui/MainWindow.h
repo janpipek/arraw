@@ -586,8 +586,8 @@ private:
 
     /// @brief Gives the photograph the view, the panel and the lens status show.
     ///
-    /// The previewed snapshot's look while one is previewed, else the session's photograph. Edits
-    /// always read the session's.
+    /// The previewed snapshot's settings while one is previewed, else the session's photograph.
+    /// Edits always read the session's.
     /// @pre A photograph is open.
     [[nodiscard]] const Photo& shownPhoto() const {
         return open_->previewPhoto ? *open_->previewPhoto : open_->session.photo();
@@ -598,14 +598,14 @@ private:
         return open_ && open_->previewed.has_value();
     }
 
-    /// @brief Shows the look of a snapshot without changing the session.
+    /// @brief Shows the settings of a snapshot without changing the session.
     ///
-    /// Finishes a pending edit first; on failure, or when the snapshot's look is refused, the
+    /// Finishes a pending edit first; on failure, or when the snapshot's settings are refused, the
     /// preview does not start and the user is told.
     /// @param id Snapshot to preview.
     void startPreview(SnapshotId id);
 
-    /// @brief Ends the preview, if one is on, and shows the working look again.
+    /// @brief Ends the preview, if one is on, and shows the working settings again.
     /// @param refresh Whether to refresh the panel and ask for a render; false when the caller
     /// goes on to change the session at once.
     void closePreview(bool refresh = true);
@@ -613,11 +613,11 @@ private:
     /// @brief Closes the preview of a snapshot the collection no longer lists.
     void reconcilePreview();
 
-    /// @brief Makes a snapshot's look the working look, as one undoable step.
+    /// @brief Makes a snapshot's settings the working settings, as one undoable step.
     /// @param id Snapshot to restore.
     void restoreSnapshot(SnapshotId id);
 
-    /// @brief Asks for a name and creates a snapshot of the working look (Ctrl+N).
+    /// @brief Asks for a name and creates a snapshot of the working settings (Ctrl+N).
     void createSnapshot();
 
     /// @brief Asks for a new name of the selected snapshot.
@@ -700,9 +700,9 @@ private:
     /// @param primaries Primary files of the shots.
     void pasteSettingsOntoShots(const QStringList& primaries);
 
-    /// @brief Asks which sections to copy and holds the look for pasting.
-    /// @param look Settings to hold.
-    void chooseCopy(const Look& look);
+    /// @brief Asks which sections to copy and holds the copied settings for pasting.
+    /// @param copiedSettings Settings to hold.
+    void chooseCopy(const CopiedSettings& copiedSettings);
 
     /// @brief What pasteIntoSession did.
     struct SessionPaste {

@@ -838,9 +838,9 @@ class Applicability(enum.Enum):
     RAW_ONLY = 1
 
 class SettingScope(enum.Enum):
-    """Whether a setting is part of a look, or belongs to one photograph."""
+    """Whether a setting is part of copied settings, or belongs to one photograph."""
 
-    LOOK = 0
+    COPIED_SETTINGS = 0
 
     PHOTO = 1
 
@@ -874,7 +874,7 @@ class Stage(enum.Enum):
 class ToneSettings:
     """Photographic tone adjustments."""
 
-    def __init__(self, *, exposure: float | None = 0.0, contrast: float | None = 0.0, shadows: float | None = 0.0, highlights: float | None = 0.0, blacks: float | None = 0.0, whites: float | None = 0.0, filmic_highlights: float | None = 25.0) -> None: ...
+    def __init__(self, *, exposure: float | None = 0.0, contrast: float | None = 0.0, shadows: float | None = 0.0, highlights: float | None = 0.0, blacks: float | None = 0.0, whites: float | None = 0.0, filmic_highlights: float | None = 25.0, base_look: str = 'linear') -> None: ...
 
     @property
     def exposure(self) -> float: ...
@@ -896,6 +896,9 @@ class ToneSettings:
 
     @property
     def filmic_highlights(self) -> float: ...
+
+    @property
+    def base_look(self) -> str: ...
 
     def __eq__(self, arg: ToneSettings, /) -> bool: ...
 
@@ -1290,7 +1293,7 @@ class GrainSettings:
     """
     Film-like grain anchored to the cropped frame and to a seed.
 
-    The seed is the photograph's own, not part of a look: 0 renders one fixed pattern, and choose_grain_seed gives grain an edit turns on a seed of its own.
+    The seed is the photograph's own, not part of copied settings: 0 renders one fixed pattern, and choose_grain_seed gives grain an edit turns on a seed of its own.
     """
 
     def __init__(self, *, amount: float | None = 0.0, size: float | None = 50.0, roughness: float | None = 50.0, model: GrainModel = GrainModel.VALUE_NOISE, seed: int | None = 0) -> None: ...
@@ -1730,6 +1733,31 @@ class SettingDescriptor:
     def __repr__(self) -> str: ...
 
     __hash__: None = None
+
+class BaseLookInfo:
+    """
+    One base look this build knows: its `id`, the `name` a front end shows, and whether it is `offered` for choosing (false once a newer look supersedes it).
+    """
+
+    @property
+    def id(self) -> str: ...
+
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def offered(self) -> bool: ...
+
+    def __eq__(self, arg: BaseLookInfo, /) -> bool: ...
+
+    def __repr__(self) -> str: ...
+
+    __hash__: None = None
+
+def base_looks() -> list[BaseLookInfo]:
+    """
+    List the base looks this build knows, oldest first, superseded ones included.
+    """
 
 def setting_descriptors() -> list[SettingDescriptor]:
     """
@@ -2668,7 +2696,7 @@ class Snapshot:
     @property
     def parent(self) -> SnapshotId | None:
         """
-        Snapshot the working look was based on when this one was captured, or None.
+        Snapshot the working settings were based on when this one was captured, or None.
         """
 
     @property
@@ -2807,7 +2835,7 @@ class HistoryStep:
 
     @property
     def base_snapshot(self) -> SnapshotId | None:
-        """Snapshot the working look was based on after the step, or None."""
+        """Snapshot the working settings were based on after the step, or None."""
 
     @property
     def lens(self) -> LensSettings:
@@ -2997,7 +3025,7 @@ class EditSession:
 
     @property
     def base_snapshot(self) -> SnapshotId | None:
-        """Snapshot the current look is based on, or None."""
+        """Snapshot the current settings are based on, or None."""
 
     @property
     def saved_base_snapshot(self) -> SnapshotId | None:
@@ -3005,12 +3033,12 @@ class EditSession:
 
     def create_snapshot(self, name: str) -> SnapshotId:
         """
-        Capture the current look as a new snapshot, written to the sidecar at once, and return its SnapshotId. It becomes the base of the current history position (no step is added) and the saved settings on disk stay as they are. Blocks, other Python threads included (the GIL is held), while it waits for the sidecar's lock and rewrites it; EditSession is not thread-safe. RuntimeError while an edit is open. ValueError for an invalid name or a full list; SnapshotRevisionConflict when another process changed the snapshots (the session reads them again; nothing is captured); SidecarLockTimeout; RuntimeError for a sidecar it cannot keep whole.
+        Capture the current settings as a new snapshot, written to the sidecar at once, and return its SnapshotId. It becomes the base of the current history position (no step is added) and the saved settings on disk stay as they are. Blocks, other Python threads included (the GIL is held), while it waits for the sidecar's lock and rewrites it; EditSession is not thread-safe. RuntimeError while an edit is open. ValueError for an invalid name or a full list; SnapshotRevisionConflict when another process changed the snapshots (the session reads them again; nothing is captured); SidecarLockTimeout; RuntimeError for a sidecar it cannot keep whole.
         """
 
     def restore_snapshot(self, id: SnapshotId) -> None:
         """
-        Switch the working look to a snapshot as one undoable history step (origin RESTORE) carrying its exact state and negative settings and its ID as the base. ValueError for an ID the session does not know.
+        Switch the working settings to a snapshot as one undoable history step (origin RESTORE) carrying its exact state and negative settings and its ID as the base. ValueError for an ID the session does not know.
         """
 
     def rename_snapshot(self, id: SnapshotId, name: str) -> None:

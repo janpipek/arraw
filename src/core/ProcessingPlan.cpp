@@ -1,5 +1,6 @@
 #include "ProcessingPlan.h"
 
+#include "BaseLookCatalogue.h"
 #include "SampleConversion.h"
 #include "TimingTrace.h"
 
@@ -10,6 +11,7 @@
 #include <cstdint>
 #include <stdexcept>
 #include <utility>
+#include <variant>
 
 using namespace arraw;
 
@@ -68,6 +70,32 @@ ResizePlan resizePlanFor(const RenderRequest& request, ImageSize cropped,
     return resize;
 }
 
+/// @brief Resolves a RAW's base look into the plan (ADR 060, sections 2 and 3).
+///
+/// The baseline is a gain composed into @c toWorking, the curve is resolved by
+/// ::arraw::curvePlanFor like a user curve, and Contrast's pivot is the curve's image of
+/// ::arraw::greyPivot. A look that does nothing (Linear's baseline of 0 and identity curve), and
+/// a source that is not a camera's own (a look is RAW-only), leave every one of them untouched,
+/// so that those renders keep their bits.
+void applyBaseLook(PointwisePlan& pointwise, const ColorEncoding& encoding,
+                   const ToneSettings& settings) {
+    if (!std::holds_alternative<CameraNative>(encoding)) {
+        return;
+    }
+    const BaseLookDefinition& look = *resolveBaseLook(settings.baseLook.token).definition;
+    if (look.baselineEv != 0.0F) {
+        const float gain = std::exp2(look.baselineEv);
+        pointwise.toWorking = Matrix3::scale({gain, gain, gain}) * pointwise.toWorking;
+    }
+    pointwise.baseCurve = curvePlanFor(look.curve);
+    if (pointwise.baseCurve.active) {
+        TonePlan& tone = pointwise.tone;
+        tone.contrastPivot = evaluateCurve(pointwise.baseCurve, greyPivot);
+        tone.contrastScale = contrastScaleFor(tone.contrastSlope, tone.contrastPivot);
+        tone.shapesTone = true;
+    }
+}
+
 } // namespace
 
 PixelRegion arraw::regionOf(const RenderRequest& request, ImageSize frame) {
@@ -123,7 +151,13 @@ ProcessingPlan arraw::planFor(const ColorEncoding& encoding, const DevelopState&
     ProcessingPlan plan;
     plan.pointwise.tone = tonePlanFor(settings.tone);
     plan.pointwise.shoulderKnee = shoulderKneeFor(settings.tone);
+    // ADR 061: only a camera's own values say what saturation is, and only with a shoulder.
+    if (std::holds_alternative<CameraNative>(encoding) &&
+        std::isfinite(plan.pointwise.shoulderKnee)) {
+        plan.pointwise.clipBandLow = clipBandLowValue;
+    }
     plan.pointwise.toWorking = colorMatrixFor(encoding, settings.color);
+    applyBaseLook(plan.pointwise, encoding, settings.tone);
     plan.denoise = denoisePlanFor(settings.noiseReduction, encoding, pixelScale);
     plan.pointwise.toneCurves = toneCurvePlanFor(settings.toneCurve);
     plan.pointwise.colorAdjustments = colorAdjustmentPlanFor(

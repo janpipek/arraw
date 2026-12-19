@@ -739,25 +739,36 @@ TEST_CASE("Exposure reaches the exported pixels", "[cli]") {
     const auto raw = test::fixture("linear-32x24-neutral.dng").string();
 
     REQUIRE(invoke({"export", raw, "-o", directory.path().string(), "--format", "png",
-                    "--bit-depth", "16"})
+                    "--bit-depth", "16", "--base-look", "linear"})
                 .code == cli::Success);
     const QImage flat(QString::fromStdString(directory.file("linear-32x24-neutral.png").string()));
 
-    REQUIRE(invoke({"export", raw, "-o", directory.path().string(), "--format", "png",
-                    "--bit-depth", "16", "--exposure", "-1", "--overwrite"})
-                .code == cli::Success);
+    REQUIRE(
+        invoke({"export", raw, "-o", directory.path().string(), "--format", "png", "--bit-depth",
+                "16", "--base-look", "linear", "--exposure", "-1", "--overwrite"})
+            .code == cli::Success);
     const QImage darker(
         QString::fromStdString(directory.file("linear-32x24-neutral.png").string()));
 
     REQUIRE_FALSE(flat.isNull());
     REQUIRE_FALSE(darker.isNull());
 
-    /// A stop down is half the light. The output is encoded rather than linear,
-    /// so the assertion is the direction and that it is a large move, not a
-    /// ratio -- the ratio belongs to the tests that can see linear values.
-    const auto before = flat.pixelColor(24, 12);
-    const auto after = darker.pixelColor(24, 12);
+    /// A stop down is half the light. Pinned to the Linear look, which a RAW does not start
+    /// with, so that the look's baseline and curve are not what is measured. The output is
+    /// encoded rather than linear, so the assertion is the direction and that it is a large
+    /// move, not a ratio -- the ratio belongs to the tests that can see linear values.
+    /// Pixel 12 of the ramp is well below the band where a clipped source is held white
+    /// (ADR 061), so a stop down still darkens it; pixel 24 is in the band and is lifted
+    /// toward white, so a stop down darkens it by less, and pixel 31 (clipped) stays white.
+    const auto before = flat.pixelColor(12, 12);
+    const auto after = darker.pixelColor(12, 12);
     REQUIRE(after.greenF() < before.greenF() * 0.8F);
+
+    const auto bandBefore = flat.pixelColor(24, 12);
+    const auto bandAfter = darker.pixelColor(24, 12);
+    REQUIRE(bandAfter.greenF() <= bandBefore.greenF());
+    REQUIRE(bandAfter.greenF() / bandBefore.greenF() > after.greenF() / before.greenF());
+    REQUIRE(darker.pixelColor(31, 12).greenF() == 1.0F);
 }
 
 TEST_CASE("The highlight roll-off reaches the exported pixels", "[cli]") {
@@ -887,6 +898,50 @@ TEST_CASE("The demosaic flag overrides the sidecar's and an unknown token is a u
     }
     SECTION("the help lists it") {
         REQUIRE_THAT(invoke({"export", "--help"}).out, ContainsSubstring("--demosaic"));
+    }
+}
+
+TEST_CASE("The base look flag overrides the sidecar's and an unknown id is a usage error",
+          "[cli][look]") {
+    const test::TempDir directory;
+    const auto raw = directory.file("look.dng");
+    std::filesystem::copy_file(test::fixture("bayer-detail-32x24.dng"), raw);
+    const auto exported = QString::fromStdString(directory.file("look.png").string());
+    const auto exportWith = [&](std::vector<std::string> flags) {
+        std::vector<std::string> arguments{
+            "export",      raw.string(), "-o",         directory.path().string(), "--format", "png",
+            "--bit-depth", "16",         "--overwrite"};
+        arguments.insert(arguments.end(), flags.begin(), flags.end());
+        REQUIRE(invoke(arguments).code == cli::Success);
+        return QImage(exported);
+    };
+    // A RAW with no sidecar starts on the default look.
+    const QImage standard = exportWith({});
+    REQUIRE_FALSE(standard.isNull());
+
+    SECTION("the flag names a look over the default and over the sidecar") {
+        const QImage linear = exportWith({"--base-look", "linear"});
+        REQUIRE(linear != standard);
+        REQUIRE(exportWith({"--base-look", "standard"}) == standard);
+        writeSidecar(openPhoto(raw));
+        REQUIRE(exportWith({"--base-look", "linear"}) == linear);
+        REQUIRE(exportWith({}) == standard);
+    }
+    SECTION("an unknown or upper-case id lists the offered ids") {
+        for (const char* id : {"vivid", "Standard"}) {
+            const auto result = invoke(
+                {"export", raw.string(), "-o", directory.path().string(), "--base-look", id});
+            CAPTURE(id);
+            REQUIRE(result.code == cli::UsageError);
+            REQUIRE_THAT(result.err, ContainsSubstring("--base-look"));
+            REQUIRE_THAT(result.err, ContainsSubstring("linear"));
+            REQUIRE_THAT(result.err, ContainsSubstring("standard"));
+        }
+    }
+    SECTION("the help lists the offered ids") {
+        const auto help = invoke({"export", "--help"}).out;
+        REQUIRE_THAT(help, ContainsSubstring("--base-look"));
+        REQUIRE_THAT(help, ContainsSubstring("linear, standard"));
     }
 }
 
@@ -2482,8 +2537,12 @@ TEST_CASE("Info shows a file without a sidecar as it opens", "[cli][info]") {
     REQUIRE_THAT(result.out, ContainsSubstring("orientation: normal"));
     REQUIRE_THAT(result.out, ContainsSubstring("encoding: camera"));
     REQUIRE_THAT(result.out, ContainsSubstring("sidecar: none"));
-    // A RAW starts with colour noise reduction, listed as it differs from neutral (ADR 039).
-    REQUIRE_THAT(result.out, ContainsSubstring("develop settings:\n    colorNoiseReduction: 25\n"));
+    // A RAW starts with colour noise reduction (ADR 039) and the default base look (ADR 060),
+    // listed as they differ from neutral.
+    REQUIRE_THAT(
+        result.out,
+        ContainsSubstring(
+            "develop settings:\n    baseLook: standard (Standard)\n    colorNoiseReduction: 25\n"));
     REQUIRE_THAT(result.out, !ContainsSubstring("rating"));
     REQUIRE_THAT(result.out, !ContainsSubstring("label"));
 }
@@ -3333,9 +3392,10 @@ TEST_CASE("An export applies a sidecar's mask inside it and nowhere else",
     const test::TempDir directory;
     const auto plainRaw = copyRaw(directory, "plain.dng");
     const auto maskedRaw = copyRaw(directory, "masked.dng");
-    // Full weight down to a fifth of the height, none from three tenths on.
+    // Full weight down to a fifth of the height, none from three tenths on. On a RAW's default
+    // state, which is what the photograph without a sidecar renders under.
     const DevelopState masked = withLocalAdjustmentAdded(
-        DevelopState{},
+        defaultStateFor(openPhoto(maskedRaw).metadata().encoding),
         LocalAdjustment{.name = {},
                         .shape = LinearMask{.from = {0.5F, 0.2F}, .to = {0.5F, 0.3F}},
                         .deltas = {.exposure = 2.0F}});
@@ -3383,7 +3443,7 @@ TEST_CASE("Info --all lists every setting", "[cli][info]") {
         REQUIRE(at >= previous);
         previous = at;
     }
-    REQUIRE(developSettingDescriptors.size() == 79);
+    REQUIRE(developSettingDescriptors.size() == 80);
     REQUIRE_THAT(result.out, ContainsSubstring("temperature: unset"));
 }
 
@@ -3454,7 +3514,8 @@ TEST_CASE("Info --json is one document with the settings in table order", "[cli]
         REQUIRE(file.value("marks").toObject().value("label").isNull());
         // What a RAW starts from, against the neutral settings the document assumes.
         const QJsonObject settings = file.value("settings").toObject();
-        REQUIRE(settings.size() == 1);
+        REQUIRE(settings.size() == 2);
+        REQUIRE(settings.value("baseLook").toString() == "standard");
         REQUIRE(settings.value("colorNoiseReduction").toDouble() == 25.0);
     }
     SECTION("a file with one") {
@@ -3475,7 +3536,7 @@ TEST_CASE("Info --json is one document with the settings in table order", "[cli]
     SECTION("--all lists every key in table order") {
         const auto result = invoke({"info", "--json", "--all", plain.string()});
         REQUIRE(result.code == cli::Success);
-        REQUIRE(firstFile(result.out).value("settings").toObject().size() == 79);
+        REQUIRE(firstFile(result.out).value("settings").toObject().size() == 80);
         std::size_t previous = 0;
         for (const FieldDescriptor& descriptor : developSettingDescriptors) {
             const auto at = result.out.find("\"" + std::string(descriptor.key) + "\":");
@@ -3516,7 +3577,10 @@ TEST_CASE("Info --no-sidecar shows the file as it opens without one", "[cli][inf
     REQUIRE(result.code == cli::Success);
     REQUIRE_THAT(result.out, ContainsSubstring("sidecar: " + directory.file("frame.xmp").string() +
                                                " (ignored)"));
-    REQUIRE_THAT(result.out, ContainsSubstring("develop settings:\n    colorNoiseReduction: 25\n"));
+    REQUIRE_THAT(
+        result.out,
+        ContainsSubstring(
+            "develop settings:\n    baseLook: standard (Standard)\n    colorNoiseReduction: 25\n"));
     REQUIRE_THAT(result.out, !ContainsSubstring("rating"));
 
     const auto json = firstFile(invoke({"info", "--json", "--no-sidecar", raw.string()}).out);

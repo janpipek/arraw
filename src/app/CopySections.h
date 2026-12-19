@@ -11,10 +11,10 @@
 
 namespace arraw::app {
 
-/// @brief Look held for pasting, with the sections its copy chose.
+/// @brief CopiedSettings held for pasting, with the sections its copy chose.
 struct SettingsClipboard {
     /// @brief Settings taken from the copied photograph, and whether it was a RAW.
-    Look look;
+    CopiedSettings copiedSettings;
 
     /// @brief Sections chosen when copying, in enumeration order.
     std::vector<CopySection> sections;
@@ -43,7 +43,7 @@ struct SettingsClipboard {
 void saveCopySections(std::span<const CopySection> sections, QSettings& store);
 
 /// @brief Words the sections a paste could not carry.
-/// @param skipped Sections ::arraw::AppliedLook::skipped lists.
+/// @param skipped Sections ::arraw::AppliedCopiedSettings::skipped lists.
 /// @return A translated sentence, or an empty string when nothing was skipped.
 [[nodiscard]] QString skippedMessage(std::span<const CopySection> skipped);
 

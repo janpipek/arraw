@@ -548,8 +548,9 @@ unanswered, request on its result). It needs the same bookkeeping in
   `maskCoverage` → `sampleBrush` → `find` misses the new list at every level,
   then `coverage` at the grid's level is a `Grown` (§7). Expected: well under a
   millisecond to draw plus the sampling of at most 2^20 cells (2 ms median in
-  step 3). The existing latch (`slowCoverageMilliseconds`, 8 ms) thins the
-  grid for the rest of a stroke if it is slower. It stays on the GUI thread
+  step 3). If the last full-grid tint took longer than
+  `slowCoverageMilliseconds` (8 ms), the press thins the grid for the whole
+  stroke; it never changes size within one, which would repaint all. It stays on the GUI thread
   (decision 6b); moving it off is not needed if §11's numbers hold. The first
   stroke after an eviction can `Miss` and draw a heavy brush at the grid's
   level on the GUI thread once: decision 6b's known cost.

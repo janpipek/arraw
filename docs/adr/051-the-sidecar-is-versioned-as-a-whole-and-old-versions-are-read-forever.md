@@ -74,3 +74,9 @@ ADR 058 raises the sidecar to version 3 with `arraw:spots` and `arraw:nextSpotId
 that spots are part of the develop state that snapshots and Reset all write whole, so an older
 writer would silently lose them or bring them back. The reasoning is in ADR 058's amendment. Every
 write stamps 3. Frozen version 3 fixtures live in `tests/fixtures/sidecars/v3/`.
+
+## Amendment: version 4 for the base look (2026-12-11)
+
+[ADR 060](060-a-base-look-is-a-gain-and-a-curve-under-the-tone-controls.md) raises the sidecar to version 4 with `arraw:baseLook`. Version 1 to 3 files read as Linear,
+which is what they were developed under; a RAW with no sidecar, or one of marks alone, starts from
+Standard. Every write stamps 4. Frozen version 4 fixtures live in `tests/fixtures/sidecars/v4/`.

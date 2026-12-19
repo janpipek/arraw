@@ -87,7 +87,7 @@ struct GrainSettings {
 
     /// @brief Which of the model's patterns this photograph has; zero for none chosen yet.
     ///
-    /// A property of the photograph, not of a look: hidden from the panel and
+    /// A property of the photograph, not of copied settings: hidden from the panel and
     /// kept out of presets and copied settings. Zero renders with one fixed
     /// pattern, so a document without a seed is still deterministic; front ends
     /// give grain they turn on a seed of its own through ::arraw::chooseGrainSeed,

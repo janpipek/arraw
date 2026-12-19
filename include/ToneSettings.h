@@ -1,5 +1,7 @@
 #pragma once
 
+#include <BaseLooks.h>
+
 namespace arraw {
 
 /// @brief Darkest and brightest Exposure arraw models, in EV.
@@ -87,7 +89,19 @@ struct ToneSettings {
     /// Not a switch. Its default is a gentle roll, because most photographs
     /// read better with graceful highlights than with a digital clip, and a
     /// photographer changes how much rather than whether.
+    ///
+    /// While it is above 0, the areas a RAW's sensor clipped are also held at
+    /// white whatever Exposure says (ADR 061); at 0 both the shoulder and
+    /// that are off.
     float filmicHighlights = 25.0F;
+
+    /// @brief Base look the photograph is developed under: a baseline exposure and a base curve
+    /// beneath the tone controls (ADR 060).
+    ///
+    /// Every control above is relative to it. The default is Linear, today's plain rendering, so
+    /// that every document that does not name a look means what it always meant; a new RAW starts
+    /// with ::arraw::defaultBaseLook instead (::arraw::defaultStateFor). A RAW only.
+    BaseLookId baseLook{};
 
     friend bool operator==(const ToneSettings&, const ToneSettings&) = default;
 };

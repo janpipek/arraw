@@ -5,6 +5,7 @@
 #include "ui/DevelopPanel.h"
 #include "ui/SettingSlider.h"
 
+#include <BaseLooks.h>
 #include <ColorEncoding.h>
 #include <DevelopState.h>
 #include <Edits.h>
@@ -908,4 +909,125 @@ TEST_CASE("The vignetting row is a slider over the profile's amount, a drag bein
     ready.loading = true;
     panel.showState(DevelopState{}, PanelContext{.negative = negative, .lens = ready});
     CHECK_FALSE(row->isEnabled());
+}
+
+namespace {
+
+/// Gives the base look combo of a panel.
+QComboBox* baseLookCombo(const DevelopPanel& panel) {
+    return panel.findChild<QComboBox*>("baseLookCombo");
+}
+
+/// Lists the ids a combo offers.
+std::vector<QString> idsOf(const QComboBox& combo) {
+    std::vector<QString> ids;
+    for (int i = 0; i < combo.count(); ++i) {
+        ids.push_back(combo.itemData(i).toString());
+    }
+    return ids;
+}
+
+} // namespace
+
+TEST_CASE("The Base Look combo offers the looks and shows the photograph's own",
+          "[app][panel][baselook]") {
+    DevelopPanel panel;
+    DevelopState state;
+    state.settings.tone.baseLook.token = "standard";
+    panel.showState(state, PanelContext{});
+    QComboBox* combo = baseLookCombo(panel);
+    REQUIRE(combo != nullptr);
+    CHECK(idsOf(*combo) == std::vector<QString>{"linear", "standard"});
+    CHECK(combo->currentData().toString() == "standard");
+    CHECK(combo->currentText() == "Standard");
+
+    // A look from a newer build is shown, not hidden, and not offered to the next photograph.
+    state.settings.tone.baseLook.token = "standard-9";
+    panel.showState(state, PanelContext{});
+    CHECK(idsOf(*combo) == std::vector<QString>{"linear", "standard", "standard-9"});
+    CHECK(combo->currentData().toString() == "standard-9");
+    CHECK(combo->currentText().contains("unknown"));
+    state.settings.tone.baseLook.token = "linear";
+    panel.showState(state, PanelContext{});
+    CHECK(idsOf(*combo) == std::vector<QString>{"linear", "standard"});
+}
+
+TEST_CASE("Choosing a base look is one edit that touches nothing else", "[app][panel][baselook]") {
+    DevelopPanel panel;
+    DevelopState state;
+    state.settings.tone.baseLook.token = "linear";
+    state.settings.tone.exposure = 0.5F;
+    panel.showState(state, PanelContext{});
+    std::vector<char> events;
+    std::optional<DevelopState> edited;
+    QObject::connect(&panel, &DevelopPanel::editStarted, [&] { events.push_back('S'); });
+    QObject::connect(&panel, &DevelopPanel::stateEdited, [&](const DevelopState& next) {
+        events.push_back('E');
+        edited = next;
+    });
+    QObject::connect(&panel, &DevelopPanel::editFinished, [&] { events.push_back('F'); });
+
+    QComboBox* combo = baseLookCombo(panel);
+    REQUIRE(combo != nullptr);
+    const int standard = combo->findData("standard");
+    REQUIRE(standard >= 0);
+    emit combo->activated(standard);
+    CHECK(events == std::vector<char>{'S', 'E', 'F'});
+    REQUIRE(edited);
+    DevelopState expected = state;
+    expected.settings.tone.baseLook.token = "standard";
+    CHECK(*edited == expected);
+
+    // The look already shown is no edit.
+    events.clear();
+    panel.showState(*edited, PanelContext{});
+    emit combo->activated(combo->findData("standard"));
+    CHECK(events.empty());
+}
+
+TEST_CASE("A double-click on the Base Look label resets to the photograph's default",
+          "[app][panel][baselook]") {
+    DevelopPanel panel;
+    panel.show();
+    DevelopState state;
+    state.settings.tone.baseLook.token = "linear";
+    PanelContext context;
+    context.defaults.tone.baseLook.token = "standard";
+    panel.showState(state, context);
+    std::optional<DevelopState> edited;
+    QObject::connect(&panel, &DevelopPanel::stateEdited,
+                     [&](const DevelopState& next) { edited = next; });
+    auto* label = panel.findChild<QLabel*>("baseLookLabel");
+    REQUIRE(label != nullptr);
+    QTest::mouseDClick(label, Qt::LeftButton);
+    REQUIRE(edited);
+    CHECK(edited->settings.tone.baseLook.token == "standard");
+}
+
+TEST_CASE("A camera JPEG has no Base Look row, and a RAW does", "[app][panel][baselook]") {
+    DevelopPanel panel;
+    panel.show();
+    auto* row = panel.findChild<QWidget*>("baseLookRow");
+    REQUIRE(row != nullptr);
+    panel.showState(DevelopState{}, PanelContext{});
+    CHECK(row->isVisible());
+    PanelContext jpeg;
+    jpeg.raw = false;
+    panel.showState(DevelopState{}, jpeg);
+    CHECK_FALSE(row->isVisible());
+    CHECK_FALSE(panel.findChild<CurveEditor*>("curveEditor")->hasBaseCurveOverlay());
+}
+
+TEST_CASE("The curve editor shows the base look's curve on the luma plot",
+          "[app][panel][baselook]") {
+    DevelopPanel panel;
+    DevelopState state;
+    state.settings.tone.baseLook.token = "standard";
+    panel.showState(state, PanelContext{});
+    auto* editor = panel.findChild<CurveEditor*>("curveEditor");
+    REQUIRE(editor != nullptr);
+    CHECK(editor->hasBaseCurveOverlay());
+    state.settings.tone.baseLook.token = "linear";
+    panel.showState(state, PanelContext{});
+    CHECK_FALSE(editor->hasBaseCurveOverlay());
 }

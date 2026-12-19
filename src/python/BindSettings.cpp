@@ -43,7 +43,7 @@ struct SettingDescriptor {
     /// @brief Earliest pass boundary the setting changes.
     Stage affects;
 
-    /// @brief Whether the setting is part of a look or the photograph's own.
+    /// @brief Whether the setting is part of copied settings or the photograph's own.
     SettingScope scope;
 
     friend bool operator==(const SettingDescriptor&, const SettingDescriptor&) = default;
@@ -61,6 +61,29 @@ std::string snakeCase(std::string_view key) {
         } else {
             result += c;
         }
+    }
+    return result;
+}
+
+/// @brief One base look as Python sees it.
+struct BaseLookEntry {
+    /// @brief Stable id.
+    std::string id;
+
+    /// @brief Name a front end shows.
+    std::string name;
+
+    /// @brief Whether the look is offered for choosing.
+    bool offered;
+
+    friend bool operator==(const BaseLookEntry&, const BaseLookEntry&) = default;
+};
+
+/// @brief Lists the base looks as Python objects.
+std::vector<BaseLookEntry> listBaseLooks() {
+    std::vector<BaseLookEntry> result;
+    for (const BaseLookInfo& info : baseLooks()) {
+        result.push_back({std::string(info.id), std::string(info.name), info.offered});
     }
     return result;
 }
@@ -230,6 +253,9 @@ void applyFlatSettings(DevelopSettings& settings, const nb::kwargs& keywords) {
                 }
             }
             leaf = convertValue<Leaf>(value, name);
+            if constexpr (std::is_same_v<Leaf, BaseLookId>) {
+                requireKnownBaseLook(leaf);
+            }
         });
     }
 }
@@ -263,9 +289,10 @@ void bindSettings(nb::module_& m) {
         .value("ALWAYS", Applicability::Always)
         .value("RAW_ONLY", Applicability::RawOnly);
 
-    nb::enum_<SettingScope>(m, "SettingScope",
-                            "Whether a setting is part of a look, or belongs to one photograph.")
-        .value("LOOK", SettingScope::Look)
+    nb::enum_<SettingScope>(
+        m, "SettingScope",
+        "Whether a setting is part of copied settings, or belongs to one photograph.")
+        .value("COPIED_SETTINGS", SettingScope::CopiedSettings)
         .value("PHOTO", SettingScope::Photo);
 
     nb::enum_<GrainModel>(m, "GrainModel", "Algorithm that draws the grain.")
@@ -289,7 +316,8 @@ void bindSettings(nb::module_& m) {
         field("exposure", &ToneSettings::exposure), field("contrast", &ToneSettings::contrast),
         field("shadows", &ToneSettings::shadows), field("highlights", &ToneSettings::highlights),
         field("blacks", &ToneSettings::blacks), field("whites", &ToneSettings::whites),
-        field("filmic_highlights", &ToneSettings::filmicHighlights));
+        field("filmic_highlights", &ToneSettings::filmicHighlights),
+        field("base_look", &ToneSettings::baseLook));
 
     bindFrozen<ColorSettings>(m, "ColorSettings", "Photographic colour adjustments.",
                               field("white_balance", &ColorSettings::whiteBalance),
@@ -372,7 +400,7 @@ void bindSettings(nb::module_& m) {
     bindFrozen<GrainSettings>(
         m, "GrainSettings",
         "Film-like grain anchored to the cropped frame and to a seed.\n\n"
-        "The seed is the photograph's own, not part of a look: 0 renders one fixed "
+        "The seed is the photograph's own, not part of copied settings: 0 renders one fixed "
         "pattern, and choose_grain_seed gives grain an edit turns on a seed of its own.",
         field("amount", &GrainSettings::amount), field("size", &GrainSettings::size),
         field("roughness", &GrainSettings::roughness), field("model", &GrainSettings::model),
@@ -529,6 +557,23 @@ void bindSettings(nb::module_& m) {
             return "SettingDescriptor(name='" + d.name + "', key='" + d.key + "')";
         });
     nb::cast<nb::object>(m.attr("SettingDescriptor")).attr("__hash__") = nb::none();
+
+    nb::class_<BaseLookEntry>(m, "BaseLookInfo",
+                              "One base look this build knows: its `id`, the `name` a front end "
+                              "shows, and whether it is `offered` for choosing (false once a "
+                              "newer look supersedes it).")
+        .def_ro("id", &BaseLookEntry::id)
+        .def_ro("name", &BaseLookEntry::name)
+        .def_ro("offered", &BaseLookEntry::offered)
+        .def(nb::self == nb::self)
+        .def("__repr__", [](const BaseLookEntry& e) {
+            return "BaseLookInfo(id='" + e.id + "', name='" + e.name +
+                   "', offered=" + (e.offered ? "True" : "False") + ")";
+        });
+    nb::cast<nb::object>(m.attr("BaseLookInfo")).attr("__hash__") = nb::none();
+
+    m.def("base_looks", &listBaseLooks,
+          "List the base looks this build knows, oldest first, superseded ones included.");
 
     m.def("setting_descriptors", &listDescriptors,
           "List the develop settings: key, snake_case name, range, group, applicability, stage, "
