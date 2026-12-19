@@ -1,7 +1,9 @@
 #include "AppSettings.h"
+#include "support/ScopedEnvironment.h"
 #include "support/TempDir.h"
 
 #include <ExportSettings.h>
+#include <RenderDevice.h>
 
 #include <QSettings>
 #include <QString>
@@ -146,6 +148,36 @@ TEST_CASE("CPU preferences never create a graphics context", "[app][settings]") 
     std::string reason;
     REQUIRE_FALSE(app::createAppGpuContext({.cpuOnly = true, .gpu = discrete}, reason));
     REQUIRE(reason == "CPU selected in Settings");
+}
+
+TEST_CASE("The app's CPU is forced by ARRAW_DISABLE_GPU or by the deprecated "
+          "ARRAW_PREVIEW_DEVICE=cpu",
+          "[app][settings]") {
+    SECTION("Neither") {
+        const test::ScopedEnvironment enabled(disableGpuVariable, nullptr);
+        const test::ScopedEnvironment alias(app::previewDeviceVariable, nullptr);
+        REQUIRE_FALSE(app::cpuForcedByEnvironment());
+    }
+    SECTION("The switch, with any value but empty or 0") {
+        const test::ScopedEnvironment alias(app::previewDeviceVariable, nullptr);
+        for (const char* value : {"", "0"}) {
+            CAPTURE(value);
+            const test::ScopedEnvironment enabled(disableGpuVariable, value);
+            REQUIRE_FALSE(app::cpuForcedByEnvironment());
+        }
+        const test::ScopedEnvironment disabled(disableGpuVariable, "1");
+        REQUIRE(app::cpuForcedByEnvironment());
+    }
+    SECTION("The alias, with cpu alone") {
+        const test::ScopedEnvironment enabled(disableGpuVariable, nullptr);
+        for (const char* value : {"", "gpu", "CPU", "1"}) {
+            CAPTURE(value);
+            const test::ScopedEnvironment alias(app::previewDeviceVariable, value);
+            REQUIRE_FALSE(app::cpuForcedByEnvironment());
+        }
+        const test::ScopedEnvironment alias(app::previewDeviceVariable, "cpu");
+        REQUIRE(app::cpuForcedByEnvironment());
+    }
 }
 
 TEST_CASE("GPU identifiers retain all their bits in settings", "[app][settings]") {

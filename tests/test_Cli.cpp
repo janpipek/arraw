@@ -9,6 +9,7 @@
 #include "support/LensFixtures.h"
 #include "support/Lensfun.h"
 #include "support/LocalAdjustmentStates.h"
+#include "support/ScopedEnvironment.h"
 #include "support/SpotStates.h"
 #include "support/TempDir.h"
 
@@ -28,6 +29,7 @@
 #include <NegativeSettings.h>
 #include <NoiseReductionSettings.h>
 #include <Photo.h>
+#include <RenderDevice.h>
 #include <SettingsJson.h>
 #include <Sidecar.h>
 
@@ -102,46 +104,6 @@ std::filesystem::path writeRubbish(const test::TempDir& directory, std::string_v
 }
 
 constexpr std::string_view card = "testcard-61x41-srgb8.png";
-
-/// @brief One environment variable set or unset for a scope, and restored after.
-///
-/// The GPU switch is read from the environment, so the tests that pin it down
-/// set it themselves rather than inherit whatever the runner has.
-class ScopedEnvironment {
-public:
-    /// @brief Sets or unsets @p name until the scope ends.
-    /// @param name Variable to change.
-    /// @param value New value, or `nullptr` to unset it.
-    ScopedEnvironment(const char* name, const char* value)
-        : name_(name), wasSet_(qEnvironmentVariableIsSet(name)), previous_(qgetenv(name)) {
-        if (value == nullptr) {
-            qunsetenv(name_);
-        } else {
-            qputenv(name_, value);
-        }
-    }
-
-    ScopedEnvironment(const ScopedEnvironment&) = delete;
-    ScopedEnvironment& operator=(const ScopedEnvironment&) = delete;
-
-    ~ScopedEnvironment() {
-        if (wasSet_) {
-            qputenv(name_, previous_);
-        } else {
-            qunsetenv(name_);
-        }
-    }
-
-private:
-    /// @brief Variable changed.
-    const char* name_;
-
-    /// @brief Whether it was set before, if only to an empty value.
-    bool wasSet_;
-
-    /// @brief Value it had before.
-    QByteArray previous_;
-};
 
 } // namespace
 
@@ -284,7 +246,7 @@ TEST_CASE("Without a device the GPU probe fails rather than falls back", "[cli][
     /// 0 all leave the GPU on, so each reaches the device and fails there.
     for (const char* value : {static_cast<const char*>(nullptr), "", "0"}) {
         CAPTURE(value == nullptr ? "(unset)" : value);
-        const ScopedEnvironment enabled(cli::disableGpuVariable, value);
+        const test::ScopedEnvironment enabled(disableGpuVariable, value);
         const auto result = invoke({"gpu-test", "--size", "1"});
 
         REQUIRE(result.code == cli::Failed);
@@ -295,7 +257,7 @@ TEST_CASE("Without a device the GPU probe fails rather than falls back", "[cli][
 }
 
 TEST_CASE("A GPU turned off by ARRAW_DISABLE_GPU fails the probe and says so", "[cli][gpu]") {
-    const ScopedEnvironment disabled(cli::disableGpuVariable, "1");
+    const test::ScopedEnvironment disabled(disableGpuVariable, "1");
     const auto result = invoke({"gpu-test", "--size", "1"});
 
     /// Refused before a device is attempted, so the error names the switch
@@ -310,20 +272,6 @@ TEST_CASE("A GPU turned off by ARRAW_DISABLE_GPU fails the probe and says so", "
     /// text, and a wrong flag is still a usage error.
     REQUIRE(invoke({"gpu-test", "--help"}).code == cli::Success);
     REQUIRE(invoke({"gpu-test", "--size", "0"}).code == cli::UsageError);
-}
-
-TEST_CASE("Any value of ARRAW_DISABLE_GPU but empty or 0 turns the GPU off", "[cli][gpu]") {
-    REQUIRE(std::string_view(cli::disableGpuVariable) == "ARRAW_DISABLE_GPU");
-
-    REQUIRE_FALSE(cli::disablesGpu(nullptr));
-    REQUIRE_FALSE(cli::disablesGpu(""));
-    REQUIRE_FALSE(cli::disablesGpu("0"));
-
-    /// No guessing at what a word meant: "false" and "00" are values too.
-    for (const char* value : {"1", "yes", "true", "false", "off", "00", " 0", "0 "}) {
-        CAPTURE(value);
-        REQUIRE(cli::disablesGpu(value));
-    }
 }
 
 TEST_CASE("The top-level help mentions the GPU switch", "[cli][gpu]") {
@@ -1266,16 +1214,41 @@ TEST_CASE("An export's application follows its device mode", "[cli][gpu]") {
         Case{"auto", nullptr, cli::ApplicationKind::OffscreenDevice},
         Case{"gpu", nullptr, cli::ApplicationKind::OffscreenDevice});
     CAPTURE(device, disabled);
-    const ScopedEnvironment environment(cli::disableGpuVariable, disabled);
+    const test::ScopedEnvironment environment(disableGpuVariable, disabled);
 
     const auto result =
         invoke({"export", input, "-o", output, "--device", device, "--overwrite", "--quiet"});
     REQUIRE(result.started == std::vector{kind});
 }
 
+TEST_CASE("ARRAW_PREVIEW_DEVICE=cpu does not change export's device", "[cli][gpu]") {
+    /// The alias is the app's, and deprecated: the command line obeys ARRAW_DISABLE_GPU alone.
+    const test::TempDir directory;
+    const auto input = test::fixture(card).string();
+    const auto output = directory.path().string();
+    const test::ScopedEnvironment enabled(disableGpuVariable, nullptr);
+    const test::ScopedEnvironment alias("ARRAW_PREVIEW_DEVICE", "cpu");
+
+    SECTION("Auto looks for the GPU where the platform uses it by default") {
+        const auto result = invoke({"export", input, "-o", output, "--overwrite", "--quiet"});
+        REQUIRE(result.code == cli::Success);
+        REQUIRE(result.started == std::vector{gpuUsedByDefault()
+                                                  ? cli::ApplicationKind::OffscreenDevice
+                                                  : cli::ApplicationKind::Core});
+        REQUIRE_THAT(result.err, !ContainsSubstring("ARRAW_PREVIEW_DEVICE"));
+    }
+    SECTION("Gpu is no usage error and still asks for a device") {
+        const auto result =
+            invoke({"export", input, "-o", output, "--device", "gpu", "--overwrite", "--quiet"});
+        REQUIRE(result.code != cli::UsageError);
+        REQUIRE(result.started == std::vector{cli::ApplicationKind::OffscreenDevice});
+        REQUIRE_THAT(result.err, !ContainsSubstring("ARRAW_PREVIEW_DEVICE"));
+    }
+}
+
 TEST_CASE("Export asks for a display's platform only for OpenGL", "[cli][gpu]") {
     const test::TempDir directory;
-    const ScopedEnvironment enabled(cli::disableGpuVariable, nullptr);
+    const test::ScopedEnvironment enabled(disableGpuVariable, nullptr);
     const auto opengl =
         invoke({"export", test::fixture(card).string(), "-o", directory.path().string(),
                 "--gpu-backend", "opengl", "--overwrite", "--quiet"});
@@ -1288,7 +1261,7 @@ TEST_CASE("Export --gpu-backend opengl asks for the GPU whatever --device says",
     const auto output = directory.path().string();
 
     SECTION("Auto with the GPU disabled is a usage error that names opengl") {
-        const ScopedEnvironment disabled(cli::disableGpuVariable, "1");
+        const test::ScopedEnvironment disabled(disableGpuVariable, "1");
         const auto result = invoke({"export", input, "-o", output, "--gpu-backend", "opengl"});
         REQUIRE(result.code == cli::UsageError);
         REQUIRE_THAT(result.err, ContainsSubstring("--gpu-backend opengl"));
@@ -1297,14 +1270,14 @@ TEST_CASE("Export --gpu-backend opengl asks for the GPU whatever --device says",
         REQUIRE(std::filesystem::is_empty(directory.path()));
     }
     SECTION("Auto with another backend still falls back") {
-        const ScopedEnvironment disabled(cli::disableGpuVariable, "1");
+        const test::ScopedEnvironment disabled(disableGpuVariable, "1");
         const auto result = invoke(
             {"export", input, "-o", output, "--gpu-backend", "vulkan", "--overwrite", "--quiet"});
         REQUIRE(result.code == cli::Success);
         REQUIRE(result.started == std::vector{cli::ApplicationKind::Core});
     }
     SECTION("Cpu stays on the CPU, whatever the backend") {
-        const ScopedEnvironment disabled(cli::disableGpuVariable, "1");
+        const test::ScopedEnvironment disabled(disableGpuVariable, "1");
         const auto result = invoke({"export", input, "-o", output, "--device", "cpu",
                                     "--gpu-backend", "opengl", "--overwrite", "--quiet"});
         REQUIRE(result.code == cli::Success);
@@ -1312,7 +1285,7 @@ TEST_CASE("Export --gpu-backend opengl asks for the GPU whatever --device says",
     }
     SECTION("A GPU that cannot be made fails the export rather than falling back") {
         // The suite's QCoreApplication has no platform plugin, so creation fails.
-        const ScopedEnvironment enabled(cli::disableGpuVariable, nullptr);
+        const test::ScopedEnvironment enabled(disableGpuVariable, nullptr);
         const auto result = invoke({"export", input, "-o", output, "--gpu-backend", "opengl",
                                     "--overwrite", "--log-format", "json"});
         REQUIRE(result.code == cli::Failed);
@@ -1325,7 +1298,7 @@ TEST_CASE("The device options are validated before anything starts", "[cli][gpu]
     const test::TempDir directory;
     const auto input = test::fixture(card).string();
     const auto output = directory.path().string();
-    const ScopedEnvironment environment(cli::disableGpuVariable, nullptr);
+    const test::ScopedEnvironment environment(disableGpuVariable, nullptr);
 
     SECTION("An unknown device is named") {
         const auto result = invoke({"export", input, "-o", output, "--device", "tpu"});
@@ -1360,7 +1333,7 @@ TEST_CASE("The device options are validated before anything starts", "[cli][gpu]
 
 TEST_CASE("Export --device gpu with the GPU disabled is a usage error", "[cli][gpu]") {
     const test::TempDir directory;
-    const ScopedEnvironment disabled(cli::disableGpuVariable, "1");
+    const test::ScopedEnvironment disabled(disableGpuVariable, "1");
 
     const auto result = invoke({"export", test::fixture(card).string(), "-o",
                                 directory.path().string(), "--device", "gpu"});
@@ -1374,7 +1347,7 @@ TEST_CASE("Export --device gpu with the GPU disabled is a usage error", "[cli][g
 TEST_CASE("Export --device auto with the GPU disabled exports on the CPU and says so once",
           "[cli][gpu]") {
     const test::TempDir directory;
-    const ScopedEnvironment disabled(cli::disableGpuVariable, "1");
+    const test::ScopedEnvironment disabled(disableGpuVariable, "1");
 
     const auto result = invoke({"export", test::fixture(card).string(), "-o",
                                 directory.path().string(), "--log-format", "json"});
@@ -1392,7 +1365,7 @@ TEST_CASE("Export --device auto with the GPU disabled exports on the CPU and say
 TEST_CASE("Export --device auto falls back to the CPU when no device can be made", "[cli][gpu]") {
     /// The suite's QCoreApplication has no platform plugin, so creation fails.
     const test::TempDir directory;
-    const ScopedEnvironment enabled(cli::disableGpuVariable, nullptr);
+    const test::ScopedEnvironment enabled(disableGpuVariable, nullptr);
     const auto input = test::fixture(card).string();
 
     SECTION("in text, one warning then the device line") {
@@ -1437,7 +1410,7 @@ TEST_CASE("Export --device cpu says which device it used and never warns", "[cli
 
 TEST_CASE("Export --device gpu without a usable device fails before any input", "[cli][gpu]") {
     const test::TempDir directory;
-    const ScopedEnvironment enabled(cli::disableGpuVariable, nullptr);
+    const test::ScopedEnvironment enabled(disableGpuVariable, nullptr);
 
     const auto result =
         invoke({"export", test::fixture(card).string(), "-o", directory.path().string(), "--device",
@@ -1452,7 +1425,7 @@ TEST_CASE("Export --device gpu without a usable device fails before any input", 
 }
 
 TEST_CASE("gpu-test takes --gpu-backend, and --backend as its alias", "[cli][gpu]") {
-    const ScopedEnvironment disabled(cli::disableGpuVariable, "1");
+    const test::ScopedEnvironment disabled(disableGpuVariable, "1");
     for (const char* name : {"--gpu-backend", "--backend"}) {
         CAPTURE(name);
         REQUIRE(invoke({"gpu-test", name, "vulkan", "--size", "1"}).code == cli::Failed);
@@ -1467,11 +1440,11 @@ TEST_CASE("gpu-test takes --gpu-backend, and --backend as its alias", "[cli][gpu
 
 TEST_CASE("The GPU probe asks for a GUI application unless the GPU is off", "[cli][gpu]") {
     {
-        const ScopedEnvironment enabled(cli::disableGpuVariable, "0");
+        const test::ScopedEnvironment enabled(disableGpuVariable, "0");
         REQUIRE(invoke({"gpu-test", "--size", "1"}).started ==
                 std::vector{cli::ApplicationKind::Gui});
     }
-    const ScopedEnvironment disabled(cli::disableGpuVariable, "1");
+    const test::ScopedEnvironment disabled(disableGpuVariable, "1");
     REQUIRE(invoke({"gpu-test", "--size", "1"}).started.empty());
 }
 
@@ -1492,7 +1465,7 @@ TEST_CASE("The GPU probe logs through the diagnostic log, as JSON when asked", "
     };
     const auto [disabled, notice] = GENERATE(Case{"1", "gpu_disabled"}, Case{"0", "gpu_failed"});
     CAPTURE(notice);
-    const ScopedEnvironment environment(cli::disableGpuVariable, disabled);
+    const test::ScopedEnvironment environment(disableGpuVariable, disabled);
 
     const auto result = invoke({"gpu-test", "--size", "1", "--log-format", "json"});
 
@@ -1509,7 +1482,7 @@ TEST_CASE("The GPU probe logs through the diagnostic log, as JSON when asked", "
 }
 
 TEST_CASE("The GPU probe's text log reads as it always has", "[cli][gpu]") {
-    const ScopedEnvironment disabled(cli::disableGpuVariable, "1");
+    const test::ScopedEnvironment disabled(disableGpuVariable, "1");
     REQUIRE(invoke({"gpu-test", "--size", "1"}).err ==
             "error: the GPU is disabled by ARRAW_DISABLE_GPU; unset it, or set it to 0, to probe "
             "the device\n");
@@ -1581,7 +1554,7 @@ TEST_CASE("Both commands' help explains gpuN", "[cli][gpu]") {
 }
 
 TEST_CASE("A numbered GPU cannot be used while ARRAW_DISABLE_GPU turns the GPU off", "[cli][gpu]") {
-    const ScopedEnvironment disabled(cli::disableGpuVariable, "1");
+    const test::ScopedEnvironment disabled(disableGpuVariable, "1");
     const test::TempDir directory;
     const auto result = invoke({"export", test::fixture(card).string(), "-o",
                                 directory.path().string(), "--device", "gpu2"});
@@ -1592,7 +1565,7 @@ TEST_CASE("A numbered GPU cannot be used while ARRAW_DISABLE_GPU turns the GPU o
 }
 
 TEST_CASE("The GPU probe fails on a disabled GPU whatever device was asked for", "[cli][gpu]") {
-    const ScopedEnvironment disabled(cli::disableGpuVariable, "1");
+    const test::ScopedEnvironment disabled(disableGpuVariable, "1");
     for (const std::string device : {"auto", "gpu", "gpu1"}) {
         CAPTURE(device);
         const auto result = invoke({"gpu-test", "--device", device});
@@ -4436,7 +4409,8 @@ TEST_CASE("export --config-dir without --export-preset is ignored", "[cli][prese
 TEST_CASE("The --config-dir option wins over ARRAW_CONFIG_DIR", "[cli][presets]") {
     const test::TempDir environment;
     const test::TempDir option;
-    const ScopedEnvironment variable(configDirectoryVariable, environment.path().string().c_str());
+    const test::ScopedEnvironment variable(configDirectoryVariable,
+                                           environment.path().string().c_str());
 
     const auto fromVariable = invoke({"export-preset", "path"});
     REQUIRE(fromVariable.out == (environment.path() / exportPresetsFileName).string() + "\n");

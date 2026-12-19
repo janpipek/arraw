@@ -114,6 +114,7 @@ add_executable(arraw-tests
         test_Progress.cpp
         test_Region.cpp
         test_RenderCheckpoint.cpp
+        test_RenderDevice.cpp
         test_Resample.cpp
         test_RowBands.cpp
         test_RawImport.cpp

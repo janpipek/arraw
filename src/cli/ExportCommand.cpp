@@ -31,6 +31,7 @@
 #include <NegativeSettings.h>
 #include <NoiseReductionSettings.h>
 #include <Photo.h>
+#include <RenderDevice.h>
 #include <SettingDescriptors.h>
 #include <ShortestDecimal.h>
 #include <Snapshots.h>
@@ -1083,12 +1084,11 @@ std::optional<ExportRequest> buildRequest(const QCommandLineParser& parser, std:
     if (openGlImpliesGpu) {
         request.device.kind = cli::DeviceKind::Gpu;
     }
-    if (request.device.kind == cli::DeviceKind::Gpu && cli::gpuDisabled()) {
+    if (request.device.kind == cli::DeviceKind::Gpu && gpuDisabledByEnvironment()) {
         const std::string asked = openGlImpliesGpu
                                       ? "--gpu-backend opengl, which is --device gpu,"
                                       : "--device " + parser.value("device").toStdString();
-        code = usageError(err, asked + " cannot be used while " +
-                                   std::string(cli::disableGpuVariable) +
+        code = usageError(err, asked + " cannot be used while " + std::string(disableGpuVariable) +
                                    " is set; unset it, or set it to 0");
         return std::nullopt;
     }
@@ -1138,7 +1138,7 @@ std::optional<ExportRequest> buildRequest(const QCommandLineParser& parser, std:
 bool cpuOnly(const ExportRequest& request) {
     return request.device.kind == cli::DeviceKind::Cpu ||
            (request.device.kind == cli::DeviceKind::Auto &&
-            (cli::gpuDisabled() || !gpuUsedByDefault()));
+            (gpuDisabledByEnvironment() || !gpuUsedByDefault()));
 }
 
 /// @brief Creates the batch's one GPU context, or says why there is none.
@@ -1192,7 +1192,7 @@ int exportAll(const ExportRequest& request, std::ostream& err) {
             log.record({.notice = Notice::GpuFallback,
                         .severity = Severity::Warning,
                         .values = {describe({.notice = Notice::GpuDisabled,
-                                             .values = {std::string(cli::disableGpuVariable)}})}});
+                                             .values = {std::string(disableGpuVariable)}})}});
         }
     } else {
         std::string problem;

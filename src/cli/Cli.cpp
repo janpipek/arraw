@@ -5,13 +5,11 @@
 
 #include <LensDatabase.h>
 
-#include <QByteArray>
 #include <QString>
 #include <QStringList>
 #include <QtGlobal>
 
 #include <ostream>
-#include <string_view>
 
 namespace arraw::cli {
 namespace {
@@ -132,13 +130,4 @@ int arraw::cli::run(const std::vector<std::string>& arguments, std::ostream& out
         forwarded << QString::fromStdString(argument);
     }
     return command->run(forwarded, out, err, start);
-}
-
-bool arraw::cli::disablesGpu(const char* value) noexcept {
-    return value != nullptr && *value != '\0' && std::string_view(value) != "0";
-}
-
-bool arraw::cli::gpuDisabled() {
-    // An unset variable reads as a null QByteArray, whose data is still "".
-    return disablesGpu(qgetenv(disableGpuVariable).constData());
 }

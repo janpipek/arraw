@@ -86,9 +86,11 @@ which device was used (silenced by `--quiet`).
 
 The desktop app (`arraw-ui`) renders its preview on the GPU when it can, uploading
 the photograph once, and on the CPU otherwise; the status bar says which, and
-why not the GPU when it fell back (tooltip). `ARRAW_PREVIEW_DEVICE=cpu` forces
-the CPU, for comparison or a broken driver; anything else, or unset, means
-"GPU when available". Software rasterisers are not used for the preview.
+why not the GPU when it fell back (tooltip). `ARRAW_DISABLE_GPU` (any value but
+empty or `0`) forces the CPU, for comparison or a broken driver, as it does for the
+command line; unset, it means "GPU when available". `ARRAW_PREVIEW_DEVICE=cpu` still
+does the same in the app only, but is deprecated and will be removed. Software
+rasterisers are not used for the preview.
 
 `arraw-ui [path]` opens a photograph or folder. Without a path, it reopens the
 last photograph and its folder. If that file is gone, it opens the remembered
@@ -151,7 +153,8 @@ The desktop app offers **Edit → Settings…** (the application Settings menu o
 The Processing tab selects Automatic, CPU only, or a detected hardware GPU for previews
 and exports. Preferences use Qt's native `QSettings` storage and take effect after restart.
 A selected GPU that is unavailable falls back to CPU; the preview device label explains why.
-`ARRAW_PREVIEW_DEVICE=cpu` continues to override the saved preference for that session.
+`ARRAW_DISABLE_GPU` (or the deprecated `ARRAW_PREVIEW_DEVICE=cpu`) overrides the saved
+preference for that session.
 
 To trace development performance, enable the `arraw.timing` Qt logging category:
 

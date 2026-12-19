@@ -337,6 +337,8 @@ add_library(arraw STATIC
         include/ConfigDirectory.h
         src/core/ConfigDirectory.cpp
         src/core/ConfigDirectoryRules.h
+        include/RenderDevice.h
+        src/core/RenderDevice.cpp
         include/ExportSettings.h
         include/ExportPresets.h
         src/core/ExportPresetStore.cpp

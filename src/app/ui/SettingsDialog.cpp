@@ -1,9 +1,12 @@
 #include "SettingsDialog.h"
 
+#include <RenderDevice.h>
+
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QLabel>
+#include <QString>
 #include <QTabWidget>
 #include <QVBoxLayout>
 
@@ -67,10 +70,17 @@ SettingsDialog::SettingsDialog(const AppSettings& initial, QWidget* parent) : QD
         new QLabel(tr("Applies to previews and exports after restarting Arraw."), processing);
     restart->setWordWrap(true);
     form->addRow(restart);
-    if (qEnvironmentVariable("ARRAW_PREVIEW_DEVICE") == "cpu") {
-        auto* override = new QLabel(tr("This session uses the CPU because ARRAW_PREVIEW_DEVICE=cpu "
-                                       "is set. Your saved preference will still be remembered."),
+    if (cpuForcedByEnvironment()) {
+        // The switch is named first: it is the one every front end obeys, and the
+        // alias is deprecated.
+        const QString setting = gpuDisabledByEnvironment()
+                                    ? QString::fromLatin1(disableGpuVariable)
+                                    : QString::fromLatin1(previewDeviceVariable) + "=cpu";
+        auto* override = new QLabel(tr("This session uses the CPU because %1 is set. Your saved "
+                                       "preference will still be remembered.")
+                                        .arg(setting),
                                     processing);
+        override->setObjectName("environmentOverride");
         override->setWordWrap(true);
         form->addRow(override);
     }

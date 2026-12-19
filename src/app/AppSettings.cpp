@@ -4,9 +4,12 @@
 #include "WatchBudget.h"
 
 #include <ExportSettings.h>
+#include <RenderDevice.h>
 
+#include <QByteArray>
 #include <QString>
 #include <QVariant>
+#include <QtGlobal>
 
 #include <algorithm>
 #include <exception>
@@ -122,6 +125,10 @@ std::optional<std::size_t> findPreferredGpu(const GpuAdapterInfo& preferred,
         }
     }
     return std::nullopt;
+}
+
+bool cpuForcedByEnvironment() {
+    return gpuDisabledByEnvironment() || qgetenv(previewDeviceVariable) == "cpu";
 }
 
 std::unique_ptr<GpuContext> createAppGpuContext(const AppSettings& settings, std::string& problem) {

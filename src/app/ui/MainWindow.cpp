@@ -45,6 +45,7 @@
 #include <LensResolution.h>
 #include <LocalAdjustmentEdits.h>
 #include <Photo.h>
+#include <RenderDevice.h>
 #include <Shot.h>
 #include <Sidecar.h>
 #include <SnapshotThumbnails.h>
@@ -132,15 +133,6 @@ constexpr int spotsTab = 2;
 bool isBrushMask(const DevelopState& state, LocalAdjustmentId id) {
     const LocalAdjustment* mask = findLocalAdjustment(state, id);
     return mask != nullptr && std::holds_alternative<BrushMask>(mask->shape);
-}
-
-/// @brief Reads whether ARRAW_PREVIEW_DEVICE forces the CPU.
-///
-/// `cpu` forces it, for previews and exports alike; anything else, or nothing,
-/// leaves the saved processing preference in effect.
-bool cpuForcedByEnvironment() {
-    const char* value = std::getenv("ARRAW_PREVIEW_DEVICE");
-    return value != nullptr && std::string_view(value) == "cpu";
 }
 
 /// @brief Tells whether previews and exports stay on the CPU without looking for a GPU.

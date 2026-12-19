@@ -65,6 +65,18 @@ void saveMaxWatchedFolders(int limit, QSettings& store);
 [[nodiscard]] std::optional<std::size_t> findPreferredGpu(const GpuAdapterInfo& preferred,
                                                           std::span<const GpuAdapterInfo> adapters);
 
+/// @brief Name of the deprecated, app-only environment variable whose value `cpu` forces the CPU.
+///
+/// Superseded by ::arraw::disableGpuVariable, which every front end obeys; to be removed later.
+inline constexpr char previewDeviceVariable[] = "ARRAW_PREVIEW_DEVICE";
+
+/// @brief Checks whether this process's environment keeps previews and exports on the CPU.
+///
+/// For this session only, whatever the saved preference: ::arraw::gpuDisabledByEnvironment, or
+/// the deprecated ::arraw::app::previewDeviceVariable set to `cpu`.
+/// @return `true` if no GPU is to be looked for.
+[[nodiscard]] bool cpuForcedByEnvironment();
+
 /// @brief Creates the preferred hardware context on the calling worker thread.
 /// @param settings Desktop preferences captured before the worker starts.
 /// @param problem Receives the reason to fall back to the CPU, if no context can be made.
