@@ -11,6 +11,7 @@
 #include <Photo.h>
 
 #include <filesystem>
+#include <functional>
 #include <optional>
 
 /// @file
@@ -18,6 +19,12 @@
 /// section 6).
 
 namespace arraw {
+
+/// @brief Gives the lens database, loading it on the first call.
+///
+/// What a front end hands to an export that may resolve lens corrections off its interface
+/// thread; tests give a fixture's.
+using LensDatabaseProvider = std::function<const LensDatabase&()>;
 
 /// @brief Gives the corrections the settings ask for, as the profile sampling takes them.
 /// @param settings Lens settings.

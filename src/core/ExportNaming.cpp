@@ -125,11 +125,13 @@ std::filesystem::path uniquePath(const std::filesystem::path& path) {
 namespace {
 
 /// @brief Gives the plain destination of a source: `<folder>/<stem>.<suffix>`.
+///
+/// An empty folder means the source's own folder.
 std::filesystem::path plainTarget(const std::filesystem::path& source,
                                   const std::filesystem::path& folder, ImageFileFormat format) {
     std::filesystem::path plain = source.stem();
     plain += "." + std::string(suffixOf(format));
-    return folder / plain;
+    return (folder.empty() ? source.parent_path() : folder) / plain;
 }
 
 /// @brief Names each source in a folder, numbering a name that is taken.

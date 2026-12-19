@@ -1,15 +1,27 @@
 #pragma once
 
 #include <DecodeOptions.h>
+#include <Develop.h>
+#include <Diagnostics.h>
 #include <ExportNaming.h>
+#include <ExportSettings.h>
 #include <ImageBuffer.h>
+#include <ImageExport.h>
+#include <LensResolution.h>
+#include <MarksFilter.h>
+#include <Photo.h>
+#include <Progress.h>
+#include <RenderDevice.h>
+#include <Renderer.h>
 #include <Snapshots.h>
 
 #include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <vector>
 
 namespace arraw {
@@ -29,6 +41,9 @@ struct ExportItem {
     std::filesystem::path input;
 
     /// @brief The photograph opened already, when the caller has it.
+    ///
+    /// The caller vouches for it: an unreadable sidecar is not checked again, so a caller that
+    /// opened the document must fail the file itself when its sidecar could not be read.
     std::optional<OpenDocument> document;
 
     /// @brief The decoded pixels, when the caller has them.
@@ -81,5 +96,145 @@ struct PreflightEntry {
 /// @return One entry per item, in order.
 [[nodiscard]] std::vector<PreflightEntry> preflightExports(std::span<const ExportItem> items,
                                                            const ExportNaming& naming);
+
+/// @brief A change made to a photograph after it is opened and before it is rendered, such as a
+/// command line's flags.
+///
+/// Called after the snapshot is applied and before the lens is resolved, so the lens settings it
+/// sets are the ones resolved. What it reports goes to the log it is given, and from there live to
+/// the export's log and into ::arraw::ExportFileResult::warnings.
+using ExportEdit = std::function<Photo(Photo, DiagnosticLog&)>;
+
+/// @brief What one export does with every photograph of a batch.
+struct ExportSpec {
+    /// @brief What to render: the size and filter.
+    RenderRequest request;
+
+    /// @brief How to write the file.
+    ExportOptions options;
+
+    /// @brief The metadata groups to carry from the photograph; nothing is carried when absent.
+    std::optional<MetadataSelection> metadata = MetadataSelection{};
+
+    /// @brief Whether a photograph's sidecar is read (and its descriptive metadata carried); false
+    /// opens each photograph bare.
+    bool useSidecars = true;
+
+    /// @brief Snapshot each photograph is developed as, before ::arraw::ExportSpec::edit; needs
+    /// the sidecar.
+    std::optional<SnapshotId> snapshot;
+
+    /// @brief Which marks a photograph needs to be exported; used by the batch, not by one export.
+    MarksFilter filter;
+
+    /// @brief Change applied to each photograph before it is rendered; none when empty.
+    ExportEdit edit;
+
+    /// @brief How to name the files of items that have no destination.
+    ExportNaming naming;
+
+    /// @brief What to do with a destination that exists; applied by the batch.
+    CollisionPolicy collisions = CollisionPolicy::Refuse;
+
+    /// @brief Gives the lens database; empty for the process's own, loaded when a photograph
+    /// asks for a correction.
+    LensDatabaseProvider lensDatabase;
+};
+
+/// @brief Makes the spec of an export dialog's choices, with the defaults for everything else.
+/// @param settings What the user chose.
+/// @return The render request, the options and the metadata selection of @p settings, and a
+/// naming of its format.
+[[nodiscard]] ExportSpec exportSpecOf(const ExportSettings& settings);
+
+/// @brief How one file's export ended.
+enum class ExportStatus {
+    Written,     ///< The file was written.
+    Skipped,     ///< The destination was left as it was (by the batch).
+    FilteredOut, ///< The photograph's marks did not pass the filter (by the batch).
+    Failed,      ///< The file was not written; see ::arraw::ExportFileResult::problem and error.
+    Cancelled,   ///< Cancelled before the file was written; nothing was written.
+};
+
+/// @brief Why a file failed, or was not written.
+enum class ExportProblem {
+    None,                      ///< Nothing.
+    DestinationExists,         ///< A file is there and the policy refuses to replace it.
+    DestinationIsInput,        ///< The destination is an input or a companion of the batch.
+    DestinationWrittenEarlier, ///< An earlier file of the batch was written there.
+    SidecarUnreadable,         ///< The photograph's sidecar could not be read.
+    SnapshotMissing,           ///< The snapshot asked for is not in the sidecar.
+    MetadataUnwritable,        ///< The metadata could not be written into the file.
+    Other,                     ///< Anything else; see ::arraw::ExportFileResult::error.
+};
+
+/// @brief What became of one photograph's export.
+struct ExportFileResult {
+    /// @brief Position of the item in its batch; 0 from ::arraw::exportPhoto.
+    std::size_t index = 0;
+
+    /// @brief File the photograph was read from.
+    std::filesystem::path input;
+
+    /// @brief File written, or that would have been.
+    std::filesystem::path destination;
+
+    /// @brief How it ended.
+    ExportStatus status = ExportStatus::Failed;
+
+    /// @brief Why it failed, or was skipped.
+    ExportProblem problem = ExportProblem::None;
+
+    /// @brief The file in the way for a destination problem.
+    std::filesystem::path conflict;
+
+    /// @brief For ::arraw::ExportProblem::SnapshotMissing, how many snapshot entries the sidecar
+    /// holds that this arraw cannot read.
+    std::size_t unreadableSnapshots = 0;
+
+    /// @brief What went wrong, as the library words it; empty unless failed.
+    std::string error;
+
+    /// @brief What a photographer should know of the file: what opening, editing, decoding and
+    /// writing reported, up to where a failed file stopped. Never a device problem.
+    std::vector<std::string> warnings;
+
+    /// @brief What the lens corrections left out; notices of Info severity are not here.
+    std::vector<std::string> lensNotices;
+
+    /// @brief Whether the device rendered the file.
+    bool onGpu = false;
+
+    /// @brief Why the device did not render it, if it did not.
+    DeviceProblem deviceProblem;
+};
+
+/// @brief Exports one photograph, in the order the command line does.
+///
+/// Opens the photograph (the item's document, else the file with its sidecar, else the file's own
+/// metadata when `spec.useSidecars` is off), develops it as `spec.snapshot` says, applies
+/// `spec.edit`, resolves the lens, decodes (the item's pixels when they were decoded with the
+/// options the photograph asks for), renders through @p renderer, and writes the file with the
+/// metadata. The destination is the item's, else in `spec.naming.folder` when it names one, else
+/// beside the photograph. It checks no collision:
+/// that is the batch's job, as is numbering names, so `spec.naming.duplicates` is not applied here.
+///
+/// Diagnostics reach @p log live, in order, except the decode's, which are collected but not
+/// logged; an entry the decode repeats from when the photograph was opened is not repeated. Every
+/// one is also collected in the result (the lens notices as
+/// ::arraw::ExportFileResult::lensNotices, the others as warnings, in the order they happened).
+/// Device problems are never warnings: the result says whether the device rendered the file and
+/// what the problem was.
+/// @param item Photograph to export.
+/// @param spec What to do with it.
+/// @param renderer Renders it; it belongs to the calling thread.
+/// @param log Where the diagnostics go as they happen.
+/// @param progress Channel for progress and cancellation, or null for none.
+/// @return How it ended. Never throws: a failure is the result's status, and a cancellation is
+/// ::arraw::ExportStatus::Cancelled with no file written.
+[[nodiscard]] ExportFileResult exportPhoto(const ExportItem& item, const ExportSpec& spec,
+                                           Renderer& renderer,
+                                           DiagnosticLog& log = discardedDiagnostics(),
+                                           ProgressChannel* progress = nullptr);
 
 } // namespace arraw

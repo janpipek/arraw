@@ -1270,3 +1270,237 @@ the plan requires them in this step.
 
 Verdict: fix finding 1 before committing; it is small. Finding 2 needs a user decision before
 A11/A12. The rest are cheap or can wait for A10.
+
+## A10 — One photograph's export in core (exportPhoto) (round 1)
+
+Scope: `git diff HEAD` plus the untracked `src/core/ExportBatch.cpp` and
+`tests/test_ExportBatch.cpp`. I checked them against plan step A10, the diagnostics routing
+table ("Where an export's diagnostics go"), ADR 062 and the answered open questions (an
+unreadable sidecar fails the file everywhere). The order (open, snapshot, sidecar check, edit,
+lens, decode, develop, write) matches the CLI loop at `src/cli/ExportCommand.cpp:1219-1285`.
+Device problems never reach `warnings`, and nothing in the front ends changes.
+
+Findings, most severe first:
+
+1. **A RAW with no recorded white balance gets the same warning twice in `warnings` (medium,
+   shows up in A13).** When core opens the photograph itself (the sidecar path, which is the
+   default and what the app's batch will use), `openDocument` → `readImageMetadata` →
+   `rawimport::readMetadata` reports `SubstitutedWhiteBalance` (`RawImport.cpp:431`). Then
+   `loadImage` reports it again (`RawImport.cpp:470`). Both go into `result.warnings`, so the
+   app's toast will repeat the sentence. The CLI comment at `ExportCommand.cpp:1214` ("The
+   decode is then not asked to repeat the warning") is why the CLI discards the decode log. The
+   decode test gets around this by handing over a document, so it never sees the problem.
+   Options: (a) add a decode entry only when no entry with the same notice and subject is already
+   in `general.kept`; (b) collect the decode log only when the document was given (the core
+   opened nothing); (c) amend the table in the plan/ADR. Add a test with
+   `linear-32x24-nowb.dng` and no document, expecting exactly one warning.
+
+2. **The plan's test "metadata that cannot be written is MetadataUnwritable" is missing (medium,
+   test gap).** Only the read half ("Metadata that cannot be read is a warning") exists. The
+   `MetadataUnwritable` branch depends on matching the text "Cannot write the metadata" in
+   `exportImage`'s message (`isMetadataFailure`). If that wording changes, the branch silently
+   becomes `Other`, and A12 will word the CLI hint ("pass --metadata none") from this problem.
+   This is the one place a test is really needed. Ways to trigger the failure: a TIFF/JPEG
+   destination plus a selection whose write fails (for example a read-only or invalid XMP
+   packet), or a seam in `exportImage`. Better still, have `exportImage` throw a typed exception
+   so there is no string to match. Either way, add the test.
+
+3. **With no destination and an empty `naming.folder`, the file is written into the process's
+   working directory (low-medium, latent).** The code is
+   `spec.naming.folder / suggestedPath(item.input.filename(), …)`, and `filename()` strips the
+   source folder. With `folder` empty, the result is a bare relative `frame.jpg`.
+   `exportSpecOf` and a default `ExportSpec` both leave `folder` empty. A future caller (A13 or
+   the hook) that relies on "named by spec.naming" without setting a folder writes next to the
+   cwd, not the photograph. Either fall back to `suggestedPath(item.input, format)` (beside the
+   source, which is what that function's brief promises), or fail the file with `Other` and a
+   clear message. Document the choice in the `ExportSpec::naming` brief.
+
+4. **`spec.snapshot` is silently ignored when `useSidecars` is off and no document is given
+   (low).** The photograph then exports bare with no snapshot applied and a `Written` status. The
+   CLI forbids this combination at parse time (`ExportCommand.cpp:1049`). In core the field brief
+   says only "needs the sidecar". Fail it as `SnapshotMissing` (or `Other`, "snapshots live in
+   the sidecar") so a library caller can't get the wrong look without being told. Add a test.
+
+5. **The "cancelled" test does not reach the post-develop check (low, weak test).** The channel
+   is cancelled before the call, so `loadImage` throws `Cancelled` straight away. The explicit
+   `progress->cancelled()` check between develop and write, which is what guarantees "no file"
+   when the renderer returns normally after a late cancel, is never run. Add a case that cancels
+   from inside `spec.edit` or in a fake device's develop, with pixels shared so that decode does
+   not throw first.
+
+6. **The order of `warnings` is not the order things happened (low).** `collect()` adds all of
+   `general.kept` (open, edit, *metadata write*), then the decode entries, so a decode warning
+   comes after a metadata-write warning. If (1) is fixed by deduplicating, it is simplest to
+   record decode entries into `general.kept` without forwarding (a second tee mode) or to
+   insert them at their position. Otherwise, document the order in the `warnings` brief.
+
+7. **The edit's diagnostics are not tested (low, test gap).** The table says `spec.edit` entries
+   go live and into `warnings`, and A12's CLI flags depend on that. No test records from the
+   edit lambda and checks both. One extra assertion in the existing edit-order test would cover
+   it.
+
+8. **Small simplifications and style (low).**
+   - `describeInto` is a template only to take two always-true lambdas and one
+     severity filter. A plain loop in `collect()` plus the one filtered loop for lens notices is
+     shorter. Its Doxygen is also missing `@param out`.
+   - `TeeLog` has two jobs, teeing and watching for the sidecar. `lensLog` carries an unused
+     `sidecarUnreadable`. That is acceptable, but the brief could say the flag only applies to
+     the open.
+   - `#include <Sidecar.h>` in `ExportBatch.cpp` appears unused (`openDocument`/`withSnapshot`
+     come from `Snapshots.h` via the header).
+   - The `ExportFileResult::warnings` brief says "of a written file", but it is also filled for
+     failed files (the unreadable-sidecar test relies on that). Reword it.
+   - Test helpers `exposed` and `bytesOf`, and the `Rig` members, have no briefs. That is minor
+     and consistent with other test files.
+
+No threading or lifetime problems found. `TeeLog` holds a reference to `log` only for the
+call. `lensDatabase` is called on the calling thread, which the provider's brief allows. The
+shared pixels are held by `shared_ptr` for the whole develop. "Never throws" holds except for
+allocation failure in `collect()`/the result's setup outside the `try`, which is acceptable.
+
+## A10 — One photograph's export in core (exportPhoto) (round 2)
+
+Scope: `git diff HEAD` plus the untracked `src/core/ExportBatch.cpp` and
+`tests/test_ExportBatch.cpp`, checked against plan step A10, the diagnostics table, ADR 062, the
+answered open questions and round 1.
+
+Round 1 status: 1 (white-balance warning twice) is fixed by `holdsSame` and has a test. 3 (cwd)
+is fixed in `exportPhoto`, but see new finding 1. 4 (snapshot without sidecar), 5 (late cancel),
+6 (order), 7 (edit diagnostics) are fixed and tested. From 8, `describeInto` is now a plain
+`describeAll`, the `Sidecar.h` include is gone, and the `warnings` brief is reworded. **2 (no
+`MetadataUnwritable` test) is still open.**
+
+Findings, most severe first:
+
+1. **`exportPhoto` and `preflightExports` now name an unnamed item differently when
+   `naming.folder` is empty (medium, latent until A11).** `exportPhoto` falls back to
+   `suggestedPath(item.input, …)`, which is beside the photograph. `preflightExports` uses
+   `plainTarget(input, naming.folder, …)`, which with an empty folder gives a bare relative
+   `frame.jpg` (the cwd). So preflight checks one path and the export writes another. A11 also
+   "names the destination (explicit, or by `spec.naming`)", which would make a third copy of the
+   rule. Options: (a) one private helper (for example `plainDestination(item, naming)`) used by
+   `plainTarget`/preflight, A11 and `exportPhoto`, with "empty folder = beside the source"
+   written into the `ExportNaming::folder` brief; (b) make an empty folder an error in both;
+   (c) have `exportPhoto` require a destination or a folder. In every case, add a preflight test
+   with an empty folder.
+
+2. **The plan's test "metadata that cannot be written is MetadataUnwritable" is still missing
+   (medium, test gap, carried from round 1).** The branch depends on the substring "Cannot write
+   the metadata" (`MetadataEmbedding.cpp:327`) and is never run. A12 will word the CLI's
+   `--metadata none` hint from this problem. Either add a test that makes `embedMetadata` fail,
+   or swap the string match for a typed exception (`MetadataWriteError : std::runtime_error`)
+   thrown at that line and caught by type. The typed exception removes the fragility, so it is
+   preferred. (No partial file is left when this fails, because the metadata is embedded in
+   memory before the write.)
+
+3. **A given `item.document` whose sidecar was unreadable exports as written (low, needs a
+   decision before A13).** `general.sidecarUnreadable` is only set when core opens the file, and
+   `OpenDocument` has no flag for it. If the app hands over the open document of a photograph
+   whose sidecar could not be read, the file is written with the bare look, and the only sign is
+   a `MetadataNotCarried` warning when metadata is on. The user's answer was "fails the file
+   everywhere". Options: (a) say in the `ExportItem::document` brief that the caller vouches for
+   the document, so A13 must not pass one from an unreadable sidecar; (b) add
+   `bool sidecarUnreadable` to `OpenDocument` and check it here as well.
+
+4. **Dead code and stale briefs (low).**
+   - `CollectedDiagnostics lensNotices;` in `exportPhoto` is declared and never used.
+   - `collect` is a lambda used exactly once. Inline it.
+   - The `ExportFileResult::destination` brief says "empty when not named", but `exportPhoto`
+     always names it now. It can be empty only for batch-level outcomes (A11). Say that instead.
+   - The `exportPhoto` brief should say that `spec.naming.duplicates` is not applied (only the
+     batch numbers names), so that a single call never writes `frame_2.jpg`.
+
+5. **Small test weaknesses (low).**
+   - "Warnings keep the order things happened in" checks only `warnings[0]`. Also check that
+     `warnings[1]` is the `MetadataNotCarried` sentence, or the test passes when the order is
+     reversed and the second entry is something unexpected.
+   - "Decode warnings are collected but not logged live" checks the count but not that the one
+     warning is the white-balance sentence.
+   - "An unreadable sidecar fails the file unless sidecars are off" does not check that the
+     snapshot path gives `SidecarUnreadable` rather than `SnapshotMissing` when both
+     `spec.snapshot` is set and the sidecar is unreadable. The code handles this
+     (`!general.sidecarUnreadable`), but no test pins it.
+
+No new threading or lifetime problems: `TeeLog` lives only for the call, the provider runs on
+the calling thread, and shared pixels are held by `shared_ptr` across develop. Includes, the
+`arraw` namespace and the Doxygen noun/verb briefs follow CLAUDE.md. `LensDatabaseProvider` in
+`LensResolution.h`, with the app alias pointing to it, matches the plan. No behaviour change in
+the front ends.
+
+## A10 — One photograph's export in core (exportPhoto) (round 3)
+
+Scope: `git diff HEAD` plus the untracked `src/core/ExportBatch.cpp` and
+`tests/test_ExportBatch.cpp`, checked against plan step A10, the diagnostics table, ADR 062, the
+answered open questions and rounds 1–2.
+
+Round 2 status: 1 (preflight and `exportPhoto` named an unnamed item differently) is fixed.
+`plainTarget` now treats an empty folder as "beside the source", the `ExportNaming::folder` brief
+says so, and a preflight test covers it. 3 (a given document from an unreadable sidecar) is
+handled with option (a): the `ExportItem::document` brief says the caller vouches for it. 4
+(dead `lensNotices`, the one-use `collect` lambda, the `destination`/`duplicates` briefs) is
+fixed. From 5, the snapshot-plus-unreadable-sidecar case now has a test. **2 (no
+`MetadataUnwritable` test) is still open, now for the third round.**
+
+Findings, most severe first:
+
+1. **There is still no test that a metadata write failure gives `MetadataUnwritable` (medium,
+   test gap, open since round 1).** The plan's test name is "Metadata that cannot be read is a
+   warning; metadata that cannot be written is MetadataUnwritable". Only the first half exists.
+   `isMetadataFailure` matches the text `"Cannot write the metadata"`
+   (`MetadataEmbedding.cpp:327`). The CLI matches the same text (`ExportCommand.cpp:1281`), so
+   one rewording breaks both, and nothing would catch it. Options: (a) a typed
+   `MetadataWriteError : std::runtime_error` thrown at `MetadataEmbedding.cpp:327` and caught by
+   type in both places (preferred: no string, and A12 then drops the CLI's copy); (b) a test that
+   makes `embedMetadata` fail, for example a TIFF destination with a selection whose Exiv2 write
+   throws; (c) if neither is done now, write the test into A11/A12 explicitly so it is not
+   dropped a fourth time.
+
+2. **`exportPhoto` can write over its own input (low-medium, latent).** JPEG, PNG and TIFF inputs
+   are supported (`ImageImport.cpp` uses QImageReader). With no destination and no folder, a
+   `frame.jpg` exported as JPEG is named `suggestedPath(frame.jpg, Jpeg)` = `frame.jpg`, the
+   input itself. An explicit `destination == input` does the same. The pixels are decoded first,
+   so the write succeeds and the photographer's original is replaced. The brief does say
+   "checks no collision: that is the batch's job". But `exportPhoto` is public, and B-step
+   callers or scripts may call it directly. Overwriting the source is the one collision that
+   cannot be undone. Options: (a) a cheap same-file check (the `sameFileIn` / `pathKey` logic
+   from `ExportNaming.cpp`) that fails with `DestinationIsInput` before decoding; (b) state in
+   the `exportPhoto` brief that the caller must never pass a destination equal to the input;
+   (c) leave it to A11 and add a batch test for it there.
+
+3. **The file's format and its suffix come from two different fields (low-medium).** The name
+   uses `spec.naming.format`, and the encoder uses `spec.options.format`. A library caller who
+   sets `options.format = Png` and leaves `naming` at its default gets `frame.jpg` holding PNG
+   bytes. The test "A default spec writes beside the photograph…" has to set
+   `spec.naming.format` by hand, which shows how easy this is to get wrong. `exportSpecOf` keeps
+   the two in step, but a hand-built spec does not. Options: (a) name unnamed items by
+   `spec.options.format.value_or(spec.naming.format)`; (b) fail with `Other` when both are set
+   and differ; (c) say in the `ExportSpec::options`/`naming` briefs that the two must agree.
+
+4. **The rule for naming a file is still written in two places (low).** `exportPhoto`'s
+   three-way branch (destination / `folder / suggestedPath(filename)` / `suggestedPath(input)`)
+   repeats `plainTarget`. A11 "names the destination (explicit, or by `spec.naming`)" will add a
+   third copy. Round 2 option (a) was one helper. A small public function, for example
+   `plainDestination(const ExportItem&, const ExportNaming&)` in `ExportNaming.h`, used by
+   `plainTarget`, preflight, A11 and `exportPhoto`, keeps them in step. Related details:
+   - `plainTarget`'s body is `suggestedPath`'s body with a different parent. It could be
+     `folder.empty() ? suggestedPath(source, format) : folder / suggestedPath(source.filename(),
+     format)`.
+   - The behaviour change also reaches `targetPaths`, which passes its folder to `plainTarget`.
+     Its `@param folder` brief ("Folder to write to") does not mention that an empty folder now
+     means beside each source. No production caller passes an empty folder (`MainWindow.cpp:3640`
+     passes the dialog's folder; the CLI does not call it), so this is about the brief only.
+
+5. **Two test weaknesses from round 2 remain (low).**
+   - "Warnings keep the order things happened in" still checks only `warnings[0]`. Add
+     `CHECK(result.warnings[1] == describe(<the MetadataNotCarried entry>))`, or at least check
+     that it contains the metadata sentence.
+   - "Decode warnings are collected but not logged live" and "A decode warning is said once…"
+     check only `warnings.size() == 1`, not that the one entry is the white-balance sentence. An
+     unrelated warning taking its place would pass.
+
+No threading or lifetime problems: `TeeLog` lives only for the call, the lens provider runs on
+the calling thread, and shared pixels are held by `shared_ptr` across develop. `Cancelled`
+derives from `std::runtime_error`, so the inner `catch` around `exportImage` sees it, but it
+rethrows it, so routing is correct. Includes, the `arraw` namespace and the Doxygen noun/verb
+briefs follow CLAUDE.md. The front ends do not change: `LensDatabaseSource` is now an alias of
+`LensDatabaseProvider`, and the only front-end use of `preflightExports` passes a folder.

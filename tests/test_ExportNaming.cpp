@@ -388,6 +388,24 @@ TEST_CASE("A numbered name that exists is reported as Exists", "[export][naming]
     CHECK(entries[1].state == PreflightState::Exists);
 }
 
+TEST_CASE("Preflight with no folder names each file beside its photograph",
+          "[export][naming][preflight]") {
+    const arraw::test::TempDir temp;
+    const std::filesystem::path first = temp.path() / "one";
+    const std::filesystem::path second = temp.path() / "two";
+    std::filesystem::create_directories(first);
+    std::filesystem::create_directories(second);
+    touchFile(first / "a.nef");
+    touchFile(second / "b.nef");
+    const std::vector<ExportItem> items{itemOf(first / "a.nef"), itemOf(second / "b.nef")};
+    const auto entries = preflightExports(items, ExportNaming{});
+    REQUIRE(entries.size() == 2);
+    CHECK(entries[0].destination == first / "a.jpg");
+    CHECK(entries[0].state == PreflightState::Ready);
+    CHECK(entries[1].destination == second / "b.jpg");
+    CHECK(entries[1].state == PreflightState::Ready);
+}
+
 TEST_CASE("Preflight sees an input through a hard link", "[export][naming][preflight]") {
     const arraw::test::TempDir temp;
     const auto dir = temp.path();

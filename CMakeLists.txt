@@ -347,6 +347,7 @@ add_library(arraw STATIC
         include/ExportPresets.h
         src/core/ExportPresetStore.cpp
         src/core/ExportNaming.cpp
+        src/core/ExportBatch.cpp
         src/core/ExportPresetsJson.h
         src/core/ExportPresetsJson.cpp
         src/core/ExportSettings.cpp

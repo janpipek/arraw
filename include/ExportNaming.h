@@ -17,7 +17,7 @@ enum class DuplicateNames {
 
 /// @brief Where and under which names an export of several photographs writes.
 struct ExportNaming {
-    /// @brief Folder the files go to.
+    /// @brief Folder the files go to; empty puts each file beside its photograph.
     std::filesystem::path folder;
 
     /// @brief Format being written, which gives the suffix.
