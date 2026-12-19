@@ -34,6 +34,7 @@
 #include <Sidecar.h>
 
 #include <QByteArray>
+#include <QCommandLineParser>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -1513,6 +1514,98 @@ TEST_CASE("A device choice is auto, cpu, gpu, or gpu and a number, in any case",
         CAPTURE(bad);
         REQUIRE_FALSE(cli::parseDeviceChoice(bad).has_value());
     }
+}
+
+TEST_CASE("--device maps to the policy the library applies", "[cli][gpu]") {
+    using cli::DeviceKind;
+    const auto policy = [](DeviceKind kind, bool software = false) {
+        return cli::policyOf({.device = {kind, std::nullopt}, .allowSoftware = software});
+    };
+
+    REQUIRE(policy(DeviceKind::Auto).preference == DevicePreference::Auto);
+    REQUIRE(policy(DeviceKind::Auto).fallBack);
+    REQUIRE(policy(DeviceKind::Cpu).preference == DevicePreference::Cpu);
+    REQUIRE(policy(DeviceKind::Gpu).preference == DevicePreference::Gpu);
+    REQUIRE_FALSE(policy(DeviceKind::Gpu).fallBack);
+    REQUIRE_FALSE(policy(DeviceKind::Gpu).allowSoftware);
+    REQUIRE(policy(DeviceKind::Gpu, true).allowSoftware);
+    REQUIRE(policy(DeviceKind::Auto, true).allowSoftware);
+
+    const auto second = cli::policyOf({.device = {DeviceKind::Gpu, 2}});
+    REQUIRE(second.preference == DevicePreference::Gpu);
+    REQUIRE_FALSE(second.fallBack);
+
+    const test::ScopedEnvironment enabled(disableGpuVariable, nullptr);
+    QCommandLineParser parser;
+    cli::addDeviceOptions(parser);
+    REQUIRE(parser.parse({"arraw", "--gpu-backend", "opengl"}));
+    std::ostringstream err;
+    int code = 0;
+    const auto options = cli::parseDeviceOptions(parser, "export", err, code);
+    REQUIRE(options.has_value());
+    REQUIRE(options->device.kind == DeviceKind::Gpu);
+    const auto opengl = cli::policyOf(*options);
+    REQUIRE(opengl.preference == DevicePreference::Gpu);
+    REQUIRE_FALSE(opengl.fallBack);
+    REQUIRE(cli::applicationKindFor(*options, {.gpuDisabled = false, .gpuByDefault = true}) ==
+            cli::ApplicationKind::Gui);
+}
+
+TEST_CASE("parseDeviceOptions reports bad values and the switch with the command's name",
+          "[cli][gpu]") {
+    using cli::DeviceKind;
+    const test::ScopedEnvironment enabled(disableGpuVariable, nullptr);
+    QCommandLineParser parser;
+    cli::addDeviceOptions(parser);
+    std::ostringstream err;
+    int code = 0;
+
+    SECTION("No arguments gives the defaults") {
+        REQUIRE(parser.parse({"arraw"}));
+        const auto options = cli::parseDeviceOptions(parser, "tool", err, code);
+        REQUIRE(options.has_value());
+        REQUIRE(options->device.kind == DeviceKind::Auto);
+        REQUIRE(options->backend == defaultGpuBackend());
+        REQUIRE_FALSE(options->allowSoftware);
+    }
+    SECTION("An unknown device") {
+        REQUIRE(parser.parse({"arraw", "--device", "tpu"}));
+        REQUIRE_FALSE(cli::parseDeviceOptions(parser, "tool", err, code).has_value());
+        REQUIRE(code != 0);
+        REQUIRE_THAT(err.str(), ContainsSubstring("unknown device 'tpu'"));
+        REQUIRE_THAT(err.str(), ContainsSubstring("arraw-cli tool --help"));
+    }
+    SECTION("An unknown backend") {
+        REQUIRE(parser.parse({"arraw", "--gpu-backend", "foo"}));
+        REQUIRE_FALSE(cli::parseDeviceOptions(parser, "tool", err, code).has_value());
+        REQUIRE_THAT(err.str(), ContainsSubstring("unknown backend 'foo'"));
+    }
+    SECTION("The switch refuses a GPU by name") {
+        const test::ScopedEnvironment disabled(disableGpuVariable, "1");
+        REQUIRE(parser.parse({"arraw", "--device", "gpu"}));
+        REQUIRE_FALSE(cli::parseDeviceOptions(parser, "tool", err, code).has_value());
+        REQUIRE_THAT(err.str(), ContainsSubstring("cannot be used while"));
+    }
+}
+
+TEST_CASE("The application kind follows the device options and the switch", "[cli][gpu]") {
+    using cli::ApplicationKind;
+    using cli::DeviceKind;
+    const auto kindOf = [](DeviceKind device, GpuBackend backend, DeviceEnvironment environment) {
+        return cli::applicationKindFor({.device = {device, std::nullopt}, .backend = backend},
+                                       environment);
+    };
+    const DeviceEnvironment on{.gpuDisabled = false, .gpuByDefault = true};
+    const DeviceEnvironment switched{.gpuDisabled = true, .gpuByDefault = true};
+    const DeviceEnvironment platformCpu{.gpuDisabled = false, .gpuByDefault = false};
+
+    REQUIRE(kindOf(DeviceKind::Cpu, GpuBackend::Vulkan, on) == ApplicationKind::Core);
+    REQUIRE(kindOf(DeviceKind::Auto, GpuBackend::Vulkan, on) == ApplicationKind::OffscreenDevice);
+    REQUIRE(kindOf(DeviceKind::Auto, GpuBackend::Vulkan, switched) == ApplicationKind::Core);
+    REQUIRE(kindOf(DeviceKind::Auto, GpuBackend::Vulkan, platformCpu) == ApplicationKind::Core);
+    REQUIRE(kindOf(DeviceKind::Gpu, GpuBackend::Vulkan, platformCpu) ==
+            ApplicationKind::OffscreenDevice);
+    REQUIRE(kindOf(DeviceKind::Gpu, GpuBackend::OpenGL, on) == ApplicationKind::Gui);
 }
 
 TEST_CASE("A wrong --device is a usage error for both commands, naming the value", "[cli][gpu]") {

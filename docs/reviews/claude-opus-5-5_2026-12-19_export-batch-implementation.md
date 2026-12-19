@@ -457,3 +457,135 @@ No correctness, threading or lifetime issues found. Only nits remain:
   brief forms are right. No GPU type reaches a public header (`AppSettings.h` is private). The sources are in the
   right targets, and nothing is over-engineered. The step is ready to commit once the nits are fixed, and it can be
   committed without them.
+
+## A4 — CLI device options in one place (round 1)
+
+Scope: `git diff HEAD` (`src/cli/DeviceChoice.{h,cpp}`, `src/cli/ExportCommand.cpp`,
+`tests/test_Cli.cpp`); no untracked files. `just format-check` is clean.
+
+Verdict: a faithful refactor. No behaviour change found, no blocker.
+
+Equivalence checked:
+- `cpuOnly` was `Cpu || (Auto && (disabled || !byDefault))`. Now it is
+  `!triesDevice(policyOf(..), env)`, and for each kind that gives Cpu → true,
+  Auto → `!(byDefault && !disabled)`, Gpu (`fallBack = false`) → false. Same result. Gpu
+  combined with the switch is still refused earlier, in `parseDeviceOptions`.
+- `applicationKindFor` matches the old branch in `runExportCommand` (Core / Gui for OpenGL /
+  OffscreenDevice).
+- The help texts and error messages are word for word the same. `commandUsageError(err,
+  "export", ..)` is what the local `usageError` wrapped, and the existing `[cli][gpu]` tests
+  pass unchanged.
+
+Findings, most severe first:
+
+1. **Low: weaker tests than the plan promised.** The plan asked for "--device maps to the
+   policy" to cover auto, cpu, gpu, **gpu2**, with and without `--allow-software`, **and
+   OpenGL**. The new case leaves out gpu2 and OpenGL. It also calls `policyOf` directly, so
+   `parseDeviceOptions` gets no unit test. The OpenGL-implies-`gpu` rule and the
+   switch usage error are covered only end to end, through `export` (test_Cli.cpp:1251–1280).
+   - Fix (a): add `parseDeviceOptions` cases on a `QCommandLineParser` fed through
+     `addDeviceOptions` (`--device gpu2` keeps adapter 2; `--gpu-backend OpenGL` under auto
+     gives `Gpu`; an unknown backend or device gives `nullopt` and code 2).
+   - Fix (b): add only the missing gpu2 and OpenGL rows to the policy test.
+   - B8 (`tool run`) will reuse `parseDeviceOptions`, so (a) is worth doing now.
+2. **Low: `applicationKindFor` and `policyOf` trust an invariant they do not enforce.**
+   `DeviceOptions{Auto, OpenGL}` built by hand rather than by `parseDeviceOptions` gives
+   `Core` on a CPU-default platform, or `OffscreenDevice` after a GPU fallback. Qt then
+   aborts once it tries OpenGL without a display platform. The field brief documents the
+   invariant, which is enough today. Options:
+   - (a) leave it;
+   - (b) apply the rule inside `policyOf` (treat `backend == OpenGL` as `Gpu`), so the
+     invariant holds wherever the options come from;
+   - (c) assert it in debug builds.
+3. **Nit: leftover "request" naming after the rename.** `buildRequest`, its
+   `@return The request`, and the locals named `request` now handle `ExportArguments`. A5
+   rewrites most of these anyway. Renaming them to `buildArguments` / `arguments` now would
+   keep the rename honest.
+4. **Nit: the field name differs from the plan.** The plan says `DeviceOptions::choice`; the
+   code uses `device`. That gives `request.devices.device.kind` (devices/device). `choice`,
+   or naming the member `deviceOptions`, would read better.
+5. **Nit: the header got heavier.** `DeviceChoice.h` now includes `GpuContext.h` (and through
+   it `DeviceImage.h`), `RenderDevice.h` (Develop, DevelopState, LensCorrection, ...) and
+   `Cli.h`. These reach `GpuTestCommand.cpp` and `test_Cli.cpp`. The header is private and
+   `GpuBackend` is needed for the default member initialiser, so this is acceptable. Note
+   it in case compile times matter.
+6. **Info: `gpu-test` still declares its own `--device` / `--gpu-backend` /
+   `--allow-software`.** The reason is its `--backend` alias, its different help text, and no
+   OpenGL-implies-gpu rule. This is outside A4's scope, but "in one place" is true only for
+   `export` (and later `tool run`). Optionally say so in the plan.
+
+Style: the includes are correctly quoted and grouped. The Doxygen briefs use verb forms for
+functions and noun forms for the struct and fields. The code is in the `arraw::cli`
+namespace. Nothing is over-engineered.
+
+## A4 — CLI device options in one place (round 2)
+
+Scope: `git diff HEAD` (`src/cli/DeviceChoice.{h,cpp}`, `src/cli/ExportCommand.cpp`,
+`tests/test_Cli.cpp`); no untracked files. `just format-check` is clean.
+
+Verdict: still a faithful refactor, and ready to commit. Nothing blocks it. I checked the
+equivalence again. `cpuOnly` is now `!triesDevice(policyOf(..), env)`, which gives the same
+answer for Cpu, Auto and Gpu. `applicationKindFor` gives the same result as the old branch. The
+help texts and the usage errors match word for word, because the local `usageError` is
+`commandUsageError(err, "export", ..)`. The existing end-to-end OpenGL and switch cases
+(test_Cli.cpp:1250–1295) still pass unchanged.
+
+### Round 1 resolution
+
+- #1 (weak tests): **mostly fixed.** There is a new `parseDeviceOptions` case (defaults,
+  unknown device, unknown backend, the switch), OpenGL goes through the parser, and a gpu2 row
+  was added. The remaining gaps are under finding 2.
+- #2 (unenforced OpenGL invariant): left as is, option (a). This is acceptable.
+- #3 (leftover "request" naming): **half fixed.** See finding 1.
+- #4 (`devices.device`): not changed. See finding 4.
+- #5 (heavier header) and #6 (`gpu-test` keeps its own options): unchanged, as accepted.
+
+### Findings, most severe first
+
+1. **Nit: the rename is still incomplete.** `buildRequest` is now `buildArguments`. The
+   parameters and locals that hold an `ExportArguments` are still called `request`:
+   `cpuOnly` (ExportCommand.cpp:1093), `createContext` (:1101), `exportAll` (:1131) and
+   `runExportCommand` (:1493, `const auto request = buildArguments(..)`). So are the briefs
+   "Whether the request develops…" (:1092) and "@param request What was asked for" (:1098).
+   - (a) Rename them to `arguments` now.
+   - (b) Leave them: A5 deletes `cpuOnly` and `createContext` and rewrites `exportAll`, so
+     only :1131 and :1493 would survive A5.
+2. **Low: a few test gaps remain in the new parser case** (test_Cli.cpp:1554).
+   - Nothing checks that `--device gpu2` keeps adapter 2 through `parseDeviceOptions`. The
+     gpu2 row in the policy test (:1535) adds nothing, because `DevicePolicy` has no adapter
+     field. That row is the same as the plain `gpu` row. The adapter matters, because B8's
+     `tool run` will pass `options.device.adapter` to the factory.
+   - The "unknown backend" section does not check `code`. The "unknown device" section checks
+     only `code != 0`. Both should check `code == cli::UsageError`.
+   - Nothing unit-tests that the backend is matched in any case (`--gpu-backend OpenGL`).
+   - The test name says "…the switch with the command's name". The switch section never
+     checks that the name is in the message. Nothing unit-tests the OpenGL wording of the
+     switch error ("--gpu-backend opengl, which is --device gpu,"). That wording is covered
+     end to end at :1264.
+   - Fix: add three or four assertions, all in this one test case.
+3. **Nit: the policy test also tests the parser and the application kind.** "--device maps to
+   the policy the library applies" (:1519) also runs `parseDeviceOptions` and asserts
+   `applicationKindFor == Gui`. The application-kind test (:1592) repeats that assertion in its
+   last row. Moving the OpenGL parser rows into the `parseDeviceOptions` case would keep each
+   test about one thing. This is cosmetic.
+4. **Nit: the `devices.device.kind` naming is unchanged** (from round 1, #4). The plan named the
+   field `choice` (`DeviceOptions::choice`). Renaming it now is cheap. Once B8 uses the field,
+   the rename touches more places.
+5. **Nit: one detail of a comment was lost.** The old comment in `runExportCommand` said that
+   every backend other than OpenGL goes through the headless platform "whatever
+   QT_QPA_PLATFORM says". The brief of `applicationKindFor` keeps only "Only OpenGL needs a
+   display server's platform". Optionally restore the clause there, because B8 will read that
+   brief.
+
+### Checked and fine
+
+- No behaviour change: the help text, the messages, the exit codes and the application kind
+  are as before. `parseDeviceOptions` takes the command name, so B8 can reuse it with `tool`.
+- Includes: `.cpp` has its own header, then `"Command.h"`, then Qt, then std. `.h` has
+  `"Cli.h"` and `"GpuContext.h"` (both private), then `<RenderDevice.h>` (public), then std.
+  The quotes and the groups are right. `QCommandLineParser` is forward-declared in the header.
+- Doxygen: the functions have verb briefs (Declares, Reads, Gives, Picks). The fields and the
+  boolean have noun or "Whether" briefs. Everything is in `arraw::cli`.
+- Lifetime and threads: the new code holds no state, and the functions are pure apart from
+  reading the environment. Nothing is over-engineered: these are three free functions and one
+  aggregate.
