@@ -1814,3 +1814,350 @@ lifetime problems: `spec.edit`, `spec.lensDatabase` and `callbacks` capture loca
 Nothing is over-engineered. The old `pathKey`/`sameFileIn` copies were removed, as the A11 review
 asked. `SidecarWatch.h` stays, because `InfoCommand` still uses it. No blocking issues: A12 can be
 committed once 1–3 are either accepted or fixed.
+
+## A13 — ExportQueue runs batches; MainWindow builds them (round 1)
+
+Scope: `git diff HEAD` (no untracked files): `src/app/ExportQueue.{h,cpp}`,
+`src/app/ui/MainWindow.{h,cpp}`, `tests/test_ExportQueue.cpp`, plus `tests/test_SpotsEndToEnd.cpp`
+(a mechanical port, needed because it builds `ExportJob`s) and a comment-only change in
+`src/core/ExportBatch.cpp`. I checked the work against plan step A13, the review resolution (#8,
+#17, #18) and the answered open questions 1 and 2.
+
+What holds up:
+- Worker lifetime and cancel. `running_` is set and cleared under `mutex_`. `cancel` outlives the
+  `stop_callback`, which is declared after it, so the callback is destroyed first. A stop that
+  comes before the callback is registered fires immediately. Core cancels only between files (the
+  file's own channel only reports), so the file in progress finishes, as promised.
+- The single export. It still checks `isSameFile` (#18), uses `Overwrite`, and shares the
+  window's pixels with their options, which core compares against `decodeOptionsFor(photo)` as
+  before. Its metadata (source, in-memory marks, selection) matches the old job's. The queue's
+  lens database goes into its own copy of the spec, and the test pins that the shared spec is not
+  mutated.
+- The batch export. It is one job with `Overwrite`/`Skip` from the prompt and the destinations
+  from the preflight. Items keep their companions, so the batch protects them as well (OQ1).
+  Items have no document, so an unreadable sidecar fails the file in core (OQ2).
+
+Findings, most severe first:
+
+1. **The tally completes only when every item reports. A deduplicated input never reports, so
+   the summary never shows and "wait, then close" never closes (medium, correctness).**
+   `runExportBatch` exports an input once, keyed by `pathKey` with links resolved, and reports
+   `index` = first occurrence. `exportShotsImpl` sets `tally.total = job.items.size()` and keys
+   `exportNames_` by every item index. Two primaries that resolve to the same file (a link and its
+   target, or the same path listed twice) pass the app's preflight: `DuplicateNames::Number`
+   gives the second item `_1`, so it is `Ready`, not `Duplicate`. Only one result comes back, so
+   `reported < total` forever. The status line stays on "Exporting…", the job's `ExportTally`
+   leaks, and with `closeWhenIdle_` the window never closes. The same hang follows any exception
+   that escapes `runExportBatch` mid-job. It is caught silently in `ExportQueue::run`, and the
+   comment "report throws nothing" covers `report` but not `bad_alloc` from the item copies. The
+   old one-job-per-file design always produced exactly one result per name. Options:
+   - (a) add a per-job "done" signal to the queue: an `onJobEnd(id)` callback, or a final
+     `ExportResult` flag. `MainWindow` then finishes the tally and erases the job's leftover names
+     on it. This is the most robust option and also covers the throw path;
+   - (b) deduplicate in `exportShotsImpl` with the same key core uses, and report the repeat as
+     skipped ("listed twice"), so that `total` equals the number of distinct inputs;
+   - (c) in `ExportQueue::run`, report every index the batch did not report as `Failed` after
+     `runExportBatch` returns or throws. This is cheap, but it reports a repeated input as failed.
+
+2. **The single export's unreadable-sidecar check reads the disk at export time instead of using
+   what the session opened with (low–medium, correctness/design).** `exportPhotoImpl` calls
+   `readSidecar(photo.path())` on the UI thread and refuses to export when it throws. That
+   matches OQ2 only while the file on disk is the one the session opened. If the sidecar was
+   unreadable at open and is fixed later, the check passes and the window's state (opened bare,
+   without the edits) is exported silently. If it was readable at open and is damaged later, an
+   export of complete in-memory edits is refused, and the message wrongly says "its edits are
+   not applied". `ExportItem::document`'s contract ("the caller vouches for it") asks for the
+   open-time fact. Options:
+   - (a) record `Notice::SidecarUnreadable` when the window opens the photograph (the session or
+     `open_` keeps a flag) and test that flag;
+   - (b) keep the disk check, but word the message neutrally ("its sidecar cannot be read") and
+     document the window of inconsistency.
+   The message also duplicates core's wording ("its sidecar could not be read, so its edits are
+   not applied") instead of reusing it.
+
+3. **The OQ2 and close-path behaviour changes have no app-level tests (medium, tests).** The
+   step's listed tests are all there and meaningful. Three things are still uncovered:
+   - nothing tests the single export refusing a photograph whose sidecar is unreadable. This is
+     the main user-visible behaviour change of the step. `test_MainWindowExport.cpp` has to stay
+     unchanged, but a new case can still be added;
+   - nothing tests a batch item without a document failing through the queue with
+     `ExportProblem::SidecarUnreadable` and that error text in the tally details;
+   - nothing tests the destructor path with a multi-file job: `stop_callback` cancels, and
+     `report` drops the `Cancelled` results while stopping. "Destroying a queue with jobs
+     pending" uses single-file jobs. The cancel test covers `cancelQueued` only.
+   A test for finding 1, whichever option is chosen, belongs here too.
+
+4. **Some of the summary wording changed and some branches are effectively dead (low, behaviour).**
+   - "Exported %1 of %2 files" now uses `written + failed` as the denominator, where it used
+     `total` (files queued). Today `ExportStatus::Cancelled` reaches the tally only after the
+     Cancel button in `closeEvent`, when the window is already closing. The ", N cancelled" text
+     and `ExportTally::cancelled` are therefore never seen. That is harmless, but consider
+     dropping them or adding a one-line comment.
+   - The new at-turn skip under Skip existing is counted in `skipped` with no detail line, while
+     the enqueue-time `exists` pre-skip also stays. This is consistent with the plan, but the
+     pre-skip is now redundant with core's at-turn check. Keeping it saves a queue round-trip, so
+     this is a nit.
+   - `TimingSpan("export", id)` now spans a whole job, not one file. Anyone reading traces of
+     batch exports sees one long span. Consider a span per file in `report`/`onProgress`, or
+     note the change.
+
+5. **The single export passes no companions, so OQ1 does not cover it (low, question).** OQ1
+   says "under every collision policy". The single export's item has `companions = {}`, so
+   choosing the camera JPEG beside a RAW in the file dialog still replaces it after the
+   overwrite confirmation, as before. The plan (#18) keeps only `isSameFile` for the single
+   export, so this follows the plan. It is worth confirming with the user that OQ1 means the
+   batch only. If not, fill `companions` from `filmStrip_->companionsOf(photo.path())`. Core
+   then fails the file with `DestinationIsInput`, and the box would need app wording.
+
+6. **Small over-engineering and naming (nit).**
+   - `ExportQueue`'s `onProgress` constructor parameter is unused by the app: `MainWindow`
+     passes none, and only the cancel test uses it, as a hook. The plan asked for it, so it can
+     stay, but the header could say the app shows no per-file progress yet.
+   - The null-spec branch in `run` builds fake `ExportFileResult`s for an impossible input. An
+     assertion, or one `Failed` result per item via a small helper, would be enough.
+   - `ExportResult` now mirrors most of `ExportFileResult` field by field (`resultOf`). Holding
+     an `ExportFileResult file` plus `id` and `fallbackReason` would remove the duplication,
+     at the cost of more churn in `MainWindow`.
+   - `exportBatches_` still uses the old name for a map of `ExportTally`. Consider
+     `exportTallies_`.
+
+7. **Style (nit).** The includes are grouped and spelled correctly: `"LensSupport.h"` is private,
+   and `<ExportBatch.h>`/`<Progress.h>` are public. `<stop_token>` was added where it is used, and
+   the unused headers were dropped. The new briefs follow CLAUDE.md: verb forms for `resultOf`,
+   noun forms for `ExportJob`/`ExportTally`/`ExportProgressCallback`. Everything stays in
+   `arraw::app`. The core comment that replaces the A13 TODO records the decision correctly:
+   core fails `IsInput`, and the app pre-skips it with the OQ1 wording.
+
+Verdict: the queue and threading changes are correct. Finding 1 should be fixed before commit,
+because a single symlinked or repeated primary leaves the app stuck on "Exporting…". Findings 2
+and 3 should be decided (2) and added (3) in this step. The rest can wait.
+
+## A13 — ExportQueue runs batches; MainWindow builds them (round 2)
+
+Scope: `git diff HEAD` again (no untracked files). Since round 1, `ExportQueue` has gained a
+per-job `onFinished` callback with the `dropped_`/`finishDropped` bookkeeping. `MainWindow`
+gained `finishExport`, `unfinishedExports_` and the `exportTallies_` rename, plus an
+`OpenPhoto::sidecarUnreadable` flag recorded through a local `SidecarWatch` at open, activate and
+sidecar reload. New tests: five in `test_ExportQueue.cpp` and two in `test_MainWindowExport.cpp`
+(the existing cases there are unchanged). I checked against plan A13, review resolution
+#8/#17/#18 and OQ1/OQ2.
+
+Status of the round-1 findings:
+- 1, deduplicated input hangs the tally: **fixed** with option (a). `onFinished` comes after the
+  job's last result. Both are queued to the window on the same thread, so they arrive in order.
+  `finishExport` drops the names of files that never reported, shows the summary, and decides
+  close-when-idle on `unfinishedExports_`. The throw path in `run` also finishes the job.
+  Covered by the queue and window "listed twice" tests.
+- 2, the single export reads the disk: **fixed** with option (a), the open-time flag. One edge
+  case remains; see finding 1 below.
+- 3, missing tests: **fixed** for the single-export refusal, the batch item with an unreadable
+  sidecar, and the destructor with a multi-file job. The reload transitions are still untested
+  (finding 2).
+- 4, summary wording: a comment now explains the denominator, and `cancelled` stays. The
+  per-job `TimingSpan` and the at-turn skip with no detail line are unchanged (nits, below).
+- 5, companions in the single export: unchanged. It is still a question for the user.
+- 6, naming and over-engineering: `exportTallies_` is renamed. `resultOf` and the null-spec
+  branch stay (acceptable).
+
+Threading and lifetime, checked again:
+- `running_` is set together with the pop and cleared under `mutex_`. `cancel` outlives its
+  `stop_callback`.
+- `finishDropped` runs outside the lock, so a callback that calls back into the queue does not
+  deadlock. The order is correct: the running job first, then the dropped jobs oldest first,
+  then any job queued later.
+- `cutOff` suppresses `finish` only when the destructor actually left files unexported. A stop
+  that comes during the last file still finishes the job, which matches the header.
+- No new lifetime hazards in the window: `finishExport` is posted with `this` as context, like
+  `onResult`.
+
+Findings, most severe first:
+
+1. **A sidecar reload can set `sidecarUnreadable` even though the session is complete, and the
+   comment there is wrong in that case (low–medium, correctness).** In `sidecarChangedOnDisk`,
+   the first branch sets `open_->sidecarUnreadable = unreadable` whenever the re-read photograph
+   equals `session.saved()`. If the sidecar is damaged on disk, `openDocument` returns the bare
+   photograph. That photograph equals `saved()` whenever the saved state was already the default
+   with no marks, for example a sidecar that held only snapshots, or a photograph the user is
+   editing for the first time (unsaved). The flag then turns on and the single export is refused,
+   although the session holds everything and the message says the photograph "could not be read
+   when it was opened", which is false. The comment "The session holds what the sidecar now does"
+   is only true when the sidecar is readable. Options:
+   - (a) in that branch, only clear the flag (`if (!unreadable) open_->sidecarUnreadable = false;`).
+     The flag then means "opened, or reloaded, without the saved edits";
+   - (b) keep setting it, since the next save is refused anyway ("the writers refuse to replace a
+     file they cannot read"), but fix the comment and word the refusal without "when it was
+     opened".
+   I lean to (a), because the flag's own brief promises "lacks the edits saved there".
+
+2. **The flag's transitions are untested, and one queue test depends on a sleep (medium, tests).**
+   - Nothing tests that fixing or deleting the sidecar outside the app clears the flag (reload
+     branch, or the equal-state branch), or that a reload into a damaged sidecar sets it. These
+     paths decide whether a user can ever export the photograph again without reopening it. Two
+     window cases would pin them, using `sidecarChangedOnDisk` as the strip's watcher triggers it.
+   - "Destroying the queue during a job reports neither the files it cut off nor the end" relies
+     on `sleep_for(200ms)`: the destructor must call `request_stop` before the worker reaches
+     file 1. Under load the worker can go first, write `b.png` and fail the check. The `destroyer`
+     thread is joined at once and adds nothing. Options:
+     - (a) hold the worker in `onProgress` of index 1 instead, and wait there until a flag set
+       just before `queue.reset()`, still with a short sleep, but the window is then much smaller;
+     - (b) accept it and tag the test `[!mayfail]`, or comment on the timing assumption;
+     - (c) add a test-only hook. Not worth it for one test.
+
+3. **A job that ends without reporting its only file leaves the status line on "Exporting…" and
+   says nothing (low, correctness).** This is the throw path in `run` (practically `bad_alloc`)
+   for a single export: `finishExport` erases the name, but the window neither clears nor
+   refreshes the permanent `showMessage(text)` from `showExportProgress`, and the user sees no
+   failure. The same stale text shows briefly when the last unreported name of a batch is
+   dropped; the summary then replaces it. Fix: at the end of `finishExport`, call
+   `showExportProgress()`, and clear the status line when `exportNames_` is empty and no summary
+   was shown. Optionally, warn when a single export's name is erased without a result
+   ("the export ended without a result").
+
+4. **There are now three copies of the same "note an unreadable sidecar" log (low, style/reuse).**
+   They are `cli::SidecarWatch` (`src/cli/SidecarWatch.h`), the `TeeLog` in core
+   (`ExportBatch.cpp`) and the new anonymous `SidecarWatch` in `MainWindow.cpp`. The app's copy
+   is a verbatim duplicate of the CLI's. Options:
+   - (a) move `SidecarWatch` to a public header (`Diagnostics.h`, or a small `SidecarWatch.h` in
+     `include/`), and use it from the CLI and the app, and as the base of `TeeLog`;
+   - (b) have `openDocument` report the fact in `OpenDocument` (`bool sidecarUnreadable`). This
+     also gives `ExportItem::document` a field core can check itself, so OQ2 would be enforced in
+     one place instead of the app vouching for it;
+   - (c) keep the copies and accept the duplication.
+   (b) is the cleaner design but touches the public API. (a) is mechanical.
+   Also, `MainWindow.cpp` uses `DiagnosticLog`, `Diagnostic` and `Notice` directly but does not
+   include `<Diagnostics.h>`; it gets them only transitively.
+
+5. **The repeated input is invisible to the user (nit, behaviour).** Two selected entries that
+   resolve to one file give "Exported 1 of 1 files" with no detail line, and the window test pins
+   that. Until the job finishes, the never-reporting name also inflates the progress text by one
+   ("(N more)"). Consider counting it as skipped, with "listed twice" in the details, when
+   `finishExport` drops leftover names of a tally job. The leftover count is the size of the
+   `erase_if` result.
+
+6. **Nits.**
+   - The refusal text "its saved edits are not in this export" describes an export that does not
+     happen. Better: "…so it is not exported: its saved edits are missing."
+   - `ExportQueue`'s constructor now takes seven positional parameters, and callers write
+     `{}, {}, currentDeviceEnvironment(), {}, onFinished`. A small `ExportQueue::Callbacks
+     {onResult, onProgress, onFinished}` struct would read better. It is optional, and the plan
+     did not ask for it.
+   - Still from round 1: one `TimingSpan("export", id)` covers a whole job, and the at-turn skip
+     under Skip existing gets no detail line.
+   - Still from round 1: the single export passes no companions, so OQ1 ("under every collision
+     policy") does not cover it. Confirm that with the user.
+
+Style: the includes are grouped and spelled correctly (`<set>` was added to `MainWindow.h`;
+`<Diagnostics.h>` is missing, see 4). The briefs follow CLAUDE.md:
+- verb forms: `finish`, `finishDropped`, `finishExport`;
+- noun forms: `ExportFinishedCallback`, `ExportTally`;
+- the boolean `sidecarUnreadable` uses "Whether".
+
+Everything is in `arraw::app`. The core change is comment-only and records the OQ1 split
+correctly.
+
+Verdict: round 1's blocking finding is fixed correctly, and the queue's finish semantics are
+sound and well tested. A13 can be committed. Fix 1 and 3 first, because each is a few lines; add
+the reload tests from 2; decide 4 (b) or (a) in a follow-up.
+
+## A13 — ExportQueue runs batches; MainWindow builds them (round 3)
+
+Scope: `git diff HEAD` (no untracked files), the same files as round 2. Since round 2 the
+equal-state reload branch only clears `sidecarUnreadable`, and `finishExport` clears or refreshes
+the status line when a single export ends without a result. `MainWindow.cpp` now includes
+`<Diagnostics.h>`. Two window tests cover the reload transitions, and the destructor test holds
+the worker in `onResult` instead of sleeping blindly. I checked against plan A13, review
+resolution #8/#17/#18 and OQ1/OQ2 again.
+
+Status of the round-2 findings:
+- 1, a damaged sidecar re-read as the saved state sets the flag: **fixed** with option (a), and
+  pinned by "A sidecar damaged on disk under unsaved edits does not refuse the export".
+- 2, untested transitions and the sleep: **partly fixed.** The clearing case (sidecar removed) is
+  tested. The destructor test still sleeps, but only after the destructor is known to be
+  imminent, and a comment states the assumption. That is acceptable. Some transitions are still
+  untested (finding 2).
+- 3, the stale "Exporting…" line: **fixed** in `finishExport`.
+- 4, three copies of `SidecarWatch`: the include is fixed, the duplication stays (finding 4).
+- 5 and 6: unchanged nits (finding 4).
+
+Threading and lifetime, checked again: no changes in `ExportQueue` since round 2. `running_` is
+set with the pop and cleared under the lock. The `stop_callback` dies before `cancel`.
+`finishDropped` runs outside the lock. `cutOff` suppresses `finish` only when the destructor
+left files unexported. In the window, `finishExport` is posted with `this` as context after the
+job's last result, so the two arrive in order. The Cancel path in `closeEvent` no longer guesses
+which names were dropped. Every job now finishes, and finishing forgets it. That is simpler and
+correct.
+
+Findings, most severe first:
+
+1. **A reload into a damaged sidecar, with a clean session, sets the flag, and the refusal then
+   says the sidecar "could not be read when it was opened", which is false (low, correctness/
+   wording).** If the saved state is not the default and the sidecar is damaged on disk, the
+   re-read bare photograph differs from `saved()`. With no unsaved edits, the reload branch then
+   replaces the session with the bare photograph and sets `sidecarUnreadable = unreadable`
+   (true). Replacing a good session with a damaged read is older behaviour, not A13's. But A13
+   now turns it into a refused export whose message names the wrong moment. Options:
+   - (a) word the refusal without the moment: "Its sidecar cannot be read, so its saved edits are
+     missing…". This takes one line plus the test string;
+   - (b) skip the reload when `unreadable` is true: keep the session, which still holds the saved
+     edits, leave the flag alone and show "The sidecar of %1 cannot be read; the open settings are
+     kept." The flag would then be set only at open. This changes pre-existing reload behaviour,
+     so ask the user first.
+   I would do (a) now and propose (b) to the user.
+
+2. **The flag's remaining transitions are untested (low, tests).**
+   - Nothing covers the reload that **sets** the flag (finding 1's path).
+   - Nothing covers the reload branch **clearing** it with a repaired sidecar that has real
+     edits. "A sidecar made readable on disk lifts the refusal" removes the sidecar instead, so
+     it goes through the equal-state branch. The title says more than the test does. Either
+     rename it ("A sidecar removed on disk…"), or write a valid sidecar with, for example,
+     exposure +1. That goes through the reload branch and also checks that the export then
+     carries the repaired edits.
+   - A design point to confirm, not a bug: when the photograph opened with a damaged sidecar and
+     has unsaved edits, repairing the sidecar keeps the edits and the flag. The export stays
+     refused, and the only way out the message offers, reopening, discards those edits. That is
+     consistent with OQ2, but harsh. A sentence in the message ("save your edits first" does not
+     work, since the writers refuse) or a test pinning it would make the choice explicit.
+
+3. **The destructor test is still timing-dependent (low, tests).** It holds the worker until
+   just before `queue.reset()` and then sleeps 200 ms, so it fails only if the destructor needs
+   more than 200 ms to reach `request_stop`. That is acceptable and documented in the test. Tag
+   it `[.][timing]` only if it ever flakes in CI.
+
+4. **Carried nits (unchanged since rounds 1–2).**
+   - `SidecarWatch` exists three times (`src/cli/SidecarWatch.h`, the `TeeLog` in core, and
+     `MainWindow.cpp`). Round 2's options (a) move to a public header, or (b)
+     `OpenDocument::sidecarUnreadable`, still apply. (b) would also let core enforce OQ2 itself
+     instead of trusting `ExportItem::document`.
+   - A photograph listed twice gives "Exported 1 of 1 files" with no detail line, and the new
+     window test pins that wording. If it should later be counted as skipped ("listed twice"),
+     that test has to change. `finishExport` already has the count (`unreported`).
+   - A file skipped at its turn under Skip existing is counted with no detail line.
+   - One `TimingSpan("export", id)` covers a whole job.
+   - The single export passes no `companions`, so OQ1 ("under every collision policy") does not
+     cover it. Confirm with the user that OQ1 means the batch.
+   - `ExportQueue`'s seven positional constructor parameters (`{}, {}, env, {}, onFinished`).
+
+5. **Small style and cleanup (nit).**
+   - `ExportQueue.cpp` still includes `<exception>`, but nothing in it uses it any more
+     (`catch (...)` only).
+   - The null-spec branch in `ExportQueue::run` leaves `failed.destination` empty, so such a
+     result has an empty `path`. In a tally its detail line would read ": No export settings".
+     This cannot happen from the app. Copy `items[i].destination` if the branch stays.
+   - "A photograph opened with an unreadable sidecar refuses its export" finds the action with
+     its own `findChildren` loop, and also duplicates the modal-polling code. The helpers
+     `readyExportAction`/`exportOpened` defined just below do the same work. Move the helpers
+     above it and reuse them.
+   - Briefs, includes and the namespace otherwise follow CLAUDE.md: `<Diagnostics.h>` is public
+     and angle-bracketed, `SidecarWatch::unreadable` is a "Whether" boolean, and
+     `showPhoto`'s new parameter is documented.
+
+Behaviour against the plan: the single export is a batch of one with `Overwrite`, the window's
+pixels and the `isSameFile` check. The batch is one job, with destinations from the preflight
+and `Overwrite`/`Skip` from the prompt. Items keep their companions (OQ1), and items without a
+document fail on an unreadable sidecar in core (OQ2). The existing cases in
+`test_MainWindowExport.cpp` are unchanged, and only additions were made. The only behaviour
+changes are those the plan allows: OQ1, OQ2 and the at-turn check under Skip existing.
+
+Verdict: no blocking issues remain. A13 can be committed. Before committing, fix the refusal
+wording (1a), and rename or strengthen the "made readable" test (2). Bring 1(b) and the OQ1
+single-export question to the user.

@@ -38,6 +38,7 @@
 #include <ColorEncoding.h>
 #include <Develop.h>
 #include <DevelopedFrame.h>
+#include <Diagnostics.h>
 #include <Edits.h>
 #include <ExportBatch.h>
 #include <ExportNaming.h>
@@ -130,6 +131,25 @@ constexpr int masksTab = 1;
 /// Index of the Spots tab of the develop dock.
 constexpr int spotsTab = 2;
 
+/// @brief Log that passes everything on and notes whether a sidecar was unreadable.
+class SidecarWatch final : public DiagnosticLog {
+public:
+    /// @brief Wraps the log everything is passed on to.
+    /// @param next Log that receives every diagnostic; must outlive this one.
+    explicit SidecarWatch(DiagnosticLog& next) : next_(next) {}
+
+    void record(const Diagnostic& diagnostic) override {
+        unreadable = unreadable || diagnostic.notice == Notice::SidecarUnreadable;
+        next_.record(diagnostic);
+    }
+
+    /// @brief Whether a sidecar was reported unreadable.
+    bool unreadable = false;
+
+private:
+    DiagnosticLog& next_;
+};
+
 /// @brief Tells whether a mask of the state is a brush.
 bool isBrushMask(const DevelopState& state, LocalAdjustmentId id) {
     const LocalAdjustment* mask = findLocalAdjustment(state, id);
@@ -216,7 +236,12 @@ MainWindow::MainWindow(DebugLog& debugLog, QWidget* parent, PhotoLoader::Decoder
                   Qt::QueuedConnection);
           },
           appDevicePolicy(runningSettings_, currentDeviceEnvironment()),
-          appDeviceFactory(runningSettings_), lensSource_, currentDeviceEnvironment()),
+          appDeviceFactory(runningSettings_), lensSource_, currentDeviceEnvironment(), {},
+          [this](std::uint64_t id) {
+              // On the worker thread, after the job's last result, which is queued first.
+              QMetaObject::invokeMethod(
+                  this, [this, id] { finishExport(id); }, Qt::QueuedConnection);
+          }),
       photoLoader_(
           ThumbnailCache(ThumbnailCache::defaultRoot()),
           [this](DecodedPhoto result) {
@@ -3117,7 +3142,8 @@ void MainWindow::openFile(const std::filesystem::path& path) {
     // by decodeLanded.
     const detail::TimingSpan timing("window.openFile");
     try {
-        DebugDiagnostics log(debugLog_.diagnostics);
+        DebugDiagnostics debug(debugLog_.diagnostics);
+        SidecarWatch log(debug);
         OpenDocument document = [&] {
             const detail::TimingSpan metadataTiming("window.open.metadata");
             return openDocument(path, log);
@@ -3149,7 +3175,7 @@ void MainWindow::openFile(const std::filesystem::path& path) {
                     8000);
             }
         }
-        showPhoto(std::move(document));
+        showPhoto(std::move(document), log.unreadable);
         // The shot that holds the file, as its primary or as a companion; the file the user
         // chose stays the one developed. While the strip is listed, it becomes active when it
         // arrives.
@@ -3214,7 +3240,8 @@ void MainWindow::activateShot(const QString& primary) {
     const std::filesystem::path path(primary.toStdU16String());
     const detail::TimingSpan timing("window.activateShot");
     try {
-        DebugDiagnostics log(debugLog_.diagnostics);
+        DebugDiagnostics debug(debugLog_.diagnostics);
+        SidecarWatch log(debug);
         OpenDocument document = [&] {
             const detail::TimingSpan metadataTiming("window.open.metadata");
             return openDocument(path, log);
@@ -3222,7 +3249,7 @@ void MainWindow::activateShot(const QString& primary) {
         if (!confirmLeavingPhoto()) {
             return; // The strip keeps its active shot and selection.
         }
-        showPhoto(std::move(document));
+        showPhoto(std::move(document), log.unreadable);
         filmStrip_->setActive(path);
     } catch (const std::exception& error) {
         QMessageBox::warning(this, tr("Cannot Open Photograph"),
@@ -3317,9 +3344,12 @@ void MainWindow::sidecarChangedOnDisk(const QString& primary) {
     const QString name = toQString(path.filename());
     // Read first: a change that leaves the session's view of the disk intact interrupts nothing.
     std::optional<OpenDocument> read;
+    bool unreadable = false;
     try {
-        DebugDiagnostics log(debugLog_.diagnostics);
+        DebugDiagnostics debug(debugLog_.diagnostics);
+        SidecarWatch log(debug);
         read.emplace(openDocument(path, log));
+        unreadable = log.unreadable;
     } catch (const std::exception& error) {
         statusLine_->showMessage(
             tr("Cannot reload the sidecar of %1: %2").arg(name, QString::fromUtf8(error.what())),
@@ -3341,6 +3371,12 @@ void MainWindow::sidecarChangedOnDisk(const QString& primary) {
         if (photo.state() == saved.state() && photo.negative() == saved.negative() &&
             photo.marks() == saved.marks()) {
             // Own writes, a touch and snapshot-only changes end up here, whatever the dirty state.
+            // A readable sidecar that matches the session clears the block on its export. A
+            // damaged one, read as the default photograph, changes nothing: the session already
+            // holds what was saved.
+            if (!unreadable) {
+                open_->sidecarUnreadable = false;
+            }
             adoptDiskSnapshots();
             if (document.savedBase == open_->session.savedBaseSnapshot()) {
                 return;
@@ -3378,6 +3414,7 @@ void MainWindow::sidecarChangedOnDisk(const QString& primary) {
         open_->serial = ++sessionSerial_;
         // A structural write still in flight keeps the actions off until its result is dropped.
         open_->structuralTicket = ticket;
+        open_->sidecarUnreadable = unreadable;
         snapshotModel_->clear();
         shownSnapshots_.reset();
         updateEditingActions(); // The preview, if any, is over.
@@ -3430,6 +3467,17 @@ void MainWindow::exportPhotoImpl(const std::optional<ExportSettings>& given) {
     developPanel_->finishPendingEdit();
     try {
         const Photo& photo = open_->session.photo();
+        // The photograph opened without the edits saved in its sidecar; its export fails, as every
+        // export of a photograph whose sidecar cannot be read does. As of the opening: the disk is
+        // not read again here.
+        if (open_->sidecarUnreadable) {
+            QMessageBox::warning(this, tr("Cannot Export Photograph"),
+                                 tr("%1\n\nIts sidecar could not be read when it was opened, so "
+                                    "its saved edits are missing. Fix or remove the sidecar, "
+                                    "then open the photograph again.")
+                                     .arg(toQString(photo.path())));
+            return;
+        }
         const ImageSize frame =
             croppedSize(open_->decoded->size(), open_->decoded->orientation(), photo.state());
 
@@ -3481,24 +3529,26 @@ void MainWindow::exportPhotoImpl(const std::optional<ExportSettings>& given) {
             return; // The file dialog only asked about the name as typed.
         }
 
-        const DecodeOptions decodeOptions = decodeOptionsFor(photo, false);
-        const std::uint64_t id = exportQueue_.enqueue(
-            {.state = photo.state(),
-             .decode = decodeOptions,
-             // Resolved on the export thread, against the database, by the same code as
-             // everything else: the export applies the corrections the photograph asks for.
-             .document = photo,
-             .input = photo.path(),
-             // Only pixels made with the job's options; else the export thread decodes
-             // for itself.
-             .source = open_->decodedOptions == decodeOptions ? open_->decoded : nullptr,
-             .request = requestOf(settings),
-             .options = optionsOf(settings),
-             .path = path,
-             .metadata = ExportMetadata{.source = photo.path(),
-                                        .marks = photo.marks(),
-                                        .selection = selectionOf(settings)}});
-        exportNames_.emplace(id, toQString(path.filename()));
+        // A batch of one: the photograph as it is now, whose lens corrections the export thread
+        // resolves against the database, by the same code as everything else. The window's
+        // pixels are used only when they were decoded as the export decodes; else the export
+        // thread decodes for itself.
+        auto spec = std::make_shared<ExportSpec>(exportSpecOf(settings));
+        spec->collisions = CollisionPolicy::Overwrite; // The user agreed to replace it.
+        ExportItem item{.input = photo.path(),
+                        .document = OpenDocument{.photo = photo,
+                                                 .snapshots = {},
+                                                 .savedBase = std::nullopt,
+                                                 .unreadableSnapshots = 0},
+                        .pixels = SharedPixels{open_->decoded, open_->decodedOptions},
+                        .destination = path,
+                        .companions = {}};
+        ExportJob job;
+        job.items.push_back(std::move(item));
+        job.spec = std::move(spec);
+        const std::uint64_t id = exportQueue_.enqueue(std::move(job));
+        unfinishedExports_.insert(id);
+        exportNames_.emplace(std::pair{id, std::size_t{0}}, toQString(path.filename()));
         showExportProgress();
     } catch (const std::exception& error) {
         QMessageBox::warning(this, tr("Cannot Export Photograph"), QString::fromUtf8(error.what()));
@@ -3644,7 +3694,7 @@ void MainWindow::exportShotsImpl(const QStringList& primaries,
         for (const auto& entry : entries) {
             targets.push_back(entry.destination);
         }
-        auto batch = std::make_shared<ExportBatch>();
+        ExportTally tally;
         std::vector<std::size_t> wanted;
         std::size_t existing = 0;
         for (const auto& entry : entries) {
@@ -3653,8 +3703,8 @@ void MainWindow::exportShotsImpl(const QStringList& primaries,
             if (entry.state == PreflightState::IsInput ||
                 entry.state == PreflightState::Duplicate) {
                 const bool duplicate = entry.state == PreflightState::Duplicate;
-                ++batch->skipped;
-                batch->details
+                ++tally.skipped;
+                tally.details
                     << (duplicate
                             ? tr("%1 skipped: another photograph of the batch has the same name")
                             : tr("%1 skipped: the export would overwrite a photograph"))
@@ -3693,30 +3743,35 @@ void MainWindow::exportShotsImpl(const QStringList& primaries,
             skipExisting = choice == ExistingChoice::SkipExisting;
         }
 
-        batch->note = note;
+        tally.note = note;
+        // The job opens each shot from its saved settings, on the export thread. Under Skip
+        // existing, a file that appears before its turn is skipped as well.
+        auto spec = std::make_shared<ExportSpec>(exportSpecOf(settings));
+        spec->collisions = skipExisting ? CollisionPolicy::Skip : CollisionPolicy::Overwrite;
+        ExportJob job;
+        job.spec = std::move(spec);
+        std::vector<QString> names;
         for (const std::size_t i : wanted) {
             if (skipExisting && std::filesystem::exists(targets[i], ignored)) {
-                ++batch->skipped;
+                ++tally.skipped;
                 continue;
             }
-            ExportJob job;
-            job.fromSaved = true;
-            job.input = sources[i];
-            job.request = requestOf(settings);
-            job.options = optionsOf(settings);
-            job.path = targets[i];
-            job.metadata = ExportMetadata{
-                .source = sources[i], .marks = {}, .selection = selectionOf(settings)};
-            const std::uint64_t id = exportQueue_.enqueue(std::move(job));
-            ++batch->total;
-            exportBatches_.emplace(id, batch);
-            exportNames_.emplace(id, toQString(targets[i].filename()));
+            // Named by the preflight: the job writes exactly the files the user was asked about.
+            items[i].destination = targets[i];
+            job.items.push_back(std::move(items[i]));
+            names.push_back(toQString(targets[i].filename()));
         }
-        if (batch->total == 0) {
+        if (job.items.empty()) {
             statusLine_->showMessage(tr("Nothing to export: %n file(s) skipped.", nullptr,
-                                        static_cast<int>(batch->skipped)),
-                                     8000, batch->details.join(QLatin1Char('\n')));
+                                        static_cast<int>(tally.skipped)),
+                                     8000, tally.details.join(QLatin1Char('\n')));
             return;
+        }
+        const std::uint64_t id = exportQueue_.enqueue(std::move(job));
+        unfinishedExports_.insert(id);
+        exportTallies_.emplace(id, std::move(tally));
+        for (std::size_t index = 0; index < names.size(); ++index) {
+            exportNames_.emplace(std::pair{id, index}, names[index]);
         }
         showExportProgress();
     } catch (const std::exception& error) {
@@ -3737,55 +3792,39 @@ void MainWindow::showExportProgress() {
 }
 
 void MainWindow::showExportResult(const ExportResult& result) {
-    // A job of exportShots reports into its batch: one summary at the end, no box per file.
-    if (const auto batchIt = exportBatches_.find(result.id); batchIt != exportBatches_.end()) {
-        const std::shared_ptr<ExportBatch> batch = batchIt->second;
-        exportBatches_.erase(batchIt);
-        exportNames_.erase(result.id);
-        constexpr qsizetype maxDetails = 8;
-        if (result.error.empty()) {
-            ++batch->written;
+    const std::pair key{result.id, result.index};
+    const bool written = result.status == ExportStatus::Written;
+    const bool failed = result.status == ExportStatus::Failed;
+    // A file of exportShots reports into its job's tally: one summary when the job finishes, no
+    // box per file.
+    if (const auto tallyIt = exportTallies_.find(result.id); tallyIt != exportTallies_.end()) {
+        ExportTally& tally = tallyIt->second;
+        exportNames_.erase(key);
+        if (written) {
+            ++tally.written;
             for (const auto& notice : result.lensNotices) {
-                batch->details << QString::fromStdString(notice);
+                tally.details << QString::fromStdString(notice);
             }
             for (const auto& warning : result.warnings) {
-                batch->details << QString::fromStdString(warning);
+                tally.details << QString::fromStdString(warning);
             }
+        } else if (failed) {
+            ++tally.failed;
+            tally.details.prepend(tr("%1: %2").arg(toQString(result.path.filename()),
+                                                   QString::fromStdString(result.error)));
+        } else if (result.status == ExportStatus::Cancelled) {
+            ++tally.cancelled;
         } else {
-            ++batch->failed;
-            batch->details.prepend(tr("%1: %2").arg(toQString(result.path.filename()),
-                                                    QString::fromStdString(result.error)));
+            ++tally.skipped;
         }
-        if (batch->written + batch->failed < batch->total) {
-            showExportProgress();
-        } else {
-            QString text = tr("Exported %1 of %2 files").arg(batch->written).arg(batch->total);
-            if (batch->failed > 0) {
-                text += tr(", %1 failed").arg(batch->failed);
-            }
-            if (batch->skipped > 0) {
-                text += tr(", %1 skipped").arg(batch->skipped);
-            }
-            if (!batch->note.isEmpty()) {
-                text += tr("; %1").arg(batch->note);
-            }
-            QStringList shown = batch->details.mid(0, maxDetails);
-            if (batch->details.size() > maxDetails) {
-                shown << tr("…and %1 more").arg(batch->details.size() - maxDetails);
-            }
-            statusLine_->showMessage(text, batch->failed > 0 ? 20000 : 8000,
-                                     shown.join(QLatin1Char('\n')));
-        }
-        if (exportNames_.empty() && closeWhenIdle_) {
-            close();
-        }
+        showExportProgress();
         return;
     }
-    // A result names its job; one whose job was cancelled has no name left.
-    if (const auto found = exportNames_.find(result.id); found != exportNames_.end()) {
+    // A result names its file.
+    if (const auto found = exportNames_.find(key); found != exportNames_.end()) {
         const QString name = found->second;
         exportNames_.erase(found);
-        if (result.error.empty()) {
+        if (written) {
             if (!result.lensNotices.empty()) {
                 // The export went ahead without the corrections that could not be applied.
                 QStringList details;
@@ -3809,13 +3848,56 @@ void MainWindow::showExportResult(const ExportResult& result) {
             statusLine_->clearMessage();
         }
     }
-    if (!result.error.empty()) {
+    if (failed) {
         QMessageBox::warning(
             this, tr("Cannot Export Photograph"),
             tr("%1\n\n%2").arg(toQString(result.path), QString::fromStdString(result.error)));
     }
     showExportProgress();
-    if (exportNames_.empty() && closeWhenIdle_) {
+}
+
+void MainWindow::finishExport(std::uint64_t id) {
+    // Files that never reported, such as a photograph listed twice, which is exported once.
+    const auto unreported =
+        std::erase_if(exportNames_, [id](const auto& entry) { return entry.first.first == id; });
+    if (const auto tallyIt = exportTallies_.find(id); tallyIt == exportTallies_.end()) {
+        // A single export that ended without a result leaves no "Exporting" line behind; one
+        // that reported keeps the line its result showed.
+        if (unreported > 0) {
+            if (exportNames_.empty()) {
+                statusLine_->clearMessage();
+            } else {
+                showExportProgress();
+            }
+        }
+    } else {
+        const ExportTally& tally = tallyIt->second;
+        constexpr qsizetype maxDetails = 8;
+        // Files skipped at their turn count as skipped, not among the files exported.
+        QString text =
+            tr("Exported %1 of %2 files").arg(tally.written).arg(tally.written + tally.failed);
+        if (tally.failed > 0) {
+            text += tr(", %1 failed").arg(tally.failed);
+        }
+        if (tally.skipped > 0) {
+            text += tr(", %1 skipped").arg(tally.skipped);
+        }
+        if (tally.cancelled > 0) {
+            text += tr(", %1 cancelled").arg(tally.cancelled);
+        }
+        if (!tally.note.isEmpty()) {
+            text += tr("; %1").arg(tally.note);
+        }
+        QStringList shown = tally.details.mid(0, maxDetails);
+        if (tally.details.size() > maxDetails) {
+            shown << tr("…and %1 more").arg(tally.details.size() - maxDetails);
+        }
+        statusLine_->showMessage(text, tally.failed > 0 ? 20000 : 8000,
+                                 shown.join(QLatin1Char('\n')));
+        exportTallies_.erase(tallyIt);
+    }
+    unfinishedExports_.erase(id);
+    if (unfinishedExports_.empty() && closeWhenIdle_) {
         close();
     }
 }
@@ -3916,7 +3998,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
         event->ignore();
         return;
     }
-    if (exportNames_.empty()) {
+    if (unfinishedExports_.empty()) {
         QMainWindow::closeEvent(event);
         return;
     }
@@ -3930,14 +4012,10 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     box.setEscapeButton(wait);
     box.exec();
     if (box.clickedButton() == cancel) {
-        // The queue's oldest job is the one in progress, or about to start;
-        // the others are dropped and will not report.
-        const std::size_t dropped = exportQueue_.cancelQueued();
-        // Identifiers increase, so the dropped jobs are the newest names.
-        for (std::size_t i = 0; i < dropped && !exportNames_.empty(); ++i) {
-            exportBatches_.erase(std::prev(exportNames_.end())->first);
-            exportNames_.erase(std::prev(exportNames_.end()));
-        }
+        // The queue's oldest job is the one in progress, or about to start: its file in
+        // progress finishes and the rest report as cancelled. The other jobs are dropped without
+        // a result. Each says it finished, which forgets it.
+        (void)exportQueue_.cancelQueued();
         QMainWindow::closeEvent(event);
         return;
     }
@@ -4194,7 +4272,7 @@ void MainWindow::followWithThumbnail(const PreviewResult& result) {
     filmStrip_->setLiveThumbnail(path, *result.thumbnail);
 }
 
-void MainWindow::showPhoto(OpenDocument document) {
+void MainWindow::showPhoto(OpenDocument document, bool sidecarUnreadable) {
     const detail::TimingSpan timing("window.showPhoto");
     if (photoView_->isCropMode()) {
         // Only when nothing asked first; the edit belongs to the session being replaced.
@@ -4215,6 +4293,7 @@ void MainWindow::showPhoto(OpenDocument document) {
     open_.emplace(OpenPhoto{EditSession(std::move(document), lensDatabase_), nullptr, decodeOptions,
                             std::nullopt, std::nullopt});
     open_->serial = ++sessionSerial_;
+    open_->sidecarUnreadable = sidecarUnreadable;
     // Another photograph's pictures must not carry over to snapshots of the same numbers.
     snapshotModel_->clear();
     shownSnapshots_.reset();

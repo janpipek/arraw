@@ -11,6 +11,7 @@
 #include <Develop.h>
 #include <DevelopState.h>
 #include <EditSession.h>
+#include <ExportBatch.h>
 #include <ImageExport.h>
 #include <ImageImport.h>
 #include <ImagePyramid.h>
@@ -35,6 +36,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -270,28 +272,35 @@ TEST_CASE("The export queue renders the spots of the window's job and of a saved
     ExportCollector collector;
     app::ExportQueue queue(collector.callback(), DevicePolicy{.preference = DevicePreference::Cpu});
 
+    auto spec = std::make_shared<ExportSpec>();
+    spec->options.format = ImageFileFormat::Png;
+    spec->metadata = std::nullopt;
+
+    // The window's job: its document and pixels.
+    const Photo windowPhoto = openPhoto(window).with(withSpots);
+    ExportItem windowItem;
+    windowItem.input = window;
+    windowItem.document = OpenDocument{
+        .photo = windowPhoto, .snapshots = {}, .savedBase = std::nullopt, .unreadableSnapshots = 0};
+    windowItem.pixels = SharedPixels{std::make_shared<const ImageBuffer>(loadImage(window)),
+                                     decodeOptionsFor(windowPhoto, false)};
+    windowItem.destination = directory.file("window.png");
     app::ExportJob windowJob;
-    windowJob.source = std::make_shared<const ImageBuffer>(loadImage(window));
-    windowJob.state = withSpots;
-    windowJob.options.format = ImageFileFormat::Png;
-    windowJob.path = directory.file("window.png");
+    windowJob.items.push_back(std::move(windowItem));
+    windowJob.spec = spec;
     queue.enqueue(windowJob);
 
+    // A saved job: each shot opened from its sidecar on the export thread.
     app::ExportJob savedJob;
-    savedJob.fromSaved = true;
-    savedJob.input = saved;
-    savedJob.options.format = ImageFileFormat::Png;
-    savedJob.path = directory.file("saved.png");
-    savedJob.metadata = ExportMetadata{.source = saved, .marks = {}, .selection = {}};
+    for (const auto& [input, name] :
+         {std::pair{saved, "saved.png"}, std::pair{plain, "plain.png"}}) {
+        ExportItem item;
+        item.input = input;
+        item.destination = directory.file(name);
+        savedJob.items.push_back(std::move(item));
+    }
+    savedJob.spec = spec;
     queue.enqueue(savedJob);
-
-    app::ExportJob plainJob;
-    plainJob.fromSaved = true;
-    plainJob.input = plain;
-    plainJob.options.format = ImageFileFormat::Png;
-    plainJob.path = directory.file("plain.png");
-    plainJob.metadata = ExportMetadata{.source = plain, .marks = {}, .selection = {}};
-    queue.enqueue(plainJob);
 
     REQUIRE(collector.waitFor(3));
     for (const app::ExportResult& result : collector.results()) {

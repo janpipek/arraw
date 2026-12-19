@@ -3,101 +3,45 @@
 #include "AppSettings.h"
 #include "TimingTrace.h"
 
-#include <Diagnostics.h>
-#include <ImageImport.h>
-#include <LensResolution.h>
 #include <Renderer.h>
 
 #include <exception>
-#include <memory>
 #include <optional>
-#include <stdexcept>
-#include <string>
+#include <stop_token>
 #include <utility>
 
 namespace arraw::app {
 
 namespace {
 
-/// @brief Runs one job, turning a failure into a result.
-ExportResult execute(std::uint64_t id, const ExportJob& queued, Renderer& renderer,
-                     const LensDatabaseSource& lensDatabase) {
-    // The job as it runs; a copy only when it has to be completed from the sidecar.
-    std::optional<ExportJob> resolved;
-    const ExportJob* effective = &queued;
-    const detail::TimingSpan timing("export", id);
-    ExportResult result{.id = id,
-                        .path = queued.path,
-                        .error = {},
-                        .warnings = {},
-                        .onGpu = false,
-                        .fallbackReason = {},
-                        .lensNotices = {}};
-    // Nothing may escape the thread, or the process terminates.
-    try {
-        CollectedDiagnostics log;
-        if (queued.fromSaved) {
-            if (queued.input.empty()) {
-                throw std::invalid_argument("No photograph to export");
-            }
-            const Photo photo = openPhoto(queued.input, log);
-            resolved = queued;
-            resolved->state = photo.state();
-            resolved->decode = decodeOptionsFor(photo, false);
-            resolved->document = photo;
-            if (resolved->metadata) {
-                resolved->metadata->marks = photo.marks();
-            }
-            effective = &*resolved;
-        }
-        const ExportJob& job = *effective;
-        std::shared_ptr<const ImageBuffer> source = job.source;
-        if (!source) {
-            if (job.input.empty()) {
-                throw std::invalid_argument("No photograph to export");
-            }
-            // The window's pixels were made with other options: decode as the job says.
-            source = std::make_shared<const ImageBuffer>(loadImage(job.input, log, job.decode));
-        }
-        // The corrections the photograph asks for, resolved here: loading the database may take a
-        // second, and this is not the interface thread. The notices say what was left out.
-        LensCorrection lens;
-        if (job.document && job.document->negative().lens.any()) {
-            CollectedDiagnostics lensLog;
-            lens = lensCorrectionFor(*job.document, lensDatabase(), lensLog);
-            for (const auto& entry : lensLog.entries()) {
-                if (entry.severity != Severity::Info) {
-                    result.lensNotices.push_back(describe(entry));
-                }
-            }
-        }
-        RenderOutcome outcome = renderer.develop(*source, job.state, lens, job.request);
-        result.onGpu = outcome.onGpu;
-        result.fallbackReason = describeForApp(outcome.problem);
-        const ImageBuffer& developed = outcome.image;
-        exportImage(developed, job.path, job.options, job.metadata, log);
-        for (const auto& entry : log.entries()) {
-            result.warnings.push_back(describe(entry));
-        }
-    } catch (const std::exception& error) {
-        result.error = error.what();
-    } catch (...) {
-        result.error = "Unknown error while exporting";
-    }
-    return result;
+/// @brief Makes the app's result of one file of a job.
+ExportResult resultOf(std::uint64_t id, const ExportFileResult& file) {
+    return {.id = id,
+            .index = file.index,
+            .path = file.destination,
+            .status = file.status,
+            .problem = file.problem,
+            .error = file.error,
+            .warnings = file.warnings,
+            .onGpu = file.onGpu,
+            .fallbackReason = describeForApp(file.deviceProblem),
+            .lensNotices = file.lensNotices};
 }
 
 } // namespace
 
 ExportQueue::ExportQueue(std::function<void(ExportResult)> onResult, DevicePolicy policy,
                          RenderDeviceFactory factory, LensDatabaseSource lensDatabase,
-                         DeviceEnvironment environment)
-    : onResult_(std::move(onResult)), policy_(policy), factory_(std::move(factory)),
+                         DeviceEnvironment environment, ExportProgressCallback onProgress,
+                         ExportFinishedCallback onFinished)
+    : onResult_(std::move(onResult)), onProgress_(std::move(onProgress)),
+      onFinished_(std::move(onFinished)), policy_(policy), factory_(std::move(factory)),
       environment_(environment),
       lensDatabase_(lensDatabase ? std::move(lensDatabase) : systemLensDatabase()),
       worker_([this](const std::stop_token& stop) { run(stop); }) {}
 
 ExportQueue::~ExportQueue() {
+    // The worker's stop callback cancels the running job between files.
     worker_.request_stop();
     worker_.join();
 }
@@ -114,10 +58,44 @@ std::uint64_t ExportQueue::enqueue(ExportJob job) {
 }
 
 std::size_t ExportQueue::cancelQueued() {
-    const std::scoped_lock lock(mutex_);
-    const std::size_t dropped = queue_.size();
-    queue_.clear();
+    std::size_t dropped = 0;
+    {
+        const std::scoped_lock lock(mutex_);
+        dropped = queue_.size();
+        for (const Pending& pending : queue_) {
+            dropped_.push_back(pending.id);
+        }
+        queue_.clear();
+        if (running_ != nullptr) {
+            running_->cancel();
+        }
+    }
+    // The worker says they finished: at once when idle, else once the running job has.
+    wake_.notify_one();
     return dropped;
+}
+
+void ExportQueue::finish(std::uint64_t id) const {
+    if (!onFinished_) {
+        return;
+    }
+    try {
+        onFinished_(id);
+    } catch (...) {
+        // The callback's failure is not ours to handle, and must not end the thread.
+    }
+}
+
+void ExportQueue::finishDropped() {
+    std::vector<std::uint64_t> dropped;
+    {
+        const std::scoped_lock lock(mutex_);
+        dropped.swap(dropped_);
+    }
+    // Outside the lock, so that the callback may use the queue.
+    for (const std::uint64_t id : dropped) {
+        finish(id);
+    }
 }
 
 void ExportQueue::run(std::stop_token stop) {
@@ -125,24 +103,86 @@ void ExportQueue::run(std::stop_token stop) {
     // when this function returns, before the thread ends.
     Renderer renderer(policy_, factory_, environment_);
     while (true) {
+        // The jobs dropped while the last one ran are newer than it, and older than any queued.
+        finishDropped();
+        // Made before the job is taken, so that a cancellation never falls between the two.
+        ProgressChannel cancel;
         std::optional<Pending> next;
         {
             std::unique_lock lock(mutex_);
-            wake_.wait(lock, stop, [this] { return !queue_.empty(); });
+            wake_.wait(lock, stop, [this] { return !queue_.empty() || !dropped_.empty(); });
             if (stop.stop_requested()) {
-                return; // Queued jobs are dropped.
+                lock.unlock();
+                // Queued jobs are dropped silently; those cancelQueued dropped ended before.
+                finishDropped();
+                return;
+            }
+            if (queue_.empty()) {
+                continue; // Only dropped jobs, which the top of the loop finishes.
             }
             next = std::move(queue_.front());
             queue_.pop_front();
+            running_ = &cancel;
         }
-        ExportResult result = execute(next->id, next->job, renderer, lensDatabase_);
-        // The job's photograph is released with it, before the next wait.
-        next.reset();
+        const std::stop_callback stopping(stop, [&cancel] { cancel.cancel(); });
+        const std::uint64_t id = next->id;
+        const detail::TimingSpan timing("export", id);
+
+        // Whether the destructor left files of the job unexported, after which it does not say
+        // it finished.
+        bool cutOff = false;
+        const auto report = [&](const ExportFileResult& file) {
+            // Files the destructor left unexported are dropped, as queued jobs are.
+            if (file.status == ExportStatus::Cancelled && stop.stop_requested()) {
+                cutOff = true;
+                return;
+            }
+            try {
+                onResult_(resultOf(id, file));
+            } catch (...) {
+                // The callback's failure is not ours to handle, and must not end the thread.
+            }
+        };
+        // Nothing may escape the thread, or the process terminates.
         try {
-            onResult_(std::move(result));
+            if (!next->job.spec) {
+                for (std::size_t i = 0; i < next->job.items.size(); ++i) {
+                    ExportFileResult failed;
+                    failed.index = i;
+                    failed.input = next->job.items[i].input;
+                    failed.status = ExportStatus::Failed;
+                    failed.problem = ExportProblem::Other;
+                    failed.error = "No export settings";
+                    report(failed);
+                }
+            } else {
+                ExportSpec spec = *next->job.spec;
+                if (!spec.lensDatabase) {
+                    spec.lensDatabase = lensDatabase_;
+                }
+                ExportBatchCallbacks callbacks{.onProgress = {}, .onFile = report};
+                if (onProgress_) {
+                    callbacks.onProgress = [this, id](std::size_t index, std::size_t count,
+                                                      const Progress& progress) {
+                        onProgress_(id, index, count, progress);
+                    };
+                }
+                (void)runExportBatch(next->job.items, spec, renderer, callbacks,
+                                     discardedDiagnostics(), &cancel);
+            }
         } catch (...) {
-            // The callback's failure is not ours to handle, and must not end the thread.
+            // runExportBatch throws only what report throws, and report throws nothing; should
+            // anything escape, the job ends here and still says so.
         }
+        {
+            const std::scoped_lock lock(mutex_);
+            running_ = nullptr;
+        }
+        if (!cutOff) {
+            finish(id);
+        }
+        // The job's photographs are released with it, before the next wait.
+        next.reset();
     }
 }
 

@@ -304,8 +304,8 @@ ExportBatchResult runExportBatch(std::span<const ExportItem> items, const Export
             result.problem = rejected->problem;
             result.error = std::move(rejected->error);
         } else if (entry.state == PreflightState::IsInput) {
-            // TODO(A13): a companion destination is a skip in the app (open question 1); decide
-            // whether core returns Skipped and the command line maps it to a failure.
+            // A failure here; the app leaves such items out beforehand, from its preflight, and
+            // reports them as skipped (open question 1).
             result.status = ExportStatus::Failed;
             result.problem = ExportProblem::DestinationIsInput;
             result.conflict = entry.conflict;

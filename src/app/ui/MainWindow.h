@@ -49,6 +49,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -292,9 +293,10 @@ private:
     ///
     /// Asks for the settings once, then for the folder (starting at the last one used), names
     /// the files with ::arraw::preflightExports, asks once about files that exist, and queues
-    /// one job per file. The jobs read each shot's sidecar on the export thread, so the open
-    /// photograph's unsaved edits are not included; the summary says so. The jobs report as one
-    /// batch: a summary when the last finishes, not a message per file.
+    /// one job of them all. The job reads each shot's sidecar on the export thread, so the open
+    /// photograph's unsaved edits are not included; the summary says so. A file that appears
+    /// before its turn is replaced under Replace all and skipped under Skip existing. The job
+    /// reports as one batch: a summary when the last file finishes, not a message per file.
     /// @param primaries Primary files of the shots.
     void exportShots(const QStringList& primaries);
 
@@ -322,9 +324,14 @@ private:
     /// @param given Settings to export with; nothing asks in the dialog.
     void exportShotsImpl(const QStringList& primaries, const std::optional<ExportSettings>& given);
 
-    /// @brief Reports a finished export, and closes the window if it was waiting for them.
+    /// @brief Reports one file of an export job.
     /// @param result Outcome delivered by the export queue.
     void showExportResult(const ExportResult& result);
+
+    /// @brief Ends an export job: shows a batch's summary, forgets the job, and closes the window
+    /// if it was waiting for the last one.
+    /// @param id Identifier the queue gave the job.
+    void finishExport(std::uint64_t id);
 
     /// @brief Shows what the queue is working on in the status bar.
     void showExportProgress();
@@ -808,7 +815,9 @@ private:
     /// Marks can be set throughout. Opening another photograph meanwhile cancels the
     /// decode, and the window never shows a result of one photograph for another.
     /// @param document Photograph to show, already read with its sidecar and snapshots.
-    void showPhoto(OpenDocument document);
+    /// @param sidecarUnreadable Whether its sidecar could not be read, so that the document lacks
+    /// the edits saved in it.
+    void showPhoto(OpenDocument document, bool sidecarUnreadable);
 
     /// @brief Takes the pixels of the photograph being opened, or of a re-decode, or reports why
     /// there are none.
@@ -956,6 +965,9 @@ private:
         /// Render key of the stored thumbnail each snapshot had when its thumbnail was last
         /// requested, or of the one written since.
         std::map<std::uint64_t, std::string> requestedKeys = {};
+        /// Whether the sidecar could not be read when the photograph was opened, or last reloaded
+        /// from it, so that the session lacks the edits saved there; the export refuses then.
+        bool sidecarUnreadable = false;
     };
 
     DebugLog& debugLog_;
@@ -1165,18 +1177,21 @@ private:
     /// Renders of the crop mode on their way, with the state each shows, oldest first.
     std::deque<std::pair<std::uint64_t, DevelopState>> cropRequests_;
 
-    /// @brief What the jobs of one exportShots call have done so far.
-    struct ExportBatch {
-        std::size_t total = 0;   ///< Jobs queued.
-        std::size_t written = 0; ///< Files written.
-        std::size_t failed = 0;  ///< Jobs that failed.
-        std::size_t skipped = 0; ///< Shots left out before queueing.
-        QStringList details;     ///< Failures, then skips and notices, for the tooltip.
-        QString note;            ///< Sentence the summary ends with, or empty.
+    /// @brief What the files of one exportShots job have done so far.
+    struct ExportTally {
+        std::size_t written = 0;   ///< Files written.
+        std::size_t failed = 0;    ///< Files that failed.
+        std::size_t skipped = 0;   ///< Shots left out before queueing or at their turn.
+        std::size_t cancelled = 0; ///< Files cancelled before they were written.
+        QStringList details;       ///< Failures, then skips and notices, for the tooltip.
+        QString note;              ///< Sentence the summary ends with, or empty.
     };
 
-    /// Batch of each queued job of exportShots, by the identifier the queue gave.
-    std::map<std::uint64_t, std::shared_ptr<ExportBatch>> exportBatches_;
+    /// Tally of each unfinished job of exportShots, by the identifier the queue gave.
+    std::map<std::uint64_t, ExportTally> exportTallies_;
+
+    /// Identifiers of the export jobs queued that have not finished.
+    std::set<std::uint64_t> unfinishedExports_;
 
     /// Answers that replace the export questions; empty members ask.
     ExportPrompts exportPrompts_;
@@ -1184,8 +1199,10 @@ private:
     /// The export presets file; empty when there is no configuration directory.
     std::optional<ExportPresetStore> exportPresets_;
 
-    /// File names of the exports that have not reported yet, by the identifier the queue gave.
-    std::map<std::uint64_t, QString> exportNames_;
+    /// File names of the exports that have not reported yet, by the identifier the queue gave
+    /// the job and the position of the file in it. A job's names go when it finishes, with those
+    /// of files that never report, such as a repeated photograph.
+    std::map<std::pair<std::uint64_t, std::size_t>, QString> exportNames_;
 
     /// Whether the user chose to wait for the exports before closing.
     bool closeWhenIdle_ = false;
