@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AppSettings.h"
 #include "BrushPainting.h"
 #include "CopySections.h"
 #include "CropEditing.h"

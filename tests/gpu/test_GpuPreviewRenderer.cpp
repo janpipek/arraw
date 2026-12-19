@@ -1,12 +1,15 @@
+#include "AppSettings.h"
 #include "BrushCoverage.h"
 #include "DisplayImage.h"
 #include "GpuContext.h"
 #include "GpuDevelop.h"
+#include "GpuRenderDevice.h"
 #include "GpuTesting.h"
 #include "PreviewRenderer.h"
 #include "support/BrushGenerators.h"
 #include "support/LensTables.h"
 #include "support/ProgressGate.h"
+#include "support/ScopedEnvironment.h"
 #include "support/TestImages.h"
 
 #include <Develop.h>
@@ -15,6 +18,8 @@
 #include <LocalAdjustmentEdits.h>
 #include <LocalAdjustments.h>
 #include <Progress.h>
+#include <RenderDevice.h>
+#include <Renderer.h>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -80,9 +85,17 @@ private:
     std::vector<app::PreviewResult> results_;
 };
 
-/// @brief Makes a software-capable context, as the application would not.
-std::unique_ptr<GpuContext> makeTestContext(std::string&) {
-    return std::make_unique<GpuContext>(gpuTestBackend());
+/// @brief Policy that takes the test device even when it is a software one, as the application
+/// would not.
+constexpr DevicePolicy testPolicy{
+    .preference = DevicePreference::Gpu, .fallBack = true, .allowSoftware = true};
+
+/// @brief Environment in which every policy tries the device: no switch, the GPU by default.
+constexpr DeviceEnvironment testEnvironment{.gpuDisabled = false, .gpuByDefault = true};
+
+/// @brief Makes the factory of the test device.
+RenderDeviceFactory testFactory() {
+    return gpuDeviceFactory(gpuTestBackend(), {});
 }
 
 } // namespace
@@ -101,8 +114,8 @@ TEST_CASE("The window renders a brush on the GPU, the stand-in included, without
     const QSize fullSize{1024, 512};
 
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Auto, {}, {},
-                                  makeTestContext);
+    app::PreviewRenderer renderer(collector.callback(), testPolicy, {}, testFactory(),
+                                  testEnvironment);
     renderer.setStandInThreshold(0.0);
     renderer.setSource(source);
     const std::uint64_t id =
@@ -148,8 +161,8 @@ TEST_CASE("On the GPU a Queue request lets the render in flight finish, then del
     test::ProgressGate gate;
 
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Auto, {},
-                                  gate.callback(), makeTestContext);
+    app::PreviewRenderer renderer(collector.callback(), testPolicy, gate.callback(), testFactory(),
+                                  testEnvironment);
     renderer.setSource(source);
     DevelopState exposed;
     exposed.settings.tone.exposure = 0.5F;
@@ -178,8 +191,8 @@ TEST_CASE("A render with an active lens correction is made on the GPU, and match
     const LensCorrection barrel = test::barrelCorrection(-0.08F, 2.0);
 
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Auto, {}, {},
-                                  makeTestContext);
+    app::PreviewRenderer renderer(collector.callback(), testPolicy, {}, testFactory(),
+                                  testEnvironment);
     renderer.setSource(source);
 
     const std::uint64_t plain =
@@ -213,8 +226,8 @@ TEST_CASE("A lens render the device cannot make falls back to the CPU, which mak
     const LensCorrection barrel = test::barrelCorrection(-0.08F, static_cast<double>(width) / 8.0);
 
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Auto, {}, {},
-                                  makeTestContext);
+    app::PreviewRenderer renderer(collector.callback(), testPolicy, {}, testFactory(),
+                                  testEnvironment);
     renderer.setSource(source);
     const std::uint64_t id = renderer.request({}, barrel, app::PreviewView::wholeFrame(size));
     REQUIRE(collector.waitForFinal(id));
@@ -224,4 +237,47 @@ TEST_CASE("A lens render the device cannot make falls back to the CPU, which mak
     CHECK_FALSE(result.fallbackReason.empty());
     CHECK(*result.image ==
           app::toDisplayImage(develop(*source, {}, barrel, app::previewRequest(size))));
+}
+
+TEST_CASE("The preview and an export share the policy: a refused software device renders previews "
+          "on the CPU with the app's reason",
+          "[gpu][app][preview][settings]") {
+    static_cast<void>(gpuContext());
+    {
+        std::string problem;
+        auto probe = testFactory()(problem);
+        REQUIRE(probe);
+        if (!probe->info().software) {
+            SKIP("The device is hardware: nothing to refuse");
+        }
+    }
+    // The app's policy without a preferred adapter, over the test backend's device.
+    const test::ScopedEnvironment alias(app::previewDeviceVariable, nullptr);
+    const DevicePolicy policy = app::appDevicePolicy({}, testEnvironment);
+    REQUIRE_FALSE(policy.allowSoftware);
+
+    // What an export through the same policy and factory reports.
+    Renderer exporter(policy, testFactory(), testEnvironment);
+    const RenderStatus status = exporter.prepare();
+    REQUIRE_FALSE(status.deviceReady);
+    REQUIRE(status.problem.kind == DeviceProblemKind::SoftwareRefused);
+    const std::string expected = app::describeForApp(status.problem);
+    REQUIRE(expected.starts_with("Software rasteriser refused: "));
+
+    const auto source = std::make_shared<const ImageBuffer>(
+        test::rainbow({256, 128}, PixelFormat::RgbaF32, workingEncoding));
+    const QSize size{256, 128};
+    Collector collector;
+    app::PreviewRenderer renderer(collector.callback(), policy, {}, testFactory(), testEnvironment);
+    renderer.setSource(source);
+    const std::uint64_t id =
+        renderer.request({}, LensCorrection{}, app::PreviewView::wholeFrame(size));
+    REQUIRE(collector.waitForFinal(id));
+    const app::PreviewResult result = collector.resultsOf(id).back();
+    REQUIRE(result.error.empty());
+    REQUIRE_FALSE(result.onGpu);
+    REQUIRE(result.deviceName.empty());
+    REQUIRE(result.fallbackReason == expected);
+    REQUIRE(*result.image ==
+            app::toDisplayImage(develop(*source, {}, LensCorrection{}, app::previewRequest(size))));
 }

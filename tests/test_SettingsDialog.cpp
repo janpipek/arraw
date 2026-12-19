@@ -112,6 +112,6 @@ TEST_CASE("An unavailable preferred GPU does not select a different device",
     const GpuAdapterInfo missing{
         .name = "Arraw test GPU that does not exist", .vendorId = 123, .deviceId = 456};
     std::string reason;
-    REQUIRE_FALSE(app::createAppGpuContext({.cpuOnly = false, .gpu = missing}, reason));
+    REQUIRE_FALSE(app::appDeviceFactory({.cpuOnly = false, .gpu = missing})(reason));
     REQUIRE_FALSE(reason.empty());
 }

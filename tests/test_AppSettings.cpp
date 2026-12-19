@@ -146,9 +146,20 @@ TEST_CASE("GPU identity survives enumeration reordering and rejects substitution
 }
 
 TEST_CASE("CPU preferences never create a graphics context", "[app][settings]") {
-    std::string reason;
-    REQUIRE_FALSE(app::createAppGpuContext({.cpuOnly = true, .gpu = discrete}, reason));
-    REQUIRE(reason == "CPU selected in Settings");
+    const test::ScopedEnvironment alias(app::previewDeviceVariable, nullptr);
+    const DeviceEnvironment environment{.gpuDisabled = false, .gpuByDefault = true};
+    const app::AppSettings settings{.cpuOnly = true, .gpu = discrete};
+    int calls = 0;
+    const RenderDeviceFactory counted =
+        [&calls, factory = app::appDeviceFactory(settings)](std::string& problem) {
+            ++calls;
+            return factory(problem);
+        };
+    const auto opened =
+        openRenderDevice(app::appDevicePolicy(settings, environment), environment, counted);
+    REQUIRE_FALSE(opened.device);
+    REQUIRE_FALSE(opened.problem.any());
+    REQUIRE(calls == 0);
 }
 
 TEST_CASE("The app's policy follows Settings: CPU only, a preferred adapter, or auto",

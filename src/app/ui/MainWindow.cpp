@@ -135,14 +135,6 @@ bool isBrushMask(const DevelopState& state, LocalAdjustmentId id) {
     return mask != nullptr && std::holds_alternative<BrushMask>(mask->shape);
 }
 
-/// @brief Tells whether previews and exports stay on the CPU without looking for a GPU.
-///
-/// When the environment says so, or on a platform whose GPU is not used by
-/// default (Windows for now, ADR 017) unless the settings name an adapter.
-bool cpuChosen(const AppSettings& settings) {
-    return cpuForcedByEnvironment() || (!gpuUsedByDefault() && !settings.gpu);
-}
-
 /// @brief Converts a filesystem path to a Qt string, through UTF-16.
 QString toQString(const std::filesystem::path& path) {
     return QString::fromStdU16String(path.u16string());
@@ -197,9 +189,7 @@ MainWindow::MainWindow(DebugLog& debugLog, QWidget* parent, PhotoLoader::Decoder
                   this, [this, result = std::move(result)] { showResult(result); },
                   Qt::QueuedConnection);
           },
-          cpuChosen(runningSettings_) ? PreviewRenderer::Device::Cpu
-                                      : PreviewRenderer::Device::Auto,
-          runningSettings_,
+          appDevicePolicy(runningSettings_, currentDeviceEnvironment()),
           [this](std::uint64_t request, const Progress& progress) {
               // On the worker thread, already thinned to about thirty a second.
               QMetaObject::invokeMethod(
@@ -208,7 +198,8 @@ MainWindow::MainWindow(DebugLog& debugLog, QWidget* parent, PhotoLoader::Decoder
                       showRenderProgress(request, progress.fraction, progress.step);
                   },
                   Qt::QueuedConnection);
-          }),
+          },
+          appDeviceFactory(runningSettings_), currentDeviceEnvironment()),
       histogramCounter_([this](HistogramCount count) {
           // On the counter thread. Dropped if the window is gone by the time the GUI thread
           // would run it.

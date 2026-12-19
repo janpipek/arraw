@@ -191,36 +191,6 @@ std::string describeForApp(const DeviceProblem& problem) {
     return problem.detail;
 }
 
-std::unique_ptr<GpuContext> createAppGpuContext(const AppSettings& settings, std::string& problem) {
-    const detail::TimingSpan timing("gpu.select-device");
-    if (settings.cpuOnly) {
-        problem = "CPU selected in Settings";
-        return nullptr;
-    }
-    if (!settings.gpu) {
-        return createHardwareContext(problem);
-    }
-    try {
-        const auto adapters = listGpuAdapters(defaultGpuBackend());
-        const auto index = findPreferredGpu(*settings.gpu, adapters);
-        if (!index) {
-            problem = "Selected GPU is unavailable: " + settings.gpu->name;
-            return nullptr;
-        }
-        auto context = std::make_unique<GpuContext>(defaultGpuBackend(), *index);
-        if (context->info().kind == GpuDeviceKind::Software) {
-            problem = "Software rasteriser refused: " + context->info().deviceName;
-            return nullptr;
-        }
-        return context;
-    } catch (const std::exception& error) {
-        problem = error.what();
-    } catch (...) {
-        problem = "Unknown error while creating the selected GPU device";
-    }
-    return nullptr;
-}
-
 void saveExportSettings(const ExportSettings& settings, QSettings& store) {
     store.setValue(exportGroup + "format", static_cast<int>(settings.format));
     store.setValue(exportGroup + "encoding", static_cast<int>(settings.encoding));

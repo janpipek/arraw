@@ -775,3 +775,103 @@ The `Renderer` is built, used and destroyed inside `run()` on the worker. All fi
      is good because it shrinks the header's dependencies.
 
 No over-engineering: the change is net −48 lines and removes a class.
+
+## A7 — PreviewRenderer opens its device through the shared policy (round 1)
+
+Scope: `git diff HEAD` (`src/app/PreviewRenderer.{h,cpp}`, `src/app/AppSettings.{h,cpp}`,
+`src/app/ui/MainWindow.{h,cpp}`, `src/core/BrushCoverage.h`, `tests/test_PreviewRenderer.cpp`,
+`tests/gpu/test_GpuPreviewRenderer.cpp`, `tests/test_AppSettings.cpp`,
+`tests/test_SettingsDialog.cpp`). There are no untracked files.
+
+Verdict: correct, and close to the plan. I found no correctness or threading bug. What I
+checked:
+- **Thread ownership.** The device is opened in `GpuPreview::create()`, on the worker, on the
+  first `prepare()`. It lives in the `std::optional<GpuPreview>` local of `run()`, so it is
+  destroyed on the worker before the thread ends. `factory_`, `policy_` and `environment_` are
+  declared before `worker_`, so they are initialised before the worker copies them.
+- **Destruction order.** `dropIfLost()` and `~GpuPreview()` clear the ladders and the uploaded
+  levels, and only then reset the device. The member declaration order (`device_` first) gives
+  the same order implicitly.
+- **No cached context.** Every GPU call goes through `context()`, which calls
+  `gpuContextOf(*device_)` at the call. Nothing keeps a context.
+- **Policy mapping.** `appDevicePolicy` matches the old `cpuChosen` / `cpuOnly` logic: cpuOnly,
+  the switch, the alias and the Windows default without an adapter all give `Cpu`, so no
+  `GpuPreview` is built.
+- **Reason strings.** All are unchanged: "Software rasteriser refused: <deviceName>" (via
+  `info().name`, the same as the context's `deviceName`), "Selected GPU is unavailable: X", the
+  exception text, "Unknown error while creating the GPU device" and "GPU device lost".
+  "CPU selected in Settings" is gone, but the preview never showed it.
+
+### Findings (most severe first)
+
+1. **Tests: the drop order on a real device is still untested (medium).** In "A lost device is
+   dropped after the ladders and previews continue on the CPU", `FakeRenderDevice` has no GPU
+   context. So no ladder or uploaded level ever exists on it, and the "after the ladders" half
+   of the name is not exercised. The test proves the drop, the CPU takeover, that the device is
+   never reopened, and that it was opened on the worker. That is useful, but the risky part of
+   the step (resources destroyed after their device) is covered only by reading the code. I
+   confirm the order is right. Options:
+   (a) Accept review as the check, and rename the test to what it proves, e.g. "A lost device is
+       dropped on the worker and previews continue on the CPU".
+   (b) Add a test-only way to mark a `GpuContext` lost (for example a `GpuTesting.h` hook), and
+       add a GPU-suite case that renders on the GPU, marks the context lost, renders again, and
+       checks `"GPU device lost"` with no validation error or crash.
+   (c) Defer it to a later step and record that in the plan.
+
+2. **Tests: the new shared-policy test is skipped on hardware GPUs (low-medium).** "The preview and
+   an export share the policy: ..." calls `SKIP` unless the test backend is a software
+   rasteriser. On a developer machine with a real GPU it never runs. The same claim can be
+   tested everywhere in `test_PreviewRenderer.cpp`: use `FakeDeviceControl{.software = true}`
+   with `appDevicePolicy({}, gpuEnvironment)`, then expect
+   `fallbackReason == "Software rasteriser refused: Fake adapter"`, `created == 1` and
+   `destroyed == 1` while the renderer is alive. Build a `Renderer` with the same policy and
+   factory and compare the two reasons. Keep the GPU test as the end-to-end check.
+
+3. **Dead code: `createHardwareContext` has no callers left (low).**
+   `src/gpu/GpuContext.h:414` and `src/gpu/GpuContext.cpp:960`: its only user was
+   `createAppGpuContext`. `appDeviceFactory` now goes through `gpuDeviceFactory`, and
+   `openRenderDevice` does the software refusal. Delete it in this step, or list it for a later
+   cleanup step.
+
+4. **`MainWindow.cpp` reads the environment twice (low; repeats A6 finding 3).** It passes
+   `appDevicePolicy(runningSettings_, currentDeviceEnvironment())` and then a second
+   `currentDeviceEnvironment()` to the constructor. Read it once into a local and pass it to
+   both (the export queue as well). That way the policy and the environment it is applied in
+   cannot differ.
+
+5. **The default constructor changed what it does (low).** `PreviewRenderer(onResult)` used to try
+   the app's GPU (`Device::Auto` + `createAppGpuContext`). Now it means `DevicePolicy{}` with no
+   factory: the CPU alone, with a `GpuPreview` built that never opens anything. No production
+   caller relies on the default, and the CPU tests now pass `cpuPolicy` explicitly. Still,
+   either remove the `policy`/`factory` defaults or say in the brief that a renderer built with
+   the defaults never uses the GPU. As a minor follow-on, `run()` could skip building
+   `GpuPreview` when there is no factory and the policy is not `Gpu`, though that is harmless
+   as it stands.
+
+6. **New reason text outside `describeForApp` (low, acceptable).** `noPreviewPath` ("The render
+   device cannot render previews") is reported for a device without a GPU context. The plan
+   says `reason()` is `describeForApp` of the standing problem or the per-source reason. The app
+   cannot reach this case, because `appDeviceFactory` always makes a `GpuRenderDevice`. Such a
+   device is also kept open for the renderer's lifetime without being used. Two options:
+   (a) Keep it, as now; tests need it.
+   (b) Drop the device as soon as `gpuContextOf` returns null, so nothing idle is held.
+   Either is fine. I would note the deviation in the plan.
+
+7. **Data race in the lost-device test, possible but not seen (low).** `control.lost` is a plain
+   `bool`. The test thread writes it, and the worker reads it in `FakeRenderDevice::lost()` from
+   `prepare()`. The test's comment is right only while the worker is idle between requests,
+   which holds today: the histogram is not wanted, the view is whole-frame (so no fallback
+   refresh), and the source has a single level. If a later change adds background work after a
+   result, TSan will flag the race. Making `FakeDeviceControl::lost` a `std::atomic<bool>`
+   would remove the dependency.
+
+8. **Out of the file list: `BrushCoverage.h` renames `slots` to `slotCount` (info).** This is
+   presumably needed because Qt's `slots` macro is now included before `BrushCoverage.h` in
+   `test_GpuPreviewRenderer.cpp` (through `AppSettings.h`). The fix is right; mention it in the
+   commit message.
+
+9. **Style (info).** Include spelling and groups follow CLAUDE.md: `"GpuRenderDevice.h"`,
+   `"AppSettings.h"` and `"support/..."` are quoted, and `<RenderDevice.h>` and `<Renderer.h>`
+   use angle brackets. The Doxygen briefs read correctly (noun forms for fields, verb forms for
+   functions). `MainWindow.h` now includes `"AppSettings.h"` itself, because
+   `PreviewRenderer.h` no longer pulls it in. That is correct.

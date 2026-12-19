@@ -9,7 +9,6 @@
 
 #include <cstddef>
 #include <filesystem>
-#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -77,12 +76,6 @@ inline constexpr char previewDeviceVariable[] = "ARRAW_PREVIEW_DEVICE";
 /// the deprecated ::arraw::app::previewDeviceVariable set to `cpu`.
 /// @return `true` if no GPU is to be looked for.
 [[nodiscard]] bool cpuForcedByEnvironment();
-
-/// @brief Creates the preferred hardware context on the calling worker thread.
-/// @param settings Desktop preferences captured before the worker starts.
-/// @param problem Receives the reason to fall back to the CPU, if no context can be made.
-[[nodiscard]] std::unique_ptr<GpuContext> createAppGpuContext(const AppSettings& settings,
-                                                              std::string& problem);
 
 /// @brief Chooses the device policy the app renders with.
 ///
