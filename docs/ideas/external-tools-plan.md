@@ -23,6 +23,10 @@ keeps that stance: Arraw hands the frames to external tools and imports the resu
 | Linear TIFF and linear DNG | **Ordinary export formats** too, not only internal to the hook. |
 | Order | **The hook first, with today's 16-bit TIFF export.** The linear round trip comes later. |
 | Platforms | **Linux first; Windows and macOS best effort**, with configurable tool paths. |
+| White balance and exposure of the frames | **The reference frame's for every frame** (the current shot), so seams and stack slices match. |
+| Running a template | **An argument vector**, not a shell. Each placeholder expands to separate arguments; longer pipelines go into a script the user writes. |
+| Where presets and templates live | **`external-tools.json` in the configuration directory**, versioned like export presets (ADR 051, ADR 054). The built-in presets are defined in code. |
+| Tests | **Small TIFFs in `tests/` and a fake tool script** for the unit tests. Tests with the real tools skip when Hugin or enfuse is missing. Linux CI installs `hugin-tools` and `enblend`. |
 | Focus peaking (viewer overlay) | Not part of this. It was a misunderstanding of "focus stacking" and is already in `parked-ideas.md`. |
 
 ## Steps
@@ -31,8 +35,8 @@ keeps that stance: Arraw hands the frames to external tools and imports the resu
 
 - Exports the selected shots with today's export (16-bit TIFF, wide gamut). Lens
   corrections and noise reduction come from each shot's settings; everything else goes
-  out at defaults. Open point: what "defaults" means for white balance (as shot, or
-  the first frame's for every frame) so that the frames match.
+  out at defaults, except white balance and exposure, which are the reference frame's
+  (the current shot) on every frame.
 - Runs the tool as a subprocess, with progress, cancellation and the tool's log kept.
   Hugin and enblend/enfuse are GPL and Arraw is GPLv3, so licences are no problem. A
   separate process still keeps the tools optional.
@@ -97,11 +101,5 @@ The presets switch to linear export and DNG output:
 
 ## Open questions
 
-1. White balance and exposure of the frames in step 1: as shot per frame, or the first
-   frame's for all?
-2. Command template safety: run through a shell or with an argument vector? (The argument
-   vector is safer and portable; a shell is more flexible for custom scripts.)
-3. Where the tool settings live: a versioned file in the configuration directory, as
-   with export presets (ADR 054)?
-4. Test data: a small panorama set and a focus stack in `samples/`, and whether CI
-   installs Hugin/enfuse or the tests skip without them.
+None at the moment; the 2026-12-19 round answered them. New ones go here as the
+detailed plan for step 1 is written.
