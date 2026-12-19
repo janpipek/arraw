@@ -1,5 +1,15 @@
 #pragma once
 
+#include <Develop.h>
+#include <DevelopState.h>
+#include <ImageBuffer.h>
+#include <LensCorrection.h>
+#include <Progress.h>
+
+#include <functional>
+#include <memory>
+#include <string>
+
 namespace arraw {
 
 /// @brief Device a front end asks to develop on.
@@ -76,5 +86,108 @@ inline constexpr char disableGpuVariable[] = "ARRAW_DISABLE_GPU";
 /// @return `true` if a device is to be made.
 [[nodiscard]] bool triesDevice(const DevicePolicy& policy,
                                const DeviceEnvironment& environment) noexcept;
+
+/// @brief Kind of reason a render was not on the device the policy asked for.
+enum class DeviceProblemKind {
+    None,            ///< Nothing to report: the device was not asked for, or it is in use.
+    Disabled,        ///< The switch (::arraw::disableGpuVariable) kept the GPU out.
+    PlatformDefault, ///< `Auto` on a platform that does not use the GPU by default.
+    Unavailable,     ///< The factory could not make a device; the detail is its text.
+    SoftwareRefused, ///< A software rasteriser was made and refused; the detail names it.
+    InputFailed,     ///< The device failed this input, which went to the CPU; the detail is why.
+    LostDuringInput, ///< The device was lost during this input, which went to the CPU.
+    Lost,            ///< The device was lost earlier and has been dropped.
+};
+
+/// @brief Reason a render was not on the device, as a value and not a sentence (ADR 062).
+///
+/// Each front end words it for its own readers.
+struct DeviceProblem {
+    /// @brief What happened.
+    DeviceProblemKind kind = DeviceProblemKind::None;
+
+    /// @brief Exception text or device name the kind goes with; empty if it has none.
+    std::string detail;
+
+    /// @brief Whether there is a problem to report.
+    /// @return `true` unless the kind is `None`.
+    [[nodiscard]] bool any() const noexcept {
+        return kind != DeviceProblemKind::None;
+    }
+
+    /// @brief Compares kind and detail.
+    [[nodiscard]] bool operator==(const DeviceProblem&) const = default;
+};
+
+/// @brief What a render device says of itself.
+struct RenderDeviceInfo {
+    std::string backend;   ///< Name of the graphics backend, such as `Vulkan`.
+    std::string name;      ///< Name of the adapter.
+    bool software = false; ///< Whether the device is a software rasteriser.
+};
+
+/// @brief Device that develops whole photographs and reads them back (ADR 062).
+///
+/// The one interface `arraw-gpu` implements, so that no GPU type reaches a
+/// public header. A device belongs to the thread that made it and is destroyed there.
+class RenderDevice {
+public:
+    virtual ~RenderDevice() = default;
+
+    /// @brief Describes the device.
+    /// @return Its backend, name and kind.
+    [[nodiscard]] virtual RenderDeviceInfo info() const = 0;
+
+    /// @brief Tells whether the device has been lost and can render nothing more.
+    /// @return `true` once it is.
+    [[nodiscard]] virtual bool lost() const = 0;
+
+    /// @brief Develops a decoded photograph to the effects and reads the result back.
+    ///
+    /// Every device resource is gone before this returns.
+    /// @param source Decoded pixels.
+    /// @param state How the photograph is developed.
+    /// @param lens Lens corrections to apply; empty for none.
+    /// @param request What to render.
+    /// @param progress Channel for progress and cancellation, or null for none.
+    /// @return The result on the host, as ::arraw::develop would give it.
+    /// @throws ::arraw::Cancelled if @p progress was cancelled.
+    /// @throws std::exception for anything the device could not do.
+    [[nodiscard]] virtual ImageBuffer develop(const ImageBuffer& source, const DevelopState& state,
+                                              const LensCorrection& lens,
+                                              const RenderRequest& request,
+                                              ProgressChannel* progress) = 0;
+};
+
+/// @brief Makes a device, or says why it cannot.
+///
+/// Returns null and sets the argument to the reason when there is none; may
+/// also throw, which counts the same.
+using RenderDeviceFactory = std::function<std::unique_ptr<RenderDevice>(std::string& problem)>;
+
+/// @brief Outcome of ::arraw::openRenderDevice.
+struct OpenedDevice {
+    /// @brief The device, or null when the render is to be on the CPU.
+    std::unique_ptr<RenderDevice> device;
+
+    /// @brief Why there is none; `None` when none was asked for, or when there is a device.
+    DeviceProblem problem;
+};
+
+/// @brief Applies a device policy and makes the device it allows.
+///
+/// The factory is called at most once, and not at all when ::arraw::triesDevice
+/// is false. A software rasteriser is destroyed and refused unless the policy
+/// accepts it. Anything a factory or a device throws is `Unavailable`.
+///
+/// Without a factory the renderer is the CPU alone: no device and no problem under
+/// `Auto`, and `Unavailable` ("no render device factory") under `Gpu`.
+/// @param policy What the front end asked for.
+/// @param environment The switch and the platform default.
+/// @param factory Makes the device; may be empty, for the CPU alone.
+/// @return The device or the problem, never both.
+[[nodiscard]] OpenedDevice openRenderDevice(const DevicePolicy& policy,
+                                            const DeviceEnvironment& environment,
+                                            const RenderDeviceFactory& factory);
 
 } // namespace arraw
