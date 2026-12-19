@@ -1,8 +1,8 @@
 # The shared export layer (roadmap step (b)) — plan
 
-Status: proposed, 2026-12-19, branch `external-tools`. Revised the same day after the review
+Status: implemented (A1-A14), 2026-12-19, branch `external-tools`. Revised the same day after the review
 (`docs/reviews/claude-opus-5-5_2026-12-19_export-batch-plan.md`); see "Review resolution".
-Decision record (draft):
+Decision record:
 [ADR 062](../adr/062-exports-go-through-one-renderer-and-one-export-batch-in-the-library.md).
 This is the restructuring of `architecture-roadmap.md` step (b). The external-tool hook
 (`external-tools-plan.md`, step 1) is built on it, and its detailed plan is
@@ -238,11 +238,10 @@ public:
                       DeviceEnvironment environment = currentDeviceEnvironment(),
                       ProblemObserver observer = {});
     [[nodiscard]] bool wantsDevice() const;                       // no device is made
-    const RenderStatus& prepare();                                // makes the device now
+    [[nodiscard]] RenderStatus prepare();                         // makes the device now; does not log
     [[nodiscard]] RenderOutcome develop(const ImageBuffer&, const DevelopState&, const LensCorrection&,
                                         const RenderRequest& = {}, ProgressChannel* = nullptr,
                                         const std::filesystem::path& subject = {});
-    [[nodiscard]] const RenderStatus& status() const noexcept;    // {deviceReady, info, problem}
 };
 // RenderOutcome {image, onGpu, problem}: problem is None on the GPU and under a Cpu policy, the
 // device's standing problem when there is none, or this input's InputFailed/LostDuringInput.

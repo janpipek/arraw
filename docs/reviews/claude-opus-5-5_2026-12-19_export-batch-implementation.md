@@ -2161,3 +2161,155 @@ changes are those the plan allows: OQ1, OQ2 and the at-turn check under Skip exi
 Verdict: no blocking issues remain. A13 can be committed. Before committing, fix the refusal
 wording (1a), and rename or strengthen the "made readable" test (2). Bring 1(b) and the OQ1
 single-export question to the user.
+
+## A14 — Docs for step (b) (round 1)
+
+Scope: `git diff HEAD` (ADR 017, ADR 062, `docs/development.md`, `docs/ideas/architecture-roadmap.md`;
+no untracked files). Docs only; no code changed. Checked against the code as built.
+
+1. **Medium — ADR 062 is marked "accepted with amendments" but the amendments do not record how
+   the code differs from the ADR.** The A14 entry says "its amendments record any signature
+   changes", and the acceptance criterion is "docs consistent with the code as built". These
+   are still wrong:
+   - §5 "Problems are structured" lists "read by the batch" (no such value) and leaves out
+     `ExportProblem::MetadataUnwritable` (`include/ExportBatch.h:167`, used at
+     `src/core/ExportBatch.cpp:221` and `src/cli/ExportCommand.cpp:1106`). `PreflightState::Duplicate`
+     is not mentioned at all.
+   - Consequences says "`cli::passesFilter` becomes `passesMarksFilter`". `cli::passesFilter` still
+     exists as a wrapper (`src/cli/ShotInputs.h:64`, called at `src/cli/InfoCommand.cpp:977`).
+   - §1/§2 leave out the `subject` parameter of `Renderer::develop` and the observer's
+     `(DeviceProblem, subject)` signature (`include/Renderer.h:58`, `:94`).
+   - Consequences says `ExportQueue` takes "a `DevicePolicy` and a `RenderDeviceFactory`". It also
+     takes `LensDatabaseSource`, `DeviceEnvironment`, `onProgress` and `onFinished`
+     (`src/app/ExportQueue.h:101`).
+   - §4 says `prepare()` "logs which device is used". It returns a `RenderStatus`, and the CLI does
+     the logging.
+   Fix: fix these points in place, or add them as signature bullets under "Amendments".
+
+2. **Low — The amendments say they come from the user, but two of them do not.** The heading
+   "Amendments (user's answers, 2026-12-19)" covers four bullets. Only companions and the
+   unreadable sidecar are user answers (plan, "Open questions — answered"). The Python deferral
+   is review finding 19, and the app-only alias is the architect's own call (plan line 715).
+   Retitle the heading to "Amendments (2026-12-19)" and give each bullet its source, so the user's
+   authority is not cited for decisions the user did not make.
+
+3. **Low — A Consequences bullet in ADR 062 still reads as undecided.** "Possible behaviour changes
+   in the app, decided by the user in the plan's open questions: …" Both are now decided. Say
+   "Behaviour changes in the app (user, 2026-12-19): …" or point to the Amendments.
+
+4. **Low — The roadmap (b) list still gives Python as part of the restructuring.** The bullet
+   "**Python gets GPU export through it,** under the decision above." is unchanged. Only the new
+   Status paragraph below it says Python is deferred. That is consistent, but a reader of the list
+   alone is misled. Add "(deferred)" to the bullet. Also, the new ADR 062 link line in that
+   section runs well past the 100-column width the surrounding prose keeps.
+
+5. **Nit — Stale references outside the A14 file list (follow-up, not blocking):**
+   - `tests/test_MainWindowMasks.cpp:713` and `:1720` still recommend the deprecated
+     `ARRAW_PREVIEW_DEVICE=cpu` in comments. `ARRAW_DISABLE_GPU=1` is now the documented switch.
+   - `docs/ideas/export-batch-plan.md:3` still says "Status: proposed".
+   - The plan's API sketch (`:241`, `:245`) shows `const RenderStatus& prepare()` and `status()`,
+     which do not exist.
+
+6. **OK:**
+   - README is on the A14 list but was not touched. It needs no change: lines 74–93 and 156 already
+     describe `ARRAW_DISABLE_GPU` for every front end and the alias as app-only and deprecated.
+   - The ADR 017 note matches `RenderDevice.h`/`Renderer.h` and the CLI tests
+     (`test_Cli.cpp:1225`).
+   - The `development.md` section is correct. Identifiers checked: `DevicePolicy`,
+     `RenderDeviceFactory`, `runExportBatch`, `ARRAW_DISABLE_GPU` in core, the alias in
+     `src/app/AppSettings.h` only.
+   - Roadmap (b) is correctly left open for Python.
+   - No CLAUDE.md code-style issues apply (docs only).
+
+## A14 — Docs for step (b) (round 2)
+
+Scope: `git diff HEAD` (ADR 017, ADR 062, `docs/development.md`, `docs/ideas/architecture-roadmap.md`,
+`docs/ideas/export-batch-plan.md`; no untracked files). Docs only. Every claim in the new text was
+checked against the code.
+
+Round 1 status: 1 fixed (signature bullets under "Amendments"), 2 fixed (heading retitled, a
+source on each bullet), 3 fixed, 4 fixed ("(deferred)" added, link line wrapped). 5 is partly
+fixed: the plan's status line and the `prepare()`/`status()` sketch are corrected, and the test
+comments remain (see 3 below).
+
+1. **Low — The amendments sit beside the stale text instead of replacing it, and the sentence
+   that says which wins is unclear.** §4 (`062:95`) still says `prepare()` "logs which device is
+   used". §5 (`062:148`) still lists "read by the batch". Only the Amendments correct them.
+   Their lead sentence, "Where a bullet corrects a section above, the code is the authority",
+   does not say that the amendment overrides the section, which is what a reader needs. Fix:
+   reword it to "Where a bullet contradicts a section above, the bullet wins (it matches the
+   code)." Or edit §4 and §5 in place in two short edits.
+2. **Nit — The plan still calls the ADR a draft.** `export-batch-plan.md:5` says "Decision
+   record (draft):", but the ADR is now "accepted with amendments" and the plan's status line just
+   above says it is implemented. Drop "(draft)".
+3. **Nit (carried from round 1, outside the A14 file list) — Test comments still recommend the
+   deprecated alias.** `tests/test_MainWindowMasks.cpp:713` and `:1720` say
+   `ARRAW_PREVIEW_DEVICE=cpu` keeps the GPU out. A follow-up could switch them to
+   `ARRAW_DISABLE_GPU=1`. This does not block.
+4. **Nit — A line-number citation will go stale.** The alias amendment cites "plan line ~715".
+   The text is at `export-batch-plan.md:714`, under "Review resolution" ("Open questions resolved
+   by the architect"). Cite the section name instead.
+5. **Nit — Line width.** The new ADR 062 lines 5 (104 columns) and 205 (130 columns, the
+   `ExportQueue` bullet) exceed the 100-column wrap the surrounding prose keeps.
+6. **OK, verified:**
+   - `ExportProblem`'s eight values and their order match `include/ExportBatch.h:160`.
+   - `PreflightState` {Ready, Exists, IsInput, Duplicate} matches `:60`.
+   - `[[nodiscard]] RenderStatus prepare()` matches `include/Renderer.h:76`, and `Renderer` has
+     no `status()`.
+   - The observer's `(const DeviceProblem&, const std::filesystem::path& subject)` matches `:58`.
+   - The `ExportQueue` constructor parameters match `src/app/ExportQueue.h:101`.
+   - `PreviewRenderer` calls `openRenderDevice` (`PreviewRenderer.cpp:247`), as ADR 017's note
+     says.
+   - `ARRAW_DISABLE_GPU` is read through `include/RenderDevice.h`.
+   - The alias is attributed to the architect, which is correct (plan, "Review resolution"), and
+     the Python deferral to review finding 19, also correct.
+   - Roadmap (b) is left open for Python. README needs no change.
+   - The behaviour stated as changed (companions, unreadable sidecar) is exactly what the user's
+     answers allow. No CLAUDE.md code-style issues apply.
+
+Verdict: A14 can be committed. Findings 1, 2 and 4 are one-line edits worth making first.
+
+## A14 — Docs for step (b) (round 3)
+
+Scope: `git diff HEAD` (ADR 017, ADR 062, `docs/development.md`, `docs/ideas/architecture-roadmap.md`,
+`docs/ideas/export-batch-plan.md`; no untracked files). Docs only. The new text was checked
+against the code again.
+
+Round 2 status: 1 fixed (§4 and §5 of ADR 062 edited in place, and the lead sentence now reads
+"the bullet wins (it matches the code)"). 2 fixed ("(draft)" dropped). 4 fixed (now cites
+"Review resolution"). 5 fixed in ADR 062. 3 remains, outside the file list (see 4 below).
+
+1. **Low — `development.md` says something about the tests that is not true.** The new section
+   says "`ARRAW_DISABLE_GPU=1` forces the CPU in the CLI, the app and the tests". The GPU test
+   binary chooses its backend from `ARRAW_TEST_GPU_BACKEND` (`tests/gpu/GpuTesting.cpp:50`) and
+   never reads `ARRAW_DISABLE_GPU`. Unit tests pass an explicit `DeviceEnvironment`
+   (`tests/test_AppSettings.cpp:150` and following) rather than reading the process environment,
+   which is what ADR 062 §3 intends. A developer who sets the variable to keep the GPU out of a
+   test run will still get the GPU. Fix: drop "and the tests". Or write: "tests pass a
+   `DeviceEnvironment` instead of setting it".
+2. **Nit — Line width.** `docs/development.md:29` is 117 columns (the ADR link) and
+   `export-batch-plan.md:3` is 104. Both are past the 100-column wrap the prose keeps. Wrapping
+   them is cosmetic.
+3. **Nit — Stale details in the plan's step text (historical, optional).** `export-batch-plan.md:577`
+   still says `cli::passesFilter` "moves to core … `ShotInputs` calls it". `:152` cites
+   `src/cli/ShotInputs.h:73`, but the function is now at `:64`–`:71`. ADR 062 has the correct
+   version (the wrapper stays). The plan is a record of intent, so leaving it is fine. A
+   "(as built: the wrapper stays)" note would stop readers tripping over it.
+4. **Nit (carried, outside the A14 file list) — Test comments still recommend the deprecated
+   alias.** `tests/test_MainWindowMasks.cpp:713` and `:1720`. This does not block.
+5. **OK, verified:**
+   - ADR 062 §4 now matches `include/Renderer.h:76` (`[[nodiscard]] RenderStatus prepare()`, no
+     logging, no `status()`).
+   - §5's problem list matches `include/ExportBatch.h:160`.
+   - The Consequences bullets on `passesMarksFilter`/`cli::passesFilter` and the `ExportQueue`
+     constructor match `include/MarksFilter.h:60`, `src/cli/ShotInputs.h:71` and
+     `src/app/ExportQueue.h:101`.
+   - The ADR 017 note matches `src/core/Renderer.cpp:29`, `src/app/PreviewRenderer.cpp:247` and
+     `include/RenderDevice.h:46`/`:60`.
+   - Roadmap (b) is left open for Python, consistent with plan row 19 and line 39.
+   - README needs no change (lines 74–93 and 156 already describe both variables).
+   - The only behaviour changes recorded are companions and the unreadable sidecar, which the
+     user's answers allow.
+   - No code changed, so no CLAUDE.md code-style issues apply.
+
+Verdict: A14 can be committed once finding 1 is fixed (a one-word edit). The rest are optional.

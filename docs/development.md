@@ -23,6 +23,14 @@ release` and CI use `ON` on Linux. `arraw-cli --version` says which you have. `A
 in the environment is passed to `just` recipes that configure, and `ARRAW_REQUIRE_LENSFUN=1` makes
 the `[lensfun]` tests fail instead of skip.
 
+## Exports and the render device
+
+Every export goes through `arraw::Renderer` (device policy, CPU fallback) and, for batches,
+`runExportBatch` in core ([ADR 062](adr/062-exports-go-through-one-renderer-and-one-export-batch-in-the-library.md)).
+Front ends pass a `DevicePolicy` and a device factory; do not create a `GpuContext` for an export.
+`ARRAW_DISABLE_GPU=1` forces the CPU in the CLI, the app and the tests. `ARRAW_PREVIEW_DEVICE=cpu`
+is a deprecated alias in the app only.
+
 ## Building on Fedora
 
 The package list mirrors `packaging/fedora/arraw.spec`.

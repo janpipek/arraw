@@ -1,8 +1,9 @@
 # Exports go through one renderer and one export batch in the library
 
-Status: proposed, 2026-12-19; revised the same day after the review
-(`docs/reviews/claude-opus-5-5_2026-12-19_export-batch-plan.md`). The plan is [export-batch-plan.md](../ideas/export-batch-plan.md)
-(roadmap step (b)). The external-tool hook
+Status: accepted with amendments, 2026-12-19 (revised the same day after the review
+(`docs/reviews/claude-opus-5-5_2026-12-19_export-batch-plan.md`) and amended by the user's
+answers to the plan's open questions). The plan is
+[export-batch-plan.md](../ideas/export-batch-plan.md) (roadmap step (b)). The external-tool hook
 ([external-tools-hook-plan.md](../ideas/external-tools-hook-plan.md)) is its first new user.
 
 The roadmap (`docs/ideas/architecture-roadmap.md`, 2026-10-07) found that the CLI, the app and
@@ -91,8 +92,8 @@ it is to be removed later.
 - **Lazy.** The factory is called once, on the first `prepare` or `develop` call, on the
   calling thread. A `Renderer` with a device belongs to that thread and is destroyed there
   (ADR 015). The queue and the preview make theirs on their worker threads, and the CLI makes its
-  own on the main thread. `prepare()` creates the device eagerly and logs which device is used,
-  for the CLI, which says so before any input.
+  own on the main thread. `prepare()` creates the device eagerly and returns a `RenderStatus`. It
+  does not log. The CLI logs from it, so it can say which device is used before any input.
 - **Host first.** `develop` plans on the host (`planFor`) before it calls the device. Settings the
   plan rejects, and files that do not decode (the caller decodes), fail the input on either
   device, and are never logged as a GPU fallback. Only the device's own `develop` sits inside the
@@ -144,10 +145,10 @@ it is to be removed later.
   - `runExportBatch` runs items in order, continuing past failures;
   - progress is reported as `(index, count, Progress)`, cancellation comes through a
     `ProgressChannel`, and each `ExportFileResult` is handed over as its file ends.
-- **Problems are structured.** An `ExportProblem` (exists, is an input, read by the batch, written
-  earlier, sidecar unreadable, snapshot missing, other) comes with the conflicting path. **Each
-  front end words it**, so the CLI keeps "pass --overwrite to replace it" and the app keeps its
-  dialogs.
+- **Problems are structured.** An `ExportProblem` (exists, is an input, written
+  earlier, sidecar unreadable, snapshot missing, metadata unwritable, other) comes with the
+  conflicting path. **Each front end words it**, so the CLI keeps
+  "pass --overwrite to replace it" and the app keeps its dialogs.
 - **Diagnostics.** `exportPhoto` sends open, snapshot, edit, lens and metadata entries live to the
   caller's log, in the CLI's order, and collects them per file (lens entries as `lensNotices`).
   Decode entries are collected but not logged live. Device problems go to the `Renderer`'s
@@ -195,15 +196,39 @@ it is to be removed later.
 - One place decides GPU or CPU. ADR 017's rules apply to the app's exports and previews too, and
   `ARRAW_DISABLE_GPU` works everywhere. `ARRAW_PREVIEW_DEVICE=cpu` still works in the app only.
 - `src/app/ExportPaths.*` and the CLI's `extensionFor`, `pathKey` and `sameFileIn` move to core.
-  `cli::passesFilter` becomes `passesMarksFilter` in `MarksFilter.h`. The CLI's private
+  `arraw::passesMarksFilter` is in core (`MarksFilter.h`); `cli::passesFilter` stays as a thin CLI
+  wrapper (`src/cli/ShotInputs.h`). The CLI's private
   `ExportRequest` is renamed `ExportArguments`.
 - `gpuUsedByDefault()` moves from `GpuContext.h` to `RenderDevice.h`.
 - `PreviewRenderer` and `ExportQueue` take a `DevicePolicy` and a `RenderDeviceFactory` instead of
-  `Device`, `AppSettings` and `GpuContextFactory`. Tests build a factory over the test backend with
-  `allowSoftware`. `createAppGpuContext` is replaced by `appDevicePolicy`/`appDeviceFactory`.
+  `Device`, `AppSettings` and `GpuContextFactory`. `ExportQueue` also takes a `LensDatabaseSource`,
+  a `DeviceEnvironment`, `onProgress` and `onFinished` (`src/app/ExportQueue.h`).
+  Tests build a factory over the test backend with `allowSoftware`. `createAppGpuContext` is
+  replaced by `appDevicePolicy`/`appDeviceFactory`.
 - The CLI's device options (`--device`, `--gpu-backend`, `--allow-software`, the usage error under
   the switch, the application kind) live in `src/cli/DeviceChoice.h`.
-- Possible behaviour changes in the app, decided by the user in the plan's open questions: a
-  shot's companions are protected from a batch export, and an unreadable sidecar fails the file.
+- Behaviour changes in the app (user's answers): a shot's companions are protected from a batch
+  export, and an unreadable sidecar fails the file.
 - New behaviour comes from adding a field or a step to the batch, not from a fourth loop.
 - `gpuContextOf` is the one `dynamic_cast`. It goes away with §4's end state.
+
+## Amendments (2026-12-19)
+
+Sources are named per bullet. Where a bullet differs from a section above, the bullet wins (it
+matches the code).
+
+- **A shot's companions are protected** from a batch export, in the app too (user's answer).
+- **An unreadable sidecar fails the file everywhere**, the app included (`SidecarUnreadable`;
+  user's answer).
+- **Python is not in this round.** Roadmap (b) stays open for it (review finding 19).
+- **`ARRAW_PREVIEW_DEVICE=cpu`** is a deprecated alias read in `src/app` only;
+  `ARRAW_DISABLE_GPU` works in every front end (architect's decision, plan, "Review resolution").
+- **Signature changes as built:**
+  - §5, problems: `ExportProblem` is None, DestinationExists, DestinationIsInput,
+    DestinationWrittenEarlier, SidecarUnreadable, SnapshotMissing, MetadataUnwritable and Other
+    (`include/ExportBatch.h`). There is no "read by the batch" value, and MetadataUnwritable
+    is added. `preflightExports` reports a `PreflightState`: Ready, Exists, IsInput or Duplicate.
+  - §4: `Renderer::prepare()` returns a `RenderStatus` (`include/Renderer.h`) and does not log;
+    the CLI logs from it.
+  - `Renderer::develop` takes a `subject` path, and the observer is called as
+    `(const DeviceProblem&, const std::filesystem::path& subject)`.
