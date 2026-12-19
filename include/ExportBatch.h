@@ -170,7 +170,8 @@ enum class ExportProblem {
 
 /// @brief What became of one photograph's export.
 struct ExportFileResult {
-    /// @brief Position of the item in its batch; 0 from ::arraw::exportPhoto.
+    /// @brief Position of the item in the caller's items (of its first occurrence, when the
+    /// input is repeated); 0 from ::arraw::exportPhoto.
     std::size_t index = 0;
 
     /// @brief File the photograph was read from.
@@ -230,11 +231,87 @@ struct ExportFileResult {
 /// @param renderer Renders it; it belongs to the calling thread.
 /// @param log Where the diagnostics go as they happen.
 /// @param progress Channel for progress and cancellation, or null for none.
-/// @return How it ended. Never throws: a failure is the result's status, and a cancellation is
-/// ::arraw::ExportStatus::Cancelled with no file written.
+/// @return How it ended. Nothing is thrown: a failure is the result's status, and a cancellation
+/// is ::arraw::ExportStatus::Cancelled with no file written.
 [[nodiscard]] ExportFileResult exportPhoto(const ExportItem& item, const ExportSpec& spec,
                                            Renderer& renderer,
                                            DiagnosticLog& log = discardedDiagnostics(),
                                            ProgressChannel* progress = nullptr);
+
+/// @brief What a batch tells its caller as it goes.
+struct ExportBatchCallbacks {
+    /// @brief Report of the progress of the file being exported, which may be empty.
+    ///
+    /// Called with the file's position among the batch's distinct photographs (not the position
+    /// among the caller's items, which ::arraw::ExportFileResult::index gives), how many distinct
+    /// photographs there are, and how far the file has got. Only files that are rendered report;
+    /// one that is filtered out, skipped or refused does not. A file reports its decode from 0 to
+    /// 1 and then its render from 0 to 1, so the fraction is not monotonic within a file. An
+    /// exception thrown from it fails the file being exported.
+    std::function<void(std::size_t index, std::size_t count, const Progress& progress)> onProgress;
+
+    /// @brief Report of each file's result as the file ends, in order, which may be empty.
+    ///
+    /// Also called for every file left unexported by a cancellation. An exception thrown from it
+    /// propagates out of the batch.
+    std::function<void(const ExportFileResult& result)> onFile;
+};
+
+/// @brief What a batch came to.
+struct ExportBatchResult {
+    /// @brief One result per distinct photograph, in order; each result's
+    /// ::arraw::ExportFileResult::index is the position of its item among the caller's items,
+    /// which is the position in this list when no input is repeated.
+    std::vector<ExportFileResult> files;
+
+    /// @brief Count of files that were written.
+    std::size_t written = 0;
+
+    /// @brief Count of files left as they were.
+    std::size_t skipped = 0;
+
+    /// @brief Count of photographs whose marks did not pass the filter.
+    std::size_t filteredOut = 0;
+
+    /// @brief Count of files that failed.
+    std::size_t failed = 0;
+
+    /// @brief Count of files left unexported by a cancellation.
+    std::size_t cancelled = 0;
+};
+
+/// @brief Exports a list of photographs, one after another.
+///
+/// A photograph given twice (by the file it names, links resolved) is exported once, the first
+/// time. Every input and companion is protected: a destination that is one fails its file under
+/// every policy. Each item in turn is first tested against `spec.filter` by the marks of its
+/// document or sidecar (read alone, so a filtered-out photograph is never opened); named, as
+/// ::arraw::preflightExports names it; checked against the inputs, the files this batch has
+/// written so far and the file system; and then exported by ::arraw::exportPhoto to exactly the
+/// path checked. A file that fails does not stop the others. A destination that an earlier file
+/// failed to write is not "written earlier".
+///
+/// A destination that an earlier file of the batch wrote is never replaced, whatever
+/// `spec.collisions` says: the file fails with ::arraw::ExportProblem::DestinationWrittenEarlier,
+/// or is skipped with it under CollisionPolicy::Skip. The policy decides only about files that
+/// were there before the batch. Files are compared as the command line does: links resolved, letter
+/// case kept, and the file system asked where the path exists.
+///
+/// The batch is cancelled between files only: when @p progress is cancelled the file in progress
+/// finishes, and every file after it is left as ::arraw::ExportStatus::Cancelled, with nothing
+/// more written.
+/// @param items Photographs to export.
+/// @param spec What to do with each.
+/// @param renderer Renders them; it belongs to the calling thread.
+/// @param callbacks What to tell the caller as the batch goes.
+/// @param log Where the diagnostics go as they happen.
+/// @param progress Channel to cancel the batch by, or null for none; its own callback is not
+/// called, as ::arraw::ExportBatchCallbacks::onProgress carries the progress.
+/// @return The results and counts. Exceptions thrown by @p callbacks.onFile propagate.
+[[nodiscard]] ExportBatchResult runExportBatch(std::span<const ExportItem> items,
+                                               const ExportSpec& spec, Renderer& renderer,
+                                               const ExportBatchCallbacks& callbacks = {},
+                                               DiagnosticLog& log = discardedDiagnostics(),
+                                               ProgressChannel* progress = nullptr);
 
 } // namespace arraw

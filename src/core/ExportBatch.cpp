@@ -1,3 +1,5 @@
+#include "PathKeys.h"
+
 #include <ExportBatch.h>
 #include <ImageImport.h>
 
@@ -5,6 +7,7 @@
 #include <exception>
 #include <stdexcept>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
 namespace arraw {
@@ -78,6 +81,37 @@ public:
     /// @brief Snapshot entries the sidecar holds that cannot be read.
     std::size_t unreadableSnapshots;
 };
+
+/// @brief Tests a photograph's marks against the filter, never throwing.
+/// @param item Photograph to test.
+/// @param spec Gives the filter.
+/// @return Nothing when the photograph is wanted; else a result with the status set: filtered
+/// out, or failed when its marks cannot be read.
+std::optional<ExportFileResult> unwanted(const ExportItem& item, const ExportSpec& spec) {
+    ExportFileResult result{.input = item.input};
+    try {
+        const bool passes = item.document
+                                ? spec.filter.matches(item.document->photo.marks())
+                                : passesMarksFilter(spec.filter, item.input, spec.useSidecars);
+        if (passes) {
+            return std::nullopt;
+        }
+        result.status = ExportStatus::FilteredOut;
+    } catch (const std::exception& problem) {
+        result.status = ExportStatus::Failed;
+        result.problem = ExportProblem::SidecarUnreadable;
+        result.error = problem.what();
+    }
+    return result;
+}
+
+/// @brief Tells whether the file system holds something at a path; a link, dangling or not, and
+///        a path that cannot be checked count as holding it.
+bool occupied(const std::filesystem::path& path) {
+    std::error_code error;
+    return std::filesystem::symlink_status(path, error).type() !=
+           std::filesystem::file_type::not_found;
+}
 
 } // namespace
 
@@ -208,6 +242,132 @@ ExportFileResult exportPhoto(const ExportItem& item, const ExportSpec& spec, Ren
     }
     result.warnings = describeAll(general.kept);
     return result;
+}
+
+ExportBatchResult runExportBatch(std::span<const ExportItem> items, const ExportSpec& spec,
+                                 Renderer& renderer, const ExportBatchCallbacks& callbacks,
+                                 DiagnosticLog& log, ProgressChannel* progress) {
+    // Each photograph once, the first time, remembering where the caller had it.
+    std::vector<ExportItem> distinct;
+    std::vector<std::size_t> positions;
+    {
+        FilesByKey seen;
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            if (seen.emplace(pathKey(items[i].input), items[i].input).second) {
+                distinct.push_back(items[i]);
+                positions.push_back(i);
+            }
+        }
+    }
+
+    ExportBatchResult batch;
+    batch.files.reserve(distinct.size());
+
+    // Names, and the inputs and companions no destination may be; the rest of what preflight says
+    // is decided at each item's turn.
+    std::vector<PreflightEntry> named;
+    try {
+        named = preflightExports(distinct, spec.naming);
+    } catch (const std::exception& problem) {
+        for (std::size_t i = 0; i < distinct.size(); ++i) {
+            batch.files.push_back({.index = positions[i],
+                                   .input = distinct[i].input,
+                                   .status = ExportStatus::Failed,
+                                   .problem = ExportProblem::Other,
+                                   .error = problem.what()});
+            ++batch.failed;
+            if (callbacks.onFile) {
+                callbacks.onFile(batch.files.back());
+            }
+        }
+        return batch;
+    }
+    // The file exported is the file checked: the item carries the name the batch settled on.
+    for (std::size_t i = 0; i < distinct.size(); ++i) {
+        distinct[i].destination = named[i].destination;
+    }
+
+    FilesByKey written;
+    bool stopped = false;
+    for (std::size_t i = 0; i < distinct.size(); ++i) {
+        const ExportItem& item = distinct[i];
+        const PreflightEntry& entry = named[i];
+        ExportFileResult result{
+            .index = positions[i], .input = item.input, .destination = entry.destination};
+        stopped = stopped || (progress != nullptr && progress->cancelled());
+
+        std::optional<ExportFileResult> rejected;
+        if (stopped) {
+            result.status = ExportStatus::Cancelled;
+        } else if (spec.filter.isActive() && (rejected = unwanted(item, spec))) {
+            result.status = rejected->status;
+            result.problem = rejected->problem;
+            result.error = std::move(rejected->error);
+        } else if (entry.state == PreflightState::IsInput) {
+            // TODO(A13): a companion destination is a skip in the app (open question 1); decide
+            // whether core returns Skipped and the command line maps it to a failure.
+            result.status = ExportStatus::Failed;
+            result.problem = ExportProblem::DestinationIsInput;
+            result.conflict = entry.conflict;
+            result.error = entry.destination.string() + " is an input of the batch";
+        } else if (const auto earlier = sameFileIn(entry.destination, written)) {
+            // Never replaced, whatever the policy: the earlier file is this batch's own work.
+            result.problem = ExportProblem::DestinationWrittenEarlier;
+            result.conflict = *earlier;
+            if (spec.collisions == CollisionPolicy::Skip) {
+                result.status = ExportStatus::Skipped;
+            } else {
+                result.status = ExportStatus::Failed;
+                result.error =
+                    entry.destination.string() + " was written by an earlier file of the batch";
+            }
+        } else if (occupied(entry.destination) && spec.collisions != CollisionPolicy::Overwrite) {
+            result.problem = ExportProblem::DestinationExists;
+            result.conflict = entry.destination;
+            if (spec.collisions == CollisionPolicy::Skip) {
+                result.status = ExportStatus::Skipped;
+            } else {
+                result.status = ExportStatus::Failed;
+                result.error = entry.destination.string() + " exists already";
+            }
+        } else {
+            // The file's own channel only reports; the batch is cancelled between files.
+            ProgressChannel channel([&](const Progress& report) {
+                if (callbacks.onProgress) {
+                    callbacks.onProgress(i, distinct.size(), report);
+                }
+            });
+            result = exportPhoto(item, spec, renderer, log, &channel);
+            result.index = positions[i];
+            if (result.status == ExportStatus::Written) {
+                written.emplace(pathKey(result.destination), item.input);
+            }
+        }
+
+        stopped = stopped || result.status == ExportStatus::Cancelled;
+        switch (result.status) {
+        case ExportStatus::Written:
+            ++batch.written;
+            break;
+        case ExportStatus::Skipped:
+            ++batch.skipped;
+            break;
+        case ExportStatus::FilteredOut:
+            ++batch.filteredOut;
+            break;
+        case ExportStatus::Failed:
+            ++batch.failed;
+            break;
+        case ExportStatus::Cancelled:
+            ++batch.cancelled;
+            break;
+        }
+        batch.files.push_back(std::move(result));
+        if (callbacks.onFile) {
+            callbacks.onFile(batch.files.back());
+        }
+    }
+    return batch;
 }
 
 } // namespace arraw

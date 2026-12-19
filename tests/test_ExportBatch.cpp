@@ -12,6 +12,7 @@
 #include <ImageExport.h>
 #include <ImageImport.h>
 #include <LensResolution.h>
+#include <MarksFilter.h>
 #include <Photo.h>
 #include <Progress.h>
 #include <Renderer.h>
@@ -28,6 +29,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -486,4 +488,478 @@ TEST_CASE("The spec of export settings carries what the dialog chose", "[export]
     CHECK(spec.naming.format == ImageFileFormat::Tiff);
     CHECK(spec.useSidecars);
     CHECK(spec.collisions == CollisionPolicy::Refuse);
+}
+
+namespace {
+
+/// @brief A folder holding copies of one DNG under several names.
+struct Shoot {
+    /// @brief Folder of the photographs and, by default, of their exports.
+    test::TempDir directory;
+
+    /// @brief Makes a photograph.
+    /// @param name File name.
+    /// @param rating Rating to give it in a sidecar; a photograph with 0 has none.
+    /// @return Its path.
+    fs::path photo(const std::string& name, int rating = 0) const {
+        const fs::path path = directory.file(name);
+        fs::copy_file(test::fixture("linear-32x24-neutral.dng"), path);
+        if (rating != 0) {
+            EditSession session(openDocument(path));
+            session.setMarks({.rating = rating});
+        }
+        return path;
+    }
+
+    /// @brief Makes an item that is named by the spec.
+    static ExportItem item(const fs::path& path) {
+        return {.input = path};
+    }
+};
+
+/// @brief A spec naming files in a folder, refusing what is in the way.
+ExportSpec batchSpec(const fs::path& folder) {
+    ExportSpec spec = pngSpec();
+    spec.naming = {.folder = folder, .format = ImageFileFormat::Png};
+    return spec;
+}
+
+/// @brief Counts the files in a folder.
+std::size_t filesIn(const fs::path& folder) {
+    return static_cast<std::size_t>(std::ranges::distance(fs::directory_iterator(folder)));
+}
+
+} // namespace
+
+TEST_CASE("A batch continues past a failing file and reports each one", "[export][batch]") {
+    const Shoot shoot;
+    const test::TempDir out;
+    const std::vector<ExportItem> items{Shoot::item(shoot.photo("a.dng")),
+                                        Shoot::item(shoot.directory.file("absent.dng")),
+                                        Shoot::item(shoot.photo("c.dng"))};
+    Renderer renderer = cpuRenderer();
+    std::vector<std::size_t> told;
+    const ExportBatchResult batch = runExportBatch(
+        items, batchSpec(out.path()), renderer,
+        {.onFile = [&](const ExportFileResult& file) { told.push_back(file.index); }});
+    REQUIRE(batch.files.size() == 3);
+    CHECK(batch.files[0].status == ExportStatus::Written);
+    CHECK(batch.files[1].status == ExportStatus::Failed);
+    CHECK(batch.files[1].problem == ExportProblem::Other);
+    CHECK(batch.files[2].status == ExportStatus::Written);
+    CHECK(batch.written == 2);
+    CHECK(batch.failed == 1);
+    CHECK(told == std::vector<std::size_t>{0, 1, 2});
+    CHECK(fs::exists(out.file("a.png")));
+    CHECK(fs::exists(out.file("c.png")));
+}
+
+TEST_CASE("A destination is refused only once an earlier file has really written it",
+          "[export][batch]") {
+    const Shoot shoot;
+    const test::TempDir out;
+    const fs::path destination = out.file("one.png");
+    Renderer renderer = cpuRenderer();
+    const ExportSpec spec = batchSpec(out.path());
+
+    SECTION("an earlier file that failed leaves the destination free") {
+        const std::vector<ExportItem> items{
+            {.input = shoot.directory.file("absent.dng"), .destination = destination},
+            {.input = shoot.photo("b.dng"), .destination = destination}};
+        const ExportBatchResult batch = runExportBatch(items, spec, renderer);
+        CHECK(batch.files[0].status == ExportStatus::Failed);
+        CHECK(batch.files[1].status == ExportStatus::Written);
+    }
+    SECTION("an earlier file that was written takes it") {
+        const fs::path first = shoot.photo("a.dng");
+        const std::vector<ExportItem> items{
+            {.input = first, .destination = destination},
+            {.input = shoot.photo("b.dng"), .destination = destination}};
+        const ExportBatchResult batch = runExportBatch(items, spec, renderer);
+        CHECK(batch.files[0].status == ExportStatus::Written);
+        CHECK(batch.files[1].status == ExportStatus::Failed);
+        CHECK(batch.files[1].problem == ExportProblem::DestinationWrittenEarlier);
+        CHECK(batch.files[1].conflict == first);
+    }
+}
+
+TEST_CASE("Skip and Overwrite apply to existing files; Refuse fails them", "[export][batch]") {
+    const Shoot shoot;
+    const test::TempDir out;
+    const std::vector<ExportItem> items{Shoot::item(shoot.photo("a.dng"))};
+    const fs::path existing = out.file("a.png");
+    std::ofstream(existing) << "old";
+    Renderer renderer = cpuRenderer();
+    ExportSpec spec = batchSpec(out.path());
+
+    SECTION("Refuse") {
+        spec.collisions = CollisionPolicy::Refuse;
+        const ExportBatchResult batch = runExportBatch(items, spec, renderer);
+        CHECK(batch.files[0].status == ExportStatus::Failed);
+        CHECK(batch.files[0].problem == ExportProblem::DestinationExists);
+        CHECK(batch.failed == 1);
+        CHECK(bytesOf(existing) == "old");
+    }
+    SECTION("Skip") {
+        spec.collisions = CollisionPolicy::Skip;
+        const ExportBatchResult batch = runExportBatch(items, spec, renderer);
+        CHECK(batch.files[0].status == ExportStatus::Skipped);
+        CHECK(batch.files[0].problem == ExportProblem::DestinationExists);
+        CHECK(batch.skipped == 1);
+        CHECK(bytesOf(existing) == "old");
+    }
+    SECTION("Overwrite") {
+        spec.collisions = CollisionPolicy::Overwrite;
+        const ExportBatchResult batch = runExportBatch(items, spec, renderer);
+        CHECK(batch.files[0].status == ExportStatus::Written);
+        CHECK(batch.written == 1);
+        CHECK(bytesOf(existing) != "old");
+    }
+}
+
+TEST_CASE("A destination that is an input or a companion is refused under every policy",
+          "[export][batch]") {
+    const Shoot shoot;
+    Renderer renderer = cpuRenderer();
+    const fs::path photo = shoot.photo("a.dng");
+    const fs::path companion = shoot.directory.file("a.png");
+    std::ofstream(companion) << "camera";
+
+    for (const CollisionPolicy policy :
+         {CollisionPolicy::Refuse, CollisionPolicy::Skip, CollisionPolicy::Overwrite}) {
+        CAPTURE(static_cast<int>(policy));
+        ExportSpec spec = pngSpec();
+        spec.naming.format = ImageFileFormat::Png;
+        spec.collisions = policy;
+
+        SECTION("a companion") {
+            // Named beside the photograph: `a.png` is the camera's own file.
+            const std::vector<ExportItem> items{{.input = photo, .companions = {companion}}};
+            const ExportBatchResult batch = runExportBatch(items, spec, renderer);
+            CHECK(batch.files[0].status == ExportStatus::Failed);
+            CHECK(batch.files[0].problem == ExportProblem::DestinationIsInput);
+            CHECK(batch.files[0].conflict == companion);
+            CHECK(bytesOf(companion) == "camera");
+        }
+        SECTION("an input") {
+            const std::vector<ExportItem> items{{.input = photo, .destination = photo}};
+            const ExportBatchResult batch = runExportBatch(items, spec, renderer);
+            CHECK(batch.files[0].status == ExportStatus::Failed);
+            CHECK(batch.files[0].problem == ExportProblem::DestinationIsInput);
+            CHECK(fs::file_size(photo) > 0);
+        }
+    }
+}
+
+TEST_CASE("A filtered-out file is neither opened nor counted as a failure", "[export][batch]") {
+    const Shoot shoot;
+    const test::TempDir out;
+    const std::vector<ExportItem> items{
+        // Not there: opening it would fail, so a filtered-out result shows it was not opened.
+        Shoot::item(shoot.directory.file("absent.dng")), Shoot::item(shoot.photo("good.dng", 4)),
+        Shoot::item(shoot.photo("plain.dng"))};
+    ExportSpec spec = batchSpec(out.path());
+    spec.filter.minRating = 3;
+    Renderer renderer = cpuRenderer();
+    const ExportBatchResult batch = runExportBatch(items, spec, renderer);
+    CHECK(batch.files[0].status == ExportStatus::FilteredOut);
+    CHECK(batch.files[1].status == ExportStatus::Written);
+    CHECK(batch.files[2].status == ExportStatus::FilteredOut);
+    CHECK(batch.filteredOut == 2);
+    CHECK(batch.failed == 0);
+    CHECK(filesIn(out.path()) == 1);
+}
+
+TEST_CASE("A repeated input is exported once", "[export][batch]") {
+    const Shoot shoot;
+    const test::TempDir out;
+    const fs::path photo = shoot.photo("a.dng");
+    const std::vector<ExportItem> items{Shoot::item(photo), Shoot::item(photo),
+                                        Shoot::item(shoot.directory.path() / "." / "a.dng")};
+    Renderer renderer = cpuRenderer();
+    const ExportBatchResult batch = runExportBatch(items, batchSpec(out.path()), renderer);
+    CHECK(batch.files.size() == 1);
+    CHECK(batch.written == 1);
+    CHECK(filesIn(out.path()) == 1);
+}
+
+TEST_CASE("Progress covers every file in order, and the last report is the end",
+          "[export][batch]") {
+    const Shoot shoot;
+    const test::TempDir out;
+    const std::vector<ExportItem> items{Shoot::item(shoot.photo("a.dng")),
+                                        Shoot::item(shoot.photo("b.dng")),
+                                        Shoot::item(shoot.photo("c.dng"))};
+    struct Report {
+        std::size_t index;
+        std::size_t count;
+        double fraction;
+    };
+    std::vector<Report> reports;
+    std::vector<std::size_t> told;
+    std::size_t reportsWhenFileTold = 0;
+    Renderer renderer = cpuRenderer();
+    const ExportBatchResult batch =
+        runExportBatch(items, batchSpec(out.path()), renderer,
+                       {.onProgress =
+                            [&](std::size_t index, std::size_t count, const Progress& progress) {
+                                reports.push_back({index, count, progress.fraction});
+                            },
+                        .onFile =
+                            [&](const ExportFileResult& file) {
+                                told.push_back(file.index);
+                                // A file's reports all come before it is told.
+                                if (file.index == 0) {
+                                    reportsWhenFileTold = reports.size();
+                                }
+                            }});
+    REQUIRE(batch.written == 3);
+    REQUIRE_FALSE(reports.empty());
+    CHECK(told == std::vector<std::size_t>{0, 1, 2});
+    CHECK(std::ranges::is_sorted(reports, {}, &Report::index));
+    for (const Report& report : reports) {
+        CHECK(report.count == 3);
+        CHECK(report.index < 3);
+    }
+    CHECK(std::ranges::all_of(reports, [&](const Report& report) {
+        return report.index != 0 || &report < reports.data() + reportsWhenFileTold;
+    }));
+    CHECK(reports.back().index == 2);
+    CHECK(reports.back().fraction == 1.0);
+}
+
+TEST_CASE("Cancelling between files leaves the rest Cancelled and writes nothing more",
+          "[export][batch]") {
+    const Shoot shoot;
+    const test::TempDir out;
+    const std::vector<ExportItem> items{Shoot::item(shoot.photo("a.dng")),
+                                        Shoot::item(shoot.photo("b.dng")),
+                                        Shoot::item(shoot.photo("c.dng"))};
+    ProgressChannel channel;
+    std::vector<ExportStatus> told;
+    Renderer renderer = cpuRenderer();
+    const ExportBatchResult batch = runExportBatch(items, batchSpec(out.path()), renderer,
+                                                   {.onFile =
+                                                        [&](const ExportFileResult& file) {
+                                                            told.push_back(file.status);
+                                                            if (file.index == 0) {
+                                                                channel.cancel();
+                                                            }
+                                                        }},
+                                                   discardedDiagnostics(), &channel);
+    REQUIRE(batch.files.size() == 3);
+    CHECK(batch.files[0].status == ExportStatus::Written);
+    CHECK(batch.files[1].status == ExportStatus::Cancelled);
+    CHECK(batch.files[2].status == ExportStatus::Cancelled);
+    CHECK(batch.written == 1);
+    CHECK(batch.cancelled == 2);
+    CHECK(told.size() == 3);
+    CHECK(filesIn(out.path()) == 1);
+}
+
+TEST_CASE("Cancelling during a file lets it finish and leaves the rest Cancelled",
+          "[export][batch]") {
+    const Shoot shoot;
+    const test::TempDir out;
+    const std::vector<ExportItem> items{Shoot::item(shoot.photo("a.dng")),
+                                        Shoot::item(shoot.photo("b.dng")),
+                                        Shoot::item(shoot.photo("c.dng"))};
+    ProgressChannel channel;
+    std::vector<ExportStatus> told;
+    Renderer renderer = cpuRenderer();
+    const ExportBatchResult batch = runExportBatch(
+        items, batchSpec(out.path()), renderer,
+        {.onProgress = [&](std::size_t, std::size_t, const Progress&) { channel.cancel(); },
+         .onFile = [&](const ExportFileResult& file) { told.push_back(file.status); }},
+        discardedDiagnostics(), &channel);
+    REQUIRE(batch.files.size() == 3);
+    CHECK(batch.files[0].status == ExportStatus::Written);
+    CHECK(batch.files[1].status == ExportStatus::Cancelled);
+    CHECK(batch.files[2].status == ExportStatus::Cancelled);
+    CHECK(told.size() == 3);
+    CHECK(filesIn(out.path()) == 1);
+}
+
+TEST_CASE("Two inputs of one name are both written, numbered, and the first is kept",
+          "[export][batch]") {
+    const test::TempDir directory;
+    const test::TempDir out;
+    fs::create_directories(directory.file("a"));
+    fs::create_directories(directory.file("b"));
+    const fs::path first = directory.file("a/IMG.dng");
+    const fs::path second = directory.file("b/IMG.dng");
+    fs::copy_file(test::fixture("linear-32x24-neutral.dng"), first);
+    fs::copy_file(test::fixture("linear-32x24-neutral.dng"), second);
+    ExportSpec spec = batchSpec(out.path());
+    spec.naming.duplicates = DuplicateNames::Number;
+    Renderer renderer = cpuRenderer();
+    const ExportBatchResult batch =
+        runExportBatch(std::vector{Shoot::item(first), Shoot::item(second)}, spec, renderer);
+    CHECK(batch.written == 2);
+    CHECK(batch.files[0].destination == out.file("IMG.png"));
+    CHECK(batch.files[1].destination == out.file("IMG_2.png"));
+    CHECK(fs::exists(out.file("IMG.png")));
+    CHECK(fs::exists(out.file("IMG_2.png")));
+    CHECK(filesIn(out.path()) == 2);
+}
+
+TEST_CASE("A PNG exported to its own folder never replaces the input", "[export][batch]") {
+    const test::TempDir directory;
+    const fs::path input = directory.file("pic.png");
+    QImage image(8, 6, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    REQUIRE(image.save(QString::fromStdString(input.string())));
+    const std::string before = bytesOf(input);
+    const auto stamp = fs::last_write_time(input);
+    Renderer renderer = cpuRenderer();
+
+    for (const CollisionPolicy policy :
+         {CollisionPolicy::Refuse, CollisionPolicy::Skip, CollisionPolicy::Overwrite}) {
+        CAPTURE(static_cast<int>(policy));
+        ExportSpec spec = pngSpec();
+        spec.naming.format = ImageFileFormat::Png;
+        spec.collisions = policy;
+        const ExportBatchResult batch =
+            runExportBatch(std::vector{Shoot::item(input)}, spec, renderer);
+        REQUIRE(batch.files.size() == 1);
+        // Numbered clear of the input, so the input is untouched and a new file is written.
+        CHECK(batch.files[0].destination != input);
+        CHECK(bytesOf(input) == before);
+        CHECK(fs::last_write_time(input) == stamp);
+    }
+}
+
+TEST_CASE("A destination written earlier is never replaced, under any policy", "[export][batch]") {
+    const Shoot shoot;
+    const test::TempDir out;
+    const fs::path destination = out.file("one.png");
+    const fs::path first = shoot.photo("a.dng");
+    const std::vector<ExportItem> items{
+        {.input = first, .destination = destination},
+        {.input = shoot.photo("b.dng"), .destination = destination}};
+    Renderer renderer = cpuRenderer();
+    ExportSpec spec = batchSpec(out.path());
+
+    SECTION("Refuse") {
+        spec.collisions = CollisionPolicy::Refuse;
+        const ExportBatchResult batch = runExportBatch(items, spec, renderer);
+        CHECK(batch.files[1].status == ExportStatus::Failed);
+        CHECK(batch.files[1].problem == ExportProblem::DestinationWrittenEarlier);
+    }
+    SECTION("Overwrite") {
+        spec.collisions = CollisionPolicy::Overwrite;
+        const ExportBatchResult batch = runExportBatch(items, spec, renderer);
+        CHECK(batch.files[1].status == ExportStatus::Failed);
+        CHECK(batch.files[1].problem == ExportProblem::DestinationWrittenEarlier);
+        CHECK(batch.files[1].conflict == first);
+    }
+    SECTION("Skip") {
+        spec.collisions = CollisionPolicy::Skip;
+        const ExportBatchResult batch = runExportBatch(items, spec, renderer);
+        CHECK(batch.files[1].status == ExportStatus::Skipped);
+        CHECK(batch.files[1].problem == ExportProblem::DestinationWrittenEarlier);
+        CHECK(batch.skipped == 1);
+    }
+}
+
+TEST_CASE("Destinations that differ only in letter case are both written where the file system "
+          "tells them apart",
+          "[export][batch]") {
+    const Shoot shoot;
+    const test::TempDir out;
+    {
+        std::ofstream(out.file("probe.x")) << "x";
+        if (fs::exists(out.file("PROBE.X"))) {
+            SKIP("the file system ignores letter case");
+        }
+        fs::remove(out.file("probe.x"));
+    }
+    const std::vector<ExportItem> items{
+        {.input = shoot.photo("a.dng"), .destination = out.file("IMG.png")},
+        {.input = shoot.photo("b.dng"), .destination = out.file("img.png")}};
+    Renderer renderer = cpuRenderer();
+    const ExportBatchResult batch = runExportBatch(items, batchSpec(out.path()), renderer);
+    CHECK(batch.written == 2);
+    CHECK(filesIn(out.path()) == 2);
+}
+
+TEST_CASE("A filter on a photograph whose sidecar cannot be read fails it", "[export][batch]") {
+    const test::TempDir directory;
+    const test::TempDir out;
+    const fs::path photo = directory.file("frame.dng");
+    fs::copy_file(test::fixture("linear-32x24-neutral.dng"), photo);
+    std::ofstream(directory.file("frame.xmp")) << "this is not xml <<<";
+    ExportSpec spec = batchSpec(out.path());
+    spec.filter.minRating = 1;
+    Renderer renderer = cpuRenderer();
+    const ExportBatchResult batch = runExportBatch(std::vector{Shoot::item(photo)}, spec, renderer);
+    REQUIRE(batch.files.size() == 1);
+    CHECK(batch.files[0].status == ExportStatus::Failed);
+    CHECK(batch.files[0].problem == ExportProblem::SidecarUnreadable);
+    CHECK(batch.failed == 1);
+    CHECK(filesIn(out.path()) == 0);
+}
+
+TEST_CASE("A filter uses the marks of the item's document, not the sidecar's", "[export][batch]") {
+    const Shoot shoot;
+    const test::TempDir out;
+    // The sidecar says rating 4; the document the caller holds says none.
+    const fs::path photo = shoot.photo("a.dng", 4);
+    OpenDocument document = openDocument(photo);
+    document.photo = document.photo.with(PhotoMarks{.rating = 0});
+    ExportSpec spec = batchSpec(out.path());
+    spec.filter.minRating = 3;
+    Renderer renderer = cpuRenderer();
+    const ExportBatchResult batch = runExportBatch(
+        std::vector<ExportItem>{{.input = photo, .document = document}}, spec, renderer);
+    CHECK(batch.files[0].status == ExportStatus::FilteredOut);
+    CHECK(filesIn(out.path()) == 0);
+}
+
+TEST_CASE("Only rendered files report progress", "[export][batch]") {
+    const Shoot shoot;
+    const test::TempDir out;
+    std::ofstream(out.file("b.png")) << "old";
+    const std::vector<ExportItem> items{Shoot::item(shoot.photo("a.dng", 1)),
+                                        Shoot::item(shoot.photo("b.dng", 4)),
+                                        Shoot::item(shoot.photo("c.dng", 4))};
+    ExportSpec spec = batchSpec(out.path());
+    spec.filter.minRating = 3;
+    spec.collisions = CollisionPolicy::Skip;
+    std::vector<std::size_t> reported;
+    Renderer renderer = cpuRenderer();
+    const ExportBatchResult batch = runExportBatch(
+        items, spec, renderer, {.onProgress = [&](std::size_t index, std::size_t, const Progress&) {
+            reported.push_back(index);
+        }});
+    CHECK(batch.files[0].status == ExportStatus::FilteredOut);
+    CHECK(batch.files[1].status == ExportStatus::Skipped);
+    CHECK(batch.files[2].status == ExportStatus::Written);
+    REQUIRE_FALSE(reported.empty());
+    CHECK(std::ranges::all_of(reported, [](std::size_t index) { return index == 2; }));
+}
+
+TEST_CASE("A result's index is the position of its first occurrence among the items",
+          "[export][batch]") {
+    const Shoot shoot;
+    const test::TempDir out;
+    const fs::path a = shoot.photo("a.dng");
+    const fs::path b = shoot.photo("b.dng");
+    const fs::path c = shoot.photo("c.dng");
+    const std::vector<ExportItem> items{Shoot::item(a), Shoot::item(a), Shoot::item(b),
+                                        Shoot::item(a), Shoot::item(c)};
+    std::vector<std::size_t> progressed;
+    Renderer renderer = cpuRenderer();
+    const ExportBatchResult batch =
+        runExportBatch(items, batchSpec(out.path()), renderer,
+                       {.onProgress = [&](std::size_t index, std::size_t count, const Progress&) {
+                           CHECK(count == 3);
+                           progressed.push_back(index);
+                       }});
+    REQUIRE(batch.files.size() == 3);
+    CHECK(batch.files[0].index == 0);
+    CHECK(batch.files[1].index == 2);
+    CHECK(batch.files[2].index == 4);
+    CHECK(batch.files[2].input == c);
+    CHECK(progressed.back() == 2);
 }

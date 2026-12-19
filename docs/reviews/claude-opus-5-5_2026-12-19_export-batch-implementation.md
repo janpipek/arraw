@@ -1504,3 +1504,230 @@ derives from `std::runtime_error`, so the inner `catch` around `exportImage` see
 rethrows it, so routing is correct. Includes, the `arraw` namespace and the Doxygen noun/verb
 briefs follow CLAUDE.md. The front ends do not change: `LensDatabaseSource` is now an alias of
 `LensDatabaseProvider`, and the only front-end use of `preflightExports` passes a folder.
+
+## A11 — runExportBatch in core (unused) (round 1)
+
+Scope: `git diff HEAD` (`include/ExportBatch.h`, `include/MarksFilter.h`,
+`src/core/ExportBatch.cpp`, `src/core/MarksFilter.cpp`, `src/cli/ShotInputs.{h,cpp}`,
+`tests/test_ExportBatch.cpp`), checked against plan step A11, the A12/A13 steps that will
+consume it, ADR 062 §5–6, the answered open questions and the A10 rounds.
+
+Findings, most severe first:
+
+1. **Under `DuplicateNames::Number` (the default) the batch checks one name and writes another,
+   so it can overwrite an earlier export or an input (high, data loss).** `runExportBatch`
+   checks `named[i].destination` from `preflightExports`, which numbers names (`IMG_2.png`) and
+   keeps clear of every input. It then calls `exportPhoto(item, ...)` with the original item. When
+   `item.destination` is empty, `exportPhoto` names the file again, without numbering
+   (`folder / suggestedPath(filename)`). Concrete cases, under every `CollisionPolicy`:
+   - `a/IMG.dng`, `b/IMG.dng` → folder `out`: preflight gives `out/IMG.png` and
+     `out/IMG_2.png`. The second item passes the checks against `IMG_2.png`, then writes
+     `out/IMG.png` over the first file's export.
+   - Input `shoot/IMG.png` exported to PNG beside itself: preflight numbers the name to
+     `shoot/IMG_2.png` because it avoids inputs, so `IsInput` is never raised. `exportPhoto`
+     then writes `shoot/IMG.png`, **the input itself**. This is the case left open in A10 round
+     3, finding 2.
+   `ExportNaming::duplicates` defaults to `Number`, and every test uses unique stems with `.dng`
+   inputs, so nothing catches this. Fix: copy the item and set
+   `destination = named[i].destination` before calling `exportPhoto`. Better still, have
+   `exportPhoto` take the resolved destination. That also removes the second copy of the naming
+   rule (A10 round 3, finding 4). Add tests for both cases.
+
+2. **`Overwrite` replaces a file this batch wrote earlier, which the CLI refuses today (high for
+   A12, behaviour change).** `blocked && spec.collisions != Overwrite` lets
+   `DestinationWrittenEarlier` through under `Overwrite`. In `ExportCommand.cpp:1198` the CLI
+   refuses "would overwrite the export of …" **even with `--overwrite`**, and A12 maps
+   `--overwrite` to `Overwrite`. The plan's own comment calls this case silent loss: "the later
+   would silently replace the earlier one's export". Options: (a) refuse `WrittenEarlier` under
+   every policy, as is done for inputs (preferred: the batch must not destroy its own output, and
+   the app's numbered names never hit it); (b) refuse it under Refuse and Overwrite but skip it
+   under Skip; (c) add a separate flag to the spec. There is no test of `WrittenEarlier` under
+   Overwrite or Skip.
+
+3. **"Written so far" is compared differently from the CLI and from preflight (medium, A12
+   behaviour change).** `writtenKey` is `lexically_normal` with ASCII case folded on every OS.
+   - On Linux, `a/IMG.dng` and `b/img.dng` exported to `-o out` name `out/IMG.png` and
+     `out/img.png`, which are two different files. The CLI writes both today, because
+     `sameFileIn` matches by exact `pathKey` or `isSameFile`. The batch refuses the second.
+   - The other way round, no links are resolved (preflight's `pathNameKey` uses
+     `weakly_canonical`). Two explicit destinations that reach one file through a symlinked
+     folder, or as a relative and an absolute path, are not caught.
+   Options: (a) keep the written map keyed by `pathKey` and use `sameFileIn` against the real
+   files once they exist, as the CLI does (they do exist once written); (b) fold case only when
+   the file system is case-insensitive. Either way, `writtenKey` and `inputKey` copy
+   `ExportNaming.cpp`'s private `lowered`/`nameKey`/`pathKey`. Move those into a private
+   `src/core` header and use them from both files.
+
+4. **Cancelling during a file contradicts A13 and is leaky (medium, design).** A11 says
+   "checks cancellation between files". A13 says a cancelled queue job lets "the file in progress
+   finish, as today". The implementation also cancels mid-file, by throwing from the per-file
+   callback, so A13 cannot keep its promise without bypassing `progress`. The mid-file path is
+   also only best-effort:
+   - the inner channel's flag is never set, so LibRaw's and the CPU rows' cancellation checks do
+     not see it, and a stop happens only at the next thinned report;
+   - `exportPhoto`'s post-develop `progress->cancelled()` reads the inner channel, which is
+     always false. A cancel after develop's final report still writes the file.
+   The header's "nothing more is written" therefore does not hold in that window. Options:
+   (a) cancel only between files, as the plan says (simplest, and it matches A13); (b) keep
+   mid-file cancel but document it as best-effort and give A13 a way to opt out; (c) give
+   `ProgressChannel` a parent link so `cancelled()` forwards (larger change, needs its own ADR
+   note).
+
+5. **Per-file progress is not monotonic, and the test does not notice (medium-low).** For a RAW
+   that is decoded, `exportPhoto` passes the channel to `loadImage` (which reports start to end,
+   up to 1.0) and then to `renderer.develop` (which reports again from its own start). As a
+   result `onProgress` for one index runs 0→1 and then 0→1 again. "Progress covers every file in
+   order, and the last report is the end" only checks that `index` is sorted and that the very
+   last report is 1.0. Options: (a) map decode to `[0, d]` and develop to `[d, 1]` in the
+   per-file callback, keyed on `ProgressStep::Decode`; (b) document that a file's fraction
+   restarts per phase. Add a test that the fraction within an index never decreases, and that
+   every file's last report is 1.0.
+
+6. **`ExportFileResult::index` does not map back to the caller's items once one is dropped
+   (medium-low, A12/A13).** After the dedupe, `index` is a position in `distinct`. A13 keys
+   `exportNames_` "by job and file". A caller that built names or rows per item can then only
+   match by `input` path, which the batch itself compares by `weakly_canonical`. Options:
+   (a) carry the original item position as well (`itemIndex`), or report the dropped repeats;
+   (b) leave the dedupe to the front ends (the CLI already does it). The `files` brief mentions
+   the problem but offers no remedy.
+
+7. **Test gaps (medium-low).** Not covered:
+   - `DuplicateNames::Number` with clashing stems (finding 1);
+   - an input/output stem clash under Number (finding 1);
+   - `WrittenEarlier` under Overwrite and Skip (finding 2);
+   - a filter whose sidecar cannot be read giving `Failed`/`SidecarUnreadable`. This is the
+     answered open question 2 and a new code path in `wanted`;
+   - a filter applied to a given `document`, which reads its marks and not the sidecar's;
+   - preflight throwing (every file `Failed`/`Other`);
+   - `onProgress` not being called for skipped, refused or filtered files.
+   "A repeated input is exported once" does not check that the result reports index 0 and the
+   first item's input. A10 round 3, finding 1 (`MetadataUnwritable` test) is still open; the
+   plan's fallback (c) was to carry it into A11, and it was not.
+
+8. **Companions are `Failed`; the answered open question 1 says the app skips them (low,
+   A13).** "A destination that is a companion of an input is skipped as 'would overwrite a
+   photograph'". The batch gives `Failed` + `DestinationIsInput`, so A13 must recount it as a
+   skip, or the app's tally and exit summary say "failed". Options: (a) leave it and note in A13
+   that the app words `DestinationIsInput` as a skip (fine for the CLI, which fails it today);
+   (b) a spec field that chooses Failed or Skipped for protected files. Decide before A13.
+
+9. **"Never throws" is not quite true (low).** An exception from `callbacks.onFile` escapes
+   `runExportBatch`. One from `onProgress` turns into a `Failed`/`Other` result for that file,
+   with no hint that the caller's own callback caused it. Options: (a) document both in the
+   briefs; (b) wrap `onFile` in try/catch.
+
+10. **Style and small points (low).**
+    - `#include <cctype>` in `ExportBatch.cpp` is unused (the case folding is hand-written).
+    - `ExportCallbacks` fields have verb briefs ("Called with …"). CLAUDE.md asks for noun
+      forms on fields, e.g. "Receiver of each file's progress …".
+    - The plan and ADR design list name the type `ExportBatchCallbacks`; the code calls it
+      `ExportCallbacks`. Either rename it, or record the change in ADR 062 (A14 amendments) now
+      so it is not lost.
+    - `wanted` reports through an out-parameter and also returns a bool. Returning
+      `std::optional<ExportFileResult>` (or the status), or inlining the filter into the loop,
+      reads more simply.
+    - `ShotInputs.cpp`: the CLI error text is byte-identical to before (core adds "; its marks
+      are unknown…", and the CLI adds "; fix the sidecar, or pass --no-sidecar"), so the CLI
+      filter tests stay unchanged, as the step promised. `passesMarksFilter` still catches only
+      `std::runtime_error`. That is as before, but `wanted` catches `std::exception`, so the CLI
+      and the batch treat a non-runtime error from `readSidecar` differently.
+
+No threading or lifetime problems: everything runs on the caller's thread, and the per-file
+`ProgressChannel` and its by-reference lambda live only for the `exportPhoto` call. `Renderer&`
+is used synchronously. Includes and the `arraw` namespace follow CLAUDE.md. No front end calls
+`runExportBatch` yet.
+
+## A11 — runExportBatch in core (unused) (round 2)
+
+Scope: `git diff HEAD` plus the untracked `src/core/PathKeys.{h,cpp}`, checked against plan step
+A11, the answered open questions, ADR 062 and round 1. Round 1 findings 1–7, 9 and most of 10 are
+resolved:
+- the item now carries the name that was checked;
+- `WrittenEarlier` is never replaced, under any policy;
+- written files are compared through the shared `pathKey`/`sameFileIn`, now in `PathKeys.h`;
+- the batch cancels only between files;
+- the non-monotonic progress is documented;
+- `index` is the caller's position;
+- the new tests cover all of the above.
+The behaviour is now in line with today's CLI loop (`ExportCommand.cpp:1150–1205`): the dedupe,
+the order of the checks, and the protection of inputs and companions.
+
+Findings, most severe first:
+
+1. **Names are reserved for files that are later filtered out or fail (medium, app-visible under
+   `Number`).** `preflightExports` runs over every distinct item before the filter. With
+   `a/IMG.dng` (filtered out) and `b/IMG.dng` (wanted) going to one folder, the only file
+   written is `IMG_2.png`, and no `IMG.png` exists. The CLI is not affected: A12 will use
+   `Refuse` naming, which gives plain names. The app's queue (A13, `Number`) will show it.
+   Options:
+   - (a) apply the filter in a first pass, before naming. The read is sidecar-only and cheap,
+     but the marks are then read before the item's turn, which differs from the plan's wording;
+   - (b) accept it and say so in the `runExportBatch` brief;
+   - (c) name lazily per item, which means numbering against what was actually written (more
+     code).
+
+2. **A dangling symlink at the destination is now refused where the CLI writes through it (low,
+   A12 behaviour change).** `occupied()` uses `symlink_status`, but the CLI uses `exists()`,
+   which follows the link. Under Refuse, a dangling link at `out/a.png` makes the CLI write the
+   link's target, while the batch fails the file with `DestinationExists`. This is arguably
+   safer, and it matches preflight's convention (A9). Record it in A12's behaviour notes, or
+   accept it explicitly. `occupied()` is also the third copy of this `symlink_status` test, after
+   `uniquePath` and `preflightExports`. It could go into `PathKeys.h`.
+
+3. **The companion TODO is still open (low, carried from round 1 finding 8).** A companion
+   destination is `Failed`/`DestinationIsInput`, but the answered open question 1 says the app
+   *skips* it. The `TODO(A13)` marks it, so it will not be lost. Note that under `Number` the
+   batch numbers names clear of inputs but not of companions: a PNG input gets `pic_2.png`, while
+   a camera `a.png` beside `a.dng` fails the file. This asymmetry may be deliberate (the CLI fails
+   it today), but A13 should decide it together with the Skipped/Failed question.
+
+4. **The sidecar error loses the CLI hint (low, A12 note).** When the filter's sidecar cannot be
+   read, `result.error` holds the core text. `cli::passesFilter` adds "; fix the sidecar, or pass
+   --no-sidecar", which A12 has to re-add when it words a `SidecarUnreadable` result, or the CLI
+   message changes. `unwanted()` catches `std::exception`, but `passesMarksFilter` converts only
+   `std::runtime_error`. This is harmless but inconsistent (round 1, 10, last bullet, still
+   open).
+
+5. **Test gaps (low).**
+   - The A10 round 3 `MetadataUnwritable` test is still missing. There is no test in
+     `tests/*.cpp`, so it carries over again. Assign it to A12 or later explicitly.
+   - Not covered: preflight throwing (every file `Failed`/`Other`, with `onFile` per file);
+     `onFile` throwing propagates; `onProgress` throwing fails only that file.
+   - "A PNG exported to its own folder never replaces the input" loops three policies in one
+     folder, but checks neither the status nor the count of written files per iteration. The
+     second iteration is a Skip of `pic_2.png`, and the third overwrites it. It proves the input
+     is safe, but would not notice a regression to `Failed`.
+   - "Progress covers every file in order…" checks only the last report. Now that the
+     non-monotonic progress is documented, add a check that each rendered file's last report is
+     1.0, so A13's per-row bar can rely on it.
+   - Two `-o`-style folder exports whose names map to one file on a case-insensitive file system
+     are tested only through the SKIP probe (Linux path). That is acceptable for CI, but the
+     Windows/macOS branch (`isSameFile`) is untested.
+
+6. **`onProgress` index and `onFile` index mean different things (low, API wart).** Progress
+   gives the position among *distinct* items, and the result gives the position among the
+   *caller's* items. Both are documented, but a caller that keys rows by one cannot match the
+   other without its own dedupe. Options:
+   - (a) pass `positions[i]` to `onProgress` too, keeping `count` as the distinct total for
+     "n of m";
+   - (b) leave it as it is (A13 dedupes up front anyway).
+
+7. **Style (low).**
+   - `src/cli/ShotInputs.cpp` still includes `<Sidecar.h>` and `<PhotoMarks.h>`, which
+     `passesFilter` no longer uses (check the rest of the file before removing them).
+   - `src/core/ExportNaming.cpp` still includes `<optional>` (and possibly `<map>` only for
+     `written`). Since the move to `PathKeys`, nothing in the file uses `std::optional`.
+   - `src/cli/ExportCommand.cpp:90/105` keeps its own `pathKey`/`sameFileIn`, now duplicated in
+     core. This is expected until A12 deletes the loop, but A12 should remove them rather than
+     keep two copies.
+   - `PathKeys.h`/`.cpp` follow CLAUDE.md: quoted private header, `arraw` namespace, noun brief
+     for the alias, verb briefs for functions. `PathKeys.cpp` includes the public
+     `<ImageExport.h>` for `isSameFile`, which is correct.
+
+No threading or lifetime problems. Everything runs on the caller's thread. The per-file
+`ProgressChannel` and its by-reference lambda (capturing `i`, `distinct` and `callbacks`) live
+only for the `exportPhoto` call. `Renderer&` is used synchronously. The outer `progress` is only
+polled, never reported to, as documented. Nothing was over-engineered: `ExportBatchCallbacks` is
+two `std::function`s, and `ExportBatchResult` is a list plus counters. The type name now matches
+the plan and the ADR. No front end calls `runExportBatch` yet, so the step makes no user-visible
+change.

@@ -1,5 +1,7 @@
 #include "MarksFilter.h"
 
+#include <Sidecar.h>
+
 #include <stdexcept>
 #include <string>
 
@@ -22,4 +24,23 @@ bool MarksFilter::matches(const PhotoMarks& marks) const {
         rejectsOnly ? marks.rating == rejectedRating : minRating <= 0 || marks.rating >= minRating;
     const bool labelWanted = labels.empty() || (marks.label && labels.contains(*marks.label));
     return ratingWanted && labelWanted;
+}
+
+bool arraw::passesMarksFilter(const MarksFilter& filter, const std::filesystem::path& photograph,
+                              bool useSidecar) {
+    if (!filter.isActive()) {
+        return true;
+    }
+    PhotoMarks marks;
+    if (useSidecar) {
+        try {
+            if (const auto contents = readSidecar(photograph)) {
+                marks = contents->marks;
+            }
+        } catch (const std::runtime_error& error) {
+            throw std::runtime_error(std::string(error.what()) +
+                                     "; its marks are unknown, so the filter cannot be applied");
+        }
+    }
+    return filter.matches(marks);
 }

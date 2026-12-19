@@ -1,5 +1,7 @@
 #include "ExportNaming.h"
 
+#include "PathKeys.h"
+
 #include <ExportBatch.h>
 
 #include <algorithm>
@@ -27,40 +29,6 @@ std::u8string lowered(std::u8string text) {
 /// Names compare in lower case on every platform: a folder may be case-insensitive.
 std::u8string nameKey(const std::filesystem::path& path) {
     return lowered(path.generic_u8string());
-}
-
-/// @brief Gives the key a path is looked up by among files: normalised, links resolved as far as
-///        they exist.
-std::filesystem::path pathKey(const std::filesystem::path& path) {
-    std::error_code error;
-    std::filesystem::path key = std::filesystem::weakly_canonical(path, error);
-    return error ? path.lexically_normal() : key;
-}
-
-using FilesByKey = std::map<std::filesystem::path, std::filesystem::path>;
-
-/// @brief Finds the file among some that a path names.
-///
-/// By key first; then, when the path exists, by asking the file system, which also sees a name
-/// that differs only in case on a case-insensitive one, or a hard link. A batch is small.
-/// @param path Path to look for.
-/// @param files The files by pathKey, each with the path to report.
-/// @return The reported path of the file @p path names, or nothing.
-std::optional<std::filesystem::path> sameFileIn(const std::filesystem::path& path,
-                                                const FilesByKey& files) {
-    if (const auto found = files.find(pathKey(path)); found != files.end()) {
-        return found->second;
-    }
-    std::error_code error;
-    if (!std::filesystem::exists(path, error)) {
-        return std::nullopt;
-    }
-    for (const auto& [key, reported] : files) {
-        if (isSameFile(path, key)) {
-            return reported;
-        }
-    }
-    return std::nullopt;
 }
 
 } // namespace
