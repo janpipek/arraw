@@ -7,7 +7,7 @@
 #include <string_view>
 #include <vector>
 
-namespace arraw::app {
+namespace arraw {
 
 /// @brief Gives the extension a format is written with, without the dot.
 /// @param format File format.
@@ -37,6 +37,9 @@ namespace arraw::app {
 /// `_3`, … so that two photographs from different folders never write the same file, and no name
 /// is a path in sources (the export never replaces a photograph). Deterministic: the first
 /// photograph of a stem keeps the plain name.
+///
+/// Limits: letter case is folded for ASCII only, Unicode normalisation is not applied, and paths
+/// are compared as text, so `/out/./x` and relative sources are not matched to the folder.
 /// @param sources Files the photographs were read from, in the order to name them.
 /// @param folder Folder to write to.
 /// @param format Format being written.
@@ -45,4 +48,21 @@ namespace arraw::app {
 targetPaths(std::span<const std::filesystem::path> sources, const std::filesystem::path& folder,
             ImageFileFormat format);
 
-} // namespace arraw::app
+/// @brief Gives a path its n-th numbered name: `<stem>_<n>.<ext>` beside it.
+///
+/// A path with no extension gives `<stem>_<n>`.
+/// @param path Path to number.
+/// @param n Number; 1 or less gives @p path itself.
+/// @return The numbered path, built from path parts so a non-ASCII name stays intact.
+[[nodiscard]] std::filesystem::path numberedPath(const std::filesystem::path& path, int n);
+
+/// @brief Gives a path no file occupies, numbering it when needed.
+/// @param path Path wanted.
+/// @return @p path if nothing exists there, else the first of `_2`, `_3`, … that is free. A
+///         dangling symlink counts as existing.
+/// @throws std::filesystem::filesystem_error if a path cannot be checked.
+///
+/// The answer holds only at the moment of the call: another writer may take the path afterwards.
+[[nodiscard]] std::filesystem::path uniquePath(const std::filesystem::path& path);
+
+} // namespace arraw

@@ -20,6 +20,7 @@
 #include <Diagnostics.h>
 #include <Edits.h>
 #include <EffectsSettings.h>
+#include <ExportNaming.h>
 #include <ExportPresets.h>
 #include <ExportSettings.h>
 #include <ImageExport.h>
@@ -121,19 +122,6 @@ sameFileIn(const std::filesystem::path& path,
 using cli::CropEdit;
 using cli::GeometryEdits;
 using cli::SettingEdit;
-
-/// @brief File extension a format is written with.
-std::string_view extensionFor(ImageFileFormat format) {
-    switch (format) {
-    case ImageFileFormat::Png:
-        return ".png";
-    case ImageFileFormat::Jpeg:
-        return ".jpg";
-    case ImageFileFormat::Tiff:
-        return ".tif";
-    }
-    return ".bin";
-}
 
 /// @brief Finds the row of the settings table a key names.
 /// @throws std::logic_error if no row has the key, which is a misspelling in this file.
@@ -1185,11 +1173,9 @@ int exportAll(const ExportArguments& request, std::ostream& err) {
     std::map<std::filesystem::path, std::filesystem::path> written;
     for (const auto& [input, shot] : expanded.photographs) {
         const detail::TimingSpan timing("cli.export", ++timingRequest);
-        // Built from path parts, not by joining strings: a name that is not
-        // ASCII must not pass through the narrow code page on Windows.
-        std::filesystem::path name = input.stem();
-        name += extensionFor(request.format);
-        const auto destination = request.outputDirectory / name;
+        // The name comes from the shared naming code.
+        const auto destination =
+            request.outputDirectory / suggestedPath(input.filename(), request.format);
 
         try {
             if (!cli::passesFilter(request.filter, input, request.useSidecars)) {

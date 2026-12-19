@@ -342,8 +342,10 @@ add_library(arraw STATIC
         include/Renderer.h
         src/core/Renderer.cpp
         include/ExportSettings.h
+        include/ExportNaming.h
         include/ExportPresets.h
         src/core/ExportPresetStore.cpp
+        src/core/ExportNaming.cpp
         src/core/ExportPresetsJson.h
         src/core/ExportPresetsJson.cpp
         src/core/ExportSettings.cpp
@@ -575,8 +577,6 @@ add_library(arraw-app-core STATIC
         src/app/DisplayImage.h
         src/app/ExportQueue.cpp
         src/app/ExportQueue.h
-        src/app/ExportPaths.cpp
-        src/app/ExportPaths.h
         src/app/PhotoLoader.cpp
         src/app/PhotoLoader.h
         src/app/PreviewRenderer.cpp

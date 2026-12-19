@@ -13,7 +13,6 @@
 #include "DevelopPanel.h"
 #include "DisplayImage.h"
 #include "ExportDialog.h"
-#include "ExportPaths.h"
 #include "FilmStrip.h"
 #include "FolderResult.h"
 #include "HistogramPanel.h"
@@ -40,6 +39,7 @@
 #include <Develop.h>
 #include <DevelopedFrame.h>
 #include <Edits.h>
+#include <ExportNaming.h>
 #include <ImageBuffer.h>
 #include <ImageImport.h>
 #include <LensResolution.h>

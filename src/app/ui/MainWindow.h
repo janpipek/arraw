@@ -291,7 +291,7 @@ private:
     /// @brief Exports shots as they were saved, into one folder chosen once.
     ///
     /// Asks for the settings once, then for the folder (starting at the last one used), names
-    /// the files with ::arraw::app::targetPaths, asks once about files that exist, and queues
+    /// the files with ::arraw::targetPaths, asks once about files that exist, and queues
     /// one job per file. The jobs read each shot's sidecar on the export thread, so the open
     /// photograph's unsaved edits are not included; the summary says so. The jobs report as one
     /// batch: a summary when the last finishes, not a message per file.

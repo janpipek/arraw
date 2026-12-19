@@ -75,7 +75,7 @@ add_executable(arraw-tests
         test_ExportMetadata.cpp
         test_ExportQueue.cpp
         test_ConfigDirectory.cpp
-        test_ExportPaths.cpp
+        test_ExportNaming.cpp
         test_ExportPresetsJson.cpp
         test_ExportPresetStore.cpp
         test_ExportSettings.cpp

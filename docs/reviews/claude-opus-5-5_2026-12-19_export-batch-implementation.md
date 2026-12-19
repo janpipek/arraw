@@ -875,3 +875,120 @@ checked:
    use angle brackets. The Doxygen briefs read correctly (noun forms for fields, verb forms for
    functions). `MainWindow.h` now includes `"AppSettings.h"` itself, because
    `PreviewRenderer.h` no longer pulls it in. That is correct.
+
+## A8 — Naming in core, Unicode-safe (round 1)
+
+Scope: `include/ExportNaming.h`, `src/core/ExportNaming.cpp`, `tests/test_ExportNaming.cpp`, the
+call sites in `MainWindow.{h,cpp}` and `ExportCommand.cpp`, and the CMake lists. The move matches
+the step: the functions are in `arraw`, the code calls no `.string()`, names are built from path
+parts, keys are lower-cased `generic_u8string()`, and the CLI's `extensionFor` is gone. On Linux
+behaviour does not change. The existing test cases moved unchanged; only their tags changed, to
+`[export][naming]`. `ExportDialog.cpp` is on the step's file list but never used `ExportPaths`,
+so leaving it alone is correct.
+
+1. **Bug (medium; latent, since nothing calls it yet): `uniquePath` can loop forever.**
+   `src/core/ExportNaming.cpp` `uniquePath`: if `exists(candidate, error)` reports an error (for
+   example `EACCES` on a parent folder the process cannot search, or `ENOTDIR` because a parent is
+   a file), every candidate fails the same way. `n` then counts up until `int` overflows, which is
+   undefined behaviour, and the call never returns. The hook (B-steps) will call this on generated
+   results, so a permission problem would hang the batch thread. Options:
+   (a) return the candidate on error and let the write report the real failure;
+   (b) throw `std::filesystem::filesystem_error` on the first error;
+   (c) cap the attempts (for example 10000) and throw. (a) or (b) is simplest. Add a test that
+   uses a path under a regular file (`file.txt/shot.jpg`), which gives `ENOTDIR` on every platform.
+2. **Correctness (low): `uniquePath` treats a dangling symlink as free.** `exists` follows links,
+   so a broken link at `shot.jpg` is returned and the writer then writes through it. Use
+   `symlink_status(candidate, error)` and check for `file_type::not_found`. The brief should also
+   say the answer holds only at the moment of the call. A10/A11's write step must not assume it
+   still holds (TOCTOU).
+3. **Style (low): wrong include spelling in the test.** `tests/test_ExportNaming.cpp` includes
+   `"ExportNaming.h"`, but the header is now public in `include/`, so CLAUDE.md asks for
+   `<ExportNaming.h>`. Other tests do the same for public headers, e.g. `<ExportSettings.h>`. It
+   should also go in its own group after the (empty) repo-private group, ahead of Catch2. In
+   `src/core/ExportNaming.cpp` the file's own header is written `<ExportNaming.h>`. CLAUDE.md asks
+   for `"..."` on the own header, as `Renderer.cpp` does. Some core files, such as
+   `ExportSettings.cpp`, already use angle brackets, so this one is a nit.
+4. **Test weakness (low): the non-ASCII test proves nothing on Linux.** "Names and numbering keep
+   non-ASCII stems intact" would also pass against the old `.string()` code on Linux, where narrow
+   strings are UTF-8. It only guards Windows, which is acceptable, but a comment should say so,
+   so no one mistakes a green Linux run for coverage. `std::filesystem::u8path` is deprecated in
+   C++20 and may warn. `path(u8"Fotó_日本_Ünï")` is the idiomatic form.
+5. **Test hygiene (low): `uniquePath` test.** It uses a fixed `temp_directory_path() /
+   "arraw-unique-path-test"`. If a check throws, the folder is left behind, and two concurrent
+   suite runs (two build trees) would clash. `tests/support/TempDir.h` exists for exactly this.
+   Use `arraw::test::TempDir`.
+6. **Doc (low): `numberedPath` brief says "the next numbered name".** It gives the *n*-th, not the
+   next. Also, for a path with no extension the result is `<stem>_<n>` with no dot. Suggested
+   wording: "Gives a path numbered `n`: `<stem>_<n><ext>` beside it."
+7. **Over-engineering (nit): `lowered` is a template.** Both remaining callers pass
+   `std::u8string`, so a plain `std::u8string lowered(std::u8string)` is simpler. CLAUDE.md allows
+   templates only when they significantly simplify things.
+8. **Known limitation, unchanged (info).** Case-folding is ASCII-only, so `É`/`é` are not seen as
+   a collision on case-insensitive Windows or macOS volumes. macOS NFD versus NFC normalisation is
+   also ignored. Keys compare full paths textually, so a source in `/out/./` or given by a relative
+   path is not recognised as being in `/out`. All of this predates the step. It should be written
+   down in the `targetPaths` brief, or picked up in A9 (preflight), where `weakly_canonical` on
+   the folder would close the path-spelling hole.
+9. **CLI call site (info).** `outputDirectory / suggestedPath(input.filename(), format)` is the
+   same as before, but reads round-about, since it strips a parent that is not there.
+   `outputDirectory / suggestedPath(input, format).filename()` or a one-line `stem() += "." +
+   suffixOf` both read more directly. The old comment about the narrow code page now refers to
+   code that has moved into `suggestedPath`, so trim or move it.
+
+Verdict: acceptable once item 1 is fixed (before any B-step calls `uniquePath`), and items 3 and 5
+are worth doing now. The rest are nits.
+
+## A8 — Naming in core, Unicode-safe (round 2)
+
+Scope: the same files as round 1, re-read after the fixes. Round 1 items 1–8 are addressed:
+- `uniquePath` uses `symlink_status` and throws on an error it cannot read past.
+- The includes are fixed: own header `"ExportNaming.h"`, test `<ExportNaming.h>` after
+  `"support/TempDir.h"`.
+- The tests use `TempDir`.
+- `lowered` is a plain function.
+- The `numberedPath` brief is corrected.
+- The limits are written down in the `targetPaths` brief.
+- The non-ASCII test is commented as Windows-only protection.
+
+I traced `targetPaths` (now `numberedPath(folder / (stem + ".ext"), n)`), `withSuffix` (`+=` instead of
+`string() + "."`) and the CLI destination (`outputDirectory / suggestedPath(input.filename(), …)`)
+against the old code. All three give the same names for every ordinary input, so the promise of no
+behaviour change on Linux holds. No threading or lifetime concerns: all functions are pure, except
+`uniquePath`, which only queries the filesystem. Nothing references `ExportPaths` or `extensionFor`
+any more outside docs.
+
+1. **Doc/behaviour mismatch (low): `uniquePath` does not throw for `ENOTDIR`.** libstdc++ (and
+   MSVC) report a missing parent *and* a parent that is a file as `file_type::not_found`, with
+   `error` also set. The `not_found` test runs before the `error` test, so
+   `uniquePath("file.txt/shot.jpg")` returns the path, and the later write reports the failure.
+   That is a reasonable outcome (option (a) from round 1), but the brief says "@throws … if a path
+   cannot be checked". Either say "a path whose folder is missing or is a file is returned as is;
+   the write reports it", or test `error` first except for `ENOENT`. Pin whichever is chosen with
+   the `file.txt/shot.jpg` test suggested in round 1. Only `EACCES` is covered now, and that test
+   is skipped as root and on Windows, so in the container and on CI the throwing branch may never
+   run.
+2. **Test robustness (low): the `EACCES` test can leave a locked folder behind.** If anything
+   between `permissions(sub, none)` and the final `permissions(sub, owner_all)` throws, for example
+   an unexpected exception from `exists`, the folder stays mode 000. `QTemporaryDir`'s recursive
+   removal then fails silently and leaves a directory in `/tmp`. A small scope guard that restores
+   the permissions would fix this. Nit.
+3. **Edge-case change (nit, pathological).** For a source with an empty stem (e.g. a path ending in
+   a separator), the old code numbered `"" + "_2" + ".jpg"` = `_2.jpg`. The new code numbers the
+   plain name `.jpg`, which `std::filesystem` treats as a dot-file stem with no extension, so it
+   gives `.jpg_2`. No real input reaches this (the inputs are files), so this is information only.
+4. **Theoretical UB (nit).** `uniquePath`'s `int n` loop overflows only after 2^31 taken names. No
+   action is needed, but a cap with a throw would make the loop provably finite, if wanted.
+5. **CLI comment (nit).** `// The name comes from the shared naming code.` adds nothing.
+   `suggestedPath(input.filename(), …)` still strips a parent that is not there. Round 1 item 9
+   (use `suggestedPath(input, format).filename()`, or drop the comment) is still open. It is
+   harmless.
+6. **Test nit.** `const path stem = std::filesystem::path(u8"…")` repeats the type. Write
+   `const path stem{u8"…"}`. There is no test of `numberedPath` on a path with no extension, which
+   the brief documents. A one-line check would pin it.
+
+Style: Doxygen briefs are in the right forms. The public functions are in `arraw`. The include
+groups follow CLAUDE.md. I could not run `clang-format` in this environment (not installed), so run
+`just format-check` before committing. There is no over-engineering.
+
+Verdict: ready to commit. Item 1 (choose and document the `ENOTDIR` behaviour, plus a test) should
+be done before a B-step calls `uniquePath`. The rest are nits.
