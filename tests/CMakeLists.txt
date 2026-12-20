@@ -80,6 +80,7 @@ add_executable(arraw-tests
         test_ExportPresetsJson.cpp
         test_ExportPresetStore.cpp
         test_ExportSettings.cpp
+        test_ExternalTools.cpp
         test_FilmStripRules.cpp
         test_Geometry.cpp
         test_Diagnostics.cpp

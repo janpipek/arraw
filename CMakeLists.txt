@@ -345,6 +345,8 @@ add_library(arraw STATIC
         include/ExportBatch.h
         include/ExportNaming.h
         include/ExportPresets.h
+        include/ExternalTools.h
+        src/core/ExternalTools.cpp
         src/core/ExportPresetStore.cpp
         src/core/ExportNaming.cpp
         src/core/PathKeys.h

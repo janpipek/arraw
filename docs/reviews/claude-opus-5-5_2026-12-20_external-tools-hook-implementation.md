@@ -282,3 +282,97 @@ Findings, most severe first:
 Notes for the runner, not defects in the diff:
 - The D0 and B11 entries of `plan-steps-2.json` are still behind the plans; the plans win.
 - B0's commit must add this untracked review file.
+
+## B1 — Tools, templates, modes and built-in presets (pure) (round 1)
+
+Scope: `include/ExternalTools.h`, `src/core/ExternalTools.cpp`, `tests/test_ExternalTools.cpp` and the
+two `CMakeLists.txt` entries, against the hook plan ("Templates", "Built-in templates", B1) and ADR 063
+§4 and §8. Findings 1 and 2 were reproduced with a small program linked to `ExternalTools.cpp`. The
+test suites were not run again.
+
+**Verdict: sound and close to the plan; fix finding 1, and preferably 2 and 3, before the commit.** The
+built-in argument vectors match the plan word for word. The step only adds code, so no existing
+behaviour changes, and there is no shared mutable state (the built-ins are a `const` function-local
+static).
+
+Findings, most severe first:
+
+1. **Low to medium: `findPrograms` looks up the raw program text, `expandStep` runs the unescaped
+   one** (`ExternalTools.cpp`, `findPrograms`, `step.argv.front()`). A program written `{{sh}}` passes
+   `validateTool` and expands to `{sh}`, but `findPrograms` searches for `{{sh}}`. A program with a
+   brace in its name or path is therefore always reported missing, and B5 cannot match
+   `ProgramLocation::program` to the expanded `argv[0]`. Fix: unescape the program through
+   `parseArgument` in `findPrograms`, decide what it does for an invalid one (report it not found, as
+   it must not throw for a tool the dialog is still editing), and add a test.
+2. **Low: `validateTool` accepts the result extension `xmp`.** The result would be placed as
+   `<stem><suffix>.xmp`, which is a sidecar's name: arraw would treat the tool's output as develop
+   settings, and B6 would then refuse to write the real sidecar. The plan asks for unsafe extensions
+   to be invalid. Fix: refuse `xmp` in any case, with a test. Option: accept only extensions arraw can
+   open, which also catches `txt` or `exe`, but ties this file to the format list.
+3. **Low: the preset tests would miss most template mistakes.** "The built-in presets ask for linear
+   blending and HDR remapping" looks for four strings anywhere in the tool. Dropping
+   `--exposure-weight=0`, `--saturation-weight=0`, `--contrast-weight=1`, `--hard-mask` or `-m`, or
+   separating `-r` from `hdr`, passes. Without the zero weights `enfuse` would fuse by exposure, and
+   nothing would fail before B11. Fix: compare the expanded steps of both presets with the plan's full
+   argument vectors.
+4. **Low: the rule that the program must be plain text is in neither the header nor the plan, and is
+   only half tested.** `validateTool` refuses `{workdir}/merge.sh` as a program. That is reasonable,
+   since `findPrograms` has no values to expand, but the grammar lets a scalar placeholder sit inside
+   an argument, so a user may expect it to work. Fix: state it at `ToolStep::argv`, and test a scalar
+   placeholder as the program (only `{inputs}` is tested).
+5. **Nit: messages and small style points.**
+   - The extension message says "letters and digits", but `_` and non-ASCII bytes are accepted too;
+     the suffix message leaves out non-ASCII. Bytes that are not valid UTF-8 also pass.
+   - `{inputs}` as the program gives one problem; `x{inputs}` gives two for the same argument.
+   - `ExternalTools.cpp` uses `std::pair`, `std::move`, `std::size_t` and `QByteArray` without
+     including `<utility>`, `<cstddef>` and `<QByteArray>`.
+   - The brief of the `FileLister` type ("Lists the files...") is in verb form; CLAUDE.md asks for a
+     noun form on types ("Function that lists...").
+   - The `default: break;` in `expandStep`'s switch silences the compiler's warning if a new
+     placeholder kind is added. Name `Inputs` and `Files` instead.
+   - The `findPrograms` test is compiled out on Windows, where `PATHEXT` makes the lookup differ. A
+     Windows case with a `.bat` file would cover it; otherwise say in a comment why it is left out.
+
+No over-engineering found. Nothing here needs an architect's decision.
+
+## B1 — Tools, templates, modes and built-in presets (pure) (round 2)
+
+Scope: the same files after the round 1 fixes, against the hook plan ("Templates", "Built-in
+templates", B1) and ADR 063 §4 and §8. Findings 1 and 2 and the relative-path nit were reproduced
+with a small program linked to `ExternalTools.cpp`. The test suites were not run again, and
+`clang-format` is not on this shell's `PATH`, so formatting was not checked.
+
+**Verdict: ready to commit.** Nothing found blocks it. Findings 1 and 2 are small and could also be
+closed in B2 or B3b, where names and arguments first arrive from a file.
+
+Round 1: findings 1 to 4 are fixed and tested (unescaped program lookup, `xmp` refused in any case,
+both presets compared with the plan's full argument vectors, the plain-text program rule documented
+and tested). The nits are fixed too, except that a program such as `x{inputs}` still gives two
+problems for one argument, and non-UTF-8 bytes still pass.
+
+Findings, most severe first:
+
+1. **Low: `validateTool` accepts a name that can never be looked up** (`ExternalTools.cpp`, the
+   `tool.name.empty()` check). A name of white space or with control characters, such as `" \n"`, is
+   valid here. B2 compares names with `presetNamesEqual`, for which an invalid name equals nothing,
+   so such a tool would be listed as usable but never found by `tool run` or replaced by a save.
+   Fix: require `normalizedPresetName(tool.name)` to give a value, with a test for a blank name and
+   one with a control character. Option: leave it to B2 and B3b, and say so at `validateTool`.
+2. **Low: a NUL character in an argument is accepted.** JSON can carry one as `\u0000`. No program
+   can receive it, and `findPrograms` cuts the name there (`name.c_str()`): the program `sh\0zzz` is
+   valid and is reported found as `/usr/bin/sh`, while `expandStep` returns the full text. Fix:
+   refuse NUL in `validateTool` for every argument, with a test.
+3. **Nit: small points.**
+   - A program with a relative path, such as `./merge.sh`, is valid but is only looked for below the
+     search paths and `PATH`, never in the working folder or the current one. State at
+     `ToolStep::argv` that a program is a bare name or an absolute path.
+   - `kModeTokens` uses a `k` prefix; the other constants in `src/core` do not (`knownKeys`,
+     `stageTable`, `decodingTable`).
+   - `tokenOf` returns "apply-settings" for a value outside the enum, which would hide a missing
+     table row if a mode is added. The round trip test lists the four modes by hand, so it would not
+     notice either.
+   - `ExternalTool` has no `operator==`, unlike `ExportPreset`. B2's "written and read back is the
+     same" will want one; it can be added there.
+
+No behaviour change outside the new files, no threading or lifetime issue (the built-ins are a
+`const` function-local static), and no over-engineering found. Nothing needs an architect's decision.
