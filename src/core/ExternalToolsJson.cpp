@@ -246,19 +246,6 @@ QJsonObject encode(const ExternalTool& tool, QJsonObject object) {
     return object;
 }
 
-/// @brief Orders entries by folded name; nameless ones last.
-///
-/// Names that fold alike compare equal, so a stable sort keeps their file order and the first stays
-/// the one that is used.
-bool entryBefore(const ToolEntry& a, const ToolEntry& b) {
-    const std::string fa = foldedPresetName(a.name);
-    const std::string fb = foldedPresetName(b.name);
-    if (fa.empty() != fb.empty()) {
-        return fb.empty();
-    }
-    return fa < fb;
-}
-
 /// @brief Reads the `searchPaths` object into the parsed file, reporting what it cannot use.
 void readSearchPaths(const QJsonValue& value, ParsedTools& parsed, DiagnosticLog& log,
                      const std::optional<std::filesystem::path>& subject) {
@@ -307,6 +294,19 @@ void readSearchPaths(const QJsonValue& value, ParsedTools& parsed, DiagnosticLog
 }
 
 } // namespace
+
+/// @brief Orders entries by folded name; nameless ones last.
+///
+/// Names that fold alike compare equal, so a stable sort keeps their file order and the first stays
+/// the one that is used.
+bool entryBefore(const ToolEntry& a, const ToolEntry& b) {
+    const std::string fa = foldedPresetName(a.name);
+    const std::string fb = foldedPresetName(b.name);
+    if (fa.empty() != fb.empty()) {
+        return fb.empty();
+    }
+    return fa < fb;
+}
 
 ToolEntry toolEntry(const ExternalTool& tool, const ToolEntry* previous) {
     const auto name = normalizedPresetName(tool.name);

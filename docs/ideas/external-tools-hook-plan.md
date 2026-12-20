@@ -32,7 +32,7 @@ The user's rows are dated. The rest are *(proposed)* and are open to the user's 
 | Per-frame settings | User. Only lens corrections and noise reduction (and the demosaic) besides white balance and exposure (linear mode). |
 | Reference | User. The current shot (the open one when it is selected), else the first. |
 | Templates | User. An argument vector with no shell. *(proposed)* Placeholders `{inputs}`, `{first}`, `{output}` (names relative to the working folder), `{workdir}` (absolute), `{files:PATTERN}`, and `{{`/`}}` for literal braces (section "Templates"). |
-| Storage | User. `external-tools.json` in `configDirectory()`, versioned as in ADR 051/054: custom tools, optional `searchPaths` per platform, optional `workRoot`. |
+| Storage | User. `external-tools.json` in `configDirectory()`, versioned as in ADR 051/054: custom tools, optional `searchPaths` per platform, optional `workRoot`. Relative `searchPaths` and `workRoot` are taken from the configuration directory; `~` and environment variables are not expanded. |
 | Working folder | User, 2026-12-19. In the system temporary location (or `workRoot`), with a free-space check. *(proposed)* Deleted on success and on cancel unless `keepWorkdir`; kept on failure. |
 | Provenance | User, 2026-12-19. `xmpMM:Ingredients` plus `arraw:derivedBy` in the result's sidecar. |
 | Sidecars | User. An unreadable sidecar fails the file, as in every export (ADR 062). The sources and their companions are protected: nothing is written over them. |

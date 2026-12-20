@@ -548,3 +548,104 @@ The two callbacks and `ConfigFileCheck` are the "re-read through a callback" the
 will be their second user, so this is not over-engineering. The size (176 new lines) fits the plan.
 The `entryBefore` fault in `ExportPresetsJson.cpp` was rightly left alone; the plan gives it its own
 commit. Nothing needs an architect's decision.
+
+## B3b — The external tool store (round 1)
+
+Scope: `src/core/ExternalToolStore.cpp` and `tests/test_ExternalToolStore.cpp` (new),
+`include/ExternalTools.h`, the two `CMakeLists.txt`, against the hook plan (B3b), ADR 063 and
+ADR 054, whose store this one mirrors. Compared with `ExportPresetStore.cpp` function by function.
+Findings 1, 2, 4 and the `~` case of 3 were reproduced, with a small program linked to the existing
+`container-debug` library or by compiling the file. The suites were not run again, and the format
+was not checked (`clang-format` is not installed here).
+
+**Verdict: fix finding 1, with a test, before the commit.** Findings 2 and 3 are cheap to fix at the
+same time.
+
+Findings, most severe first:
+
+1. **Medium: `read` gives the file's tools in file order, not by folded name**
+   (`ExternalToolStore.cpp`, `read`). `ExternalToolCatalog::tools` promises "the file's … by folded
+   name", as ADR 054 section 4 has it for presets. The preset store sorts in
+   `ParsedPresets::catalog()`; this one copies `parsed.entries` as they are. A hand-written file with
+   `zeta` then `Alpha` listed `zeta, Alpha`, and `Alpha, zeta` after `zeta` was saved again unchanged.
+   `tool list` and the Merge menu would change order after an unrelated save. The same holds for
+   `unusable`. The test "The file lists tools by folded name…" misses it, because it checks the order
+   only after a save, which sorts the file. Fix: stable-sort the entries in `read` with the writer's
+   `entryBefore` (now private to `ExternalToolsJson.cpp`; share it, or add a `catalog()`-like
+   function there), and check the order of a hand-written file before any write.
+2. **Low: `std::filesystem::u8path` is deprecated in C++20 and adds a compiler warning**
+   (`resolved`). It is the only use in `src`, `include` and `tests`. Build the path from a
+   `std::u8string`, as `findPrograms` does.
+3. **Low: a relative `workRoot` or search path is now taken from the configuration directory, but
+   only the header says so.** This settles B2 round 3's finding 1 with its option (b), and is a
+   reasonable choice. Two ends are loose: the plan and ADR 063 do not state the rule, and `~/bin`
+   silently becomes `<config>/~/bin`, a likely thing to write in a hand-made file. State the rule in
+   the plan's Storage row, and either report a leading `~` or say that it is not expanded.
+4. **Low: removing a tool can bring back a duplicate.** With `Alpha` and a later `ALPHA` in the file,
+   `remove("alpha")` deletes the first, and the second, until then unusable ("duplicate name"),
+   becomes the usable tool. The name still runs, with other steps. The preset store does the same, so
+   this is no deviation, but for a tool that runs programs it deserves a sentence in the Doxygen of
+   `remove`, or removal of every entry that folds alike.
+5. **Low: no test for a held lock or a failed write.** `Busy` and `WriteFailed` are mapped in
+   `problemOf` and again in `setAside`, and no case reaches them. B3a's finding 3 asked for the
+   `setAside` case here. Add "A held lock makes a write Busy" for `save` and `setAside` (a `QLockFile`
+   held by the test, as in `test_ExportPresetStore.cpp`), and the unwritable-directory case.
+6. **Nit: headers used but not included.** `ExternalToolStore.cpp` uses `std::move` without
+   `<utility>` and `QStringLiteral` without `<QString>`; the test uses `std::toupper` without
+   `<cctype>` and `std::exception` without `<exception>`.
+7. **Nit: `ExternalToolError` says that `what()` names the file**, but the InvalidTool and BuiltIn
+   messages do not. The text is copied from `ExportPresetError`, where it is as inexact. "Names the
+   file when the file is the cause" would be true.
+
+Otherwise the step matches the plan. Built-ins cannot be saved over or removed, whatever the case; a
+shadowed tool is listed and can be removed; a newer or unreadable file is not written; every change
+re-reads under the lock; unknown keys, other platforms' paths and unusable tools survive a write. The
+store holds only a path, so there is no lifetime or threading issue, and existing behaviour is
+unchanged. The near-copy of `ExportPresetStore` (`readFile`, `change`, `setAside`) is acceptable for
+two stores; a third should share it. Nothing needs an architect's decision.
+
+## B3b — The external tool store (round 2)
+
+Scope: the same files as round 1, plus the moved `entryBefore` (`ExternalToolsJson.{h,cpp}`) and the
+plan's Storage row. Checked against the hook plan (B3b, Storage), ADR 063 and the preset store
+(`ExportPresetStore.cpp`) it mirrors. The suites were not run again (they pass, as stated); the
+format was not checked.
+
+**Verdict: ready to commit.** Every round 1 finding is fixed:
+1. `read` stable-sorts with the shared `entryBefore`; the new case reads a hand-written
+   `zeta, Yodel, Alpha, beta` file before any write and checks tools and unusable entries.
+2. `u8path` is gone (`std::u8string` built from the string, as `findPrograms` does).
+3. The relative-folder rule, and that `~` and environment variables are not expanded, are now in
+   the plan's Storage row and the header.
+4. `remove` documents that a later duplicate becomes the one used.
+5. Held-lock cases for `save` and `setAside`, and an unwritable-directory case, were added.
+6. The missing includes were added. 7. The `ExternalToolError` wording is now accurate.
+
+No correctness, lifetime or threading fault was found. The store holds only a path, `read` and
+`load` are const and take no lock, and errors thrown inside `apply` (BuiltIn, NotFound, Unusable)
+leave the lock by RAII. `shadowed` mirrors `ExportPreset::shadowed` (same brief, same place) and is
+neither written to the file nor kept by `save`.
+
+Findings, most severe first (all nits):
+
+1. **Nit: on Windows a root-relative (`\bin`) or drive-relative (`D:bin`) folder is not
+   `is_absolute()`**, so `resolved` gives `directory / path`. That yields `<drive of config>\bin` or
+   `D:bin` (drive-relative to the process's current folder on D:), not "relative to the
+   configuration directory" as the header says. Either treat `has_root_name() || has_root_directory()`
+   as "not relative" and say so, or report such folders. Windows is the secondary platform, so this
+   can wait for the Windows pass, but the header should not promise more than it does.
+2. **Nit: the duplicate behaviour of `remove`, now documented, has no test.** A two-line case
+   (`Alpha` and a later `ALPHA`; `remove("alpha")` leaves `ALPHA` usable) would pin the documented
+   behaviour, so that a later change to "remove every entry that folds alike" is a conscious one.
+3. **Nit: the unwritable-directory test restores the permissions only on the expected path.** If
+   `save` threw anything but `ExternalToolError` (for example a `std::filesystem_error`), the
+   directory would stay read-only and `TempDir` could not delete it. Restore the permissions in a
+   small scope guard, or catch everything in that one call.
+4. **Nit, mirrors the preset store: a refused `remove` creates the configuration directory.**
+   `changeConfigFile` creates the directory and lock before `apply` throws NotFound or BuiltIn, so
+   `arraw tool remove x` with no configuration yet leaves an empty directory behind. Not a deviation
+   from ADR 054 and nothing promises otherwise; mention it only if the CLI step cares.
+
+The size (about 280 lines of store, 360 of tests, 130 of header) fits the plan's "about 350 lines"
+for the production part. The near-copy of `ExportPresetStore` remains acceptable for two stores.
+Nothing needs an architect's decision.

@@ -75,6 +75,12 @@ struct ParsedTools {
 /// @param parsed What to write; its state is ignored, the store decides whether to write.
 [[nodiscard]] std::string writeExternalTools(const ParsedTools& parsed);
 
+/// @brief Orders entries by folded name; nameless ones last.
+///
+/// Meant for a stable sort: names that fold alike compare equal, so the first in file order stays
+/// the one that is used.
+[[nodiscard]] bool entryBefore(const ToolEntry& a, const ToolEntry& b);
+
 /// @brief Gives the entry of a tool, keeping the unknown keys of the entry it replaces.
 /// @param tool The tool to encode.
 /// @param previous Entry it replaces; null for none.
