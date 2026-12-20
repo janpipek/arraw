@@ -132,26 +132,33 @@ resolved with `QStandardPaths::findExecutable` over the tool's search paths, the
 The built-in templates (tuned in B11):
 - Hugin panorama (`-pano`): `pto_gen`, `cpfind --multirow`, `cpclean`, `autooptimiser -p -l -s`
   (no lens or photometric optimisation: the frames are corrected and matched), `pano_modify
-  --canvas=AUTO --crop=AUTO`, `nona -r hdr -m TIFF_m` (HDR output: no response curve, float
-  layers), `enblend --blend-colorspace=identity`.
+  --canvas=AUTO --crop=AUTO`, `nona -r hdr -m TIFF_m` (HDR output: float layers, and no response
+  curve for float frames), `enblend --blend-colorspace=identity`.
 - Focus stack (`-stack`): `align_image_stack -l -m`, then `enfuse --blend-colorspace=identity`
   with contrast weight only and `--hard-mask`.
 
-The result stays linear because blending is pinned to identity space, which enblend and enfuse
-are believed not to use by default for integer images; `--hard-mask` does not make it linear, as
-coarser pyramid levels still mix frames. These option names are unverified in this container;
-the real-tool tests on Linux CI confirm them, and the plan names the fallbacks.
+Identity blend space makes 16-bit blending linear. By their help, enblend and enfuse 4.2 already
+default to it for float images and for images without an ICC profile, which Arraw's linear frames
+are; the option states it explicitly, so the result does not depend on that default. Float frames
+are different: enblend and enfuse 4.2 mix them in log(1 + v) even in identity space (measured
+2026-12-20), so a float blend is only approximately linear. Equal values are kept, and the error
+grows with the difference between the frames (6 % halfway between 0.12 and 0.61). Float stays the
+presets' default because Hugin is understood to treat it as linear and it avoids quantisation.
+`--hard-mask` does not make a blend linear, as coarser pyramid levels still mix frames.
+`nona -r hdr` keeps the values of float frames and writes float layers (measured 2026-12-20); it
+applies a response curve to 16-bit frames, so a 16-bit fallback leaves the option out. Still
+unverified are `align_image_stack -l` and contrast weighting on linear data; the real-tool tests
+check all of these, and the plan names the fallbacks.
 
 ### 5. The working folder
 
 A fresh folder in the **system temporary location**, or in the tools file's `workRoot`. Before any
 frame is handed over, the free space is checked: the frames' estimated bytes (width × height
-after orientation × 6 for 16-bit RGB or 12 for float, or the files' sizes in original mode) times
-4 for a panorama, 3 for a focus stack, 2 for a custom tool, and the destination folder for the
-expected result. The check is
-best effort; a shortage fails the run early, saying how much is needed and where. The folder is
-**deleted on success and on cancel**, **kept on failure** with its path given with the tool's log,
-and kept on success with `--keep-workdir`.
+after orientation × 6 for 16-bit RGB or 12 for float, plus 2 or 4 when the source has transparency,
+or the files' sizes in original mode) times 4 for a panorama, 3 for a focus stack, 2 for a custom
+tool, and the destination folder for the expected result. The check is best effort; a shortage fails the run early, saying how much is needed and where. The folder is
+**deleted on success and on cancel** unless `--keep-workdir` is given, and **always kept on
+failure** with its path given with the tool's log.
 
 ### 6. Placing the result
 
@@ -184,14 +191,15 @@ lock, and never over one that exists; later develop and marks writes keep the ke
 - A non-zero exit, a crash, or a program that cannot be started fails the run, names the step and
   keeps the working folder.
 - **Cancelling** terminates the process and kills it after 2 s; no result is left and the working
-  folder is deleted. The same applies when the owner of a worker is destroyed.
+  folder is deleted unless `--keep-workdir` was given. The same applies when the owner of a worker
+  is destroyed.
 - **No timeout** by default: a large stitch can take an hour.
 - **Windows:** a `cmd.exe`, `.bat` or `.cmd` program (which `CreateProcess` starts through `cmd`
   in any case) runs as `cmd /d /s /c`, and a step whose expanded arguments hold `%`, `^`, `&`, `|`,
   `<`, `>`, `"`, `!` or a line break is refused before it starts, naming the argument. Relative
   frame names keep Arraw's own arguments clear of them.
 - A run never throws, except `std::invalid_argument` for an invalid tool, a mode the tool does not
-  accept, or too few frames.
+  accept, too few frames, or a frame given twice.
 
 ### 9. Devices: a per-phase `Renderer`
 
@@ -206,8 +214,8 @@ Progress has three phases: handing over (per frame), running (per step) and impo
   `include/ExternalToolRun.h` (capture exposure, preflight, frame recipes, `runExternalTool`).
 - **CLI:** `arraw-cli tool list | show NAME | run NAME FILES…`, with `--mode`, `--reference`,
   `--keep-workdir` and the device options of `export`. `run` prints the result's path on stdout.
-  An unknown tool, missing programs, a mode the tool does not accept or too few inputs are a usage
-  error (exit 2); a failed run, preflight included, exits 1.
+  An unknown tool, missing programs, a mode the tool does not accept, too few inputs or an input
+  given twice are a usage error (exit 2); a failed run, preflight included, exits 1.
 - **App:** **Merge ▸** in the film strip's context menu and the File menu, enabled for enough
   selected shots, a tool with missing programs disabled with a tooltip naming them; a run dialog
   when the tool accepts several modes; progress with Cancel; on success the film strip selects the

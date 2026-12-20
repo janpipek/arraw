@@ -41,7 +41,7 @@ keeps that stance: Arraw hands the frames to external tools and imports the resu
 ### 1. The external-tool hook
 
 Detailed plan: [external-tools-hook-plan.md](external-tools-hook-plan.md) (steps B0 to B11, with
-B7a/B7b, B10b and the contingent B11b), after step (b)'s
+B4b, B7a/B7b/B7c, B10b and the contingent B11b), after step (b)'s
 [export-batch-plan.md](export-batch-plan.md) (A1 to A14, done). Its frame recipe (B4) and
 everything after it come after steps 2 and 3 (user, 2026-12-20). The heading said "with 16-bit
 TIFF" until 2026-12-20; that ordering is withdrawn.
@@ -69,13 +69,15 @@ TIFF" until 2026-12-20; that ordering is withdrawn.
   result handling.
 
 Panorama preset:
-`pto_gen` → `cpfind` → `autooptimiser` / `pano_modify` → `nona` → `enblend`.
+`pto_gen` → `cpfind` → `autooptimiser` / `pano_modify` → `nona -r hdr` →
+`enblend --blend-colorspace=identity`.
 Hugin's lens correction is turned off because Arraw has already applied it.
 
 Focus-stacking preset:
-`align_image_stack -m` (corrects the magnification change between frames, i.e. focus
+`align_image_stack -l -m` (corrects the magnification change between frames, i.e. focus
 breathing) → `enfuse --exposure-weight=0 --saturation-weight=0 --contrast-weight=1
---hard-mask`.
+--blend-colorspace=identity --hard-mask`. These sketches are illustrative; the hook plan's
+"Built-in templates" are authoritative.
 
 Alternatives considered: OpenCV `cv::Stitcher` linked as a library (weaker, heavy), and
 writing our own stitcher or stacker (out of scope).
@@ -118,8 +120,9 @@ Folded into the hook (2026-12-20): the built-in presets are linear only from the
 B11b). What was planned:
 - Hugin with gamma = 1 and float output (`nona -r hdr`); its exposure and vignetting
   optimisation off or kept linear.
-- `enfuse` on linear data. The result stays linear because blending is pinned to identity
-  space (`--blend-colorspace=identity`, for `enblend` too), not because of `--hard-mask`,
+- `enfuse` on linear data. For 16-bit frames the result stays linear because blending is
+  pinned to identity space (`--blend-colorspace=identity`, for `enblend` too); float frames are only
+  approximately linear (ADR 063 section 4). Neither comes from `--hard-mask`,
   which is binary only at the finest pyramid level. **To verify:** enfuse measures contrast
   on the data it gets, and that may be less reliable on linear data than on gamma-encoded
   data. Tested on a synthetic stack on Linux CI (B11), with fallbacks named in the hook plan.

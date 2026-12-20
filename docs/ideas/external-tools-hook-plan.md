@@ -18,7 +18,7 @@ watched file. A custom tool in the "apply settings" mode covers the blocking hal
 
 ## Decisions
 
-The user's rows are dated. The rest are *(proposed)* and are open to the questions at the end.
+The user's rows are dated. The rest are *(proposed)* and are open to the user's overruling (see the answered questions at the end).
 
 | Question | Answer |
 |---|---|
@@ -33,7 +33,7 @@ The user's rows are dated. The rest are *(proposed)* and are open to the questio
 | Reference | User. The current shot (the open one when it is selected), else the first. |
 | Templates | User. An argument vector with no shell. *(proposed)* Placeholders `{inputs}`, `{first}`, `{output}` (names relative to the working folder), `{workdir}` (absolute), `{files:PATTERN}`, and `{{`/`}}` for literal braces (section "Templates"). |
 | Storage | User. `external-tools.json` in `configDirectory()`, versioned as in ADR 051/054: custom tools, optional `searchPaths` per platform, optional `workRoot`. |
-| Working folder | User, 2026-12-19. In the system temporary location (or `workRoot`), with a free-space check. *(proposed)* Deleted on success and on cancel, kept on failure (and on success with `keepWorkdir`). |
+| Working folder | User, 2026-12-19. In the system temporary location (or `workRoot`), with a free-space check. *(proposed)* Deleted on success and on cancel unless `keepWorkdir`; kept on failure. |
 | Provenance | User, 2026-12-19. `xmpMM:Ingredients` plus `arraw:derivedBy` in the result's sidecar. |
 | Sidecars | User. An unreadable sidecar fails the file, as in every export (ADR 062). The sources and their companions are protected: nothing is written over them. |
 | Process | *(proposed)* `QProcess` in core, behind a private header. Programs resolved with `QStandardPaths::findExecutable` over the tool's search paths, then `PATH`. stdout and stderr to `<workdir>/tool.log`. Cancel terminates, then kills after 2 s. No timeout. |
@@ -179,8 +179,7 @@ generated arguments clear of these.
 - Film strip: `FilmStrip::setActive`, `refreshFolder()`, `setExportPresetMenuFiller` (the pattern
   for **Merge ▸**).
 - `tools/ci/install-deps.sh` installs `hugin-tools`, `enblend` and `enfuse` (since 2026-12-20).
-  The current container image predates that, so real-tool tests skip here until
-  `just sandbox-build`.
+  They are installed in the dev container too.
 
 ## The design in one page
 
@@ -252,42 +251,54 @@ Tuned against the real tools in B11. Names are relative to the working folder.
   4. `autooptimiser -p -l -s -o project.pto project.pto` (positions, level, size; no lens or
      photometric optimisation: Arraw corrected the lens and matched exposure and white balance)
   5. `pano_modify --canvas=AUTO --crop=AUTO -o project.pto project.pto`
-  6. `nona -r hdr -m TIFF_m -o remapped project.pto` (HDR output: no response curve applied, float
-     layers)
+  6. `nona -r hdr -m TIFF_m -o remapped project.pto` (HDR output: float layers, and no response
+     curve for float frames, which `pto_gen` marks as linear)
   7. `enblend --blend-colorspace=identity -o {output} {files:remapped*.tif}`
 - **Focus stack** (`enfuse-focus-stack`, suffix `-stack`, linear, float frames):
   1. `align_image_stack -l -m -a aligned_ {inputs}` (`-l`: the input is linear)
   2. `enfuse --blend-colorspace=identity --exposure-weight=0 --saturation-weight=0
      --contrast-weight=1 --hard-mask -o {output} {files:aligned_*.tif}`
 
-`--blend-colorspace=identity` pins linear blending. As understood here (unverified), enblend and
-enfuse 4.2 blend integer images in CIECAM02 by default, treating an untagged image as sRGB, and
-float images in identity space; the option makes the 16-bit fallback linear too.
+`--blend-colorspace=identity` makes 16-bit blending linear. By their help, enblend and enfuse 4.2
+default to CIELUV for images with an ICC profile, and to identity for images without one and for all
+float images. Arraw's linear TIFFs carry no profile, so identity is the documented default in 16
+bits too; the option makes it explicit and covers a profile added by an intermediate tool. Float
+frames are mixed in log(1 + v) even in identity space (measured 2026-12-20): a float blend keeps
+equal values but is only approximately linear, with an error that grows with the difference between
+the frames (6 % halfway between 0.12 and 0.61). Float stays the default (ADR 063 section 4).
 
 ### Real tools on linear data: what B11 verifies, and the fallbacks
 
-The tools are not installed in this container's current image. The checks are `[real]` tests
-that skip when the programs are missing, and run on Linux CI (and in the container after
-`just sandbox-build`). What is uncertain, from the tools' documentation as known here:
+The tools are installed in this container and on Linux CI; what is uncertain is their behaviour,
+which the `[real]` tests (B11) verify; they skip when the programs are missing. What is
+uncertain, from the tools' documentation as known here:
 - **Hugin on float input.** As far as known, Hugin treats float (HDR) images as linear in its
-  photometric model, which is why the presets ask for float frames. Not verified: that `cpfind`
-  finds control points on dark linear float data (it maps the range for detection), that
-  `nona -r hdr` writes float layers without applying an EMoR response (in LDR mode it applies the
-  output response and clips), and that `enblend` keeps float. Test: values in regions only one
+  photometric model, which is why the presets ask for float frames. That `nona -r hdr`
+  writes float layers and applies no response to float frames was measured to hold in this
+  container (2026-12-20; in LDR mode it applies the output response and clips); B11 confirms it on
+  CI. Not verified: that `cpfind` finds control points on dark linear float data (it maps the range
+  for detection), and that `enblend` keeps float. Test: values in regions only one
   frame covers equal that frame's within 1 %, and the output sample format is float. Fallbacks,
   in order: the project's output mode set to HDR (`R1` on the p-line) or its response type set to
-  linear if `-r hdr` is missing or not enough; then 16-bit frames (`linearDepth: 16`) with the
-  same settings.
+  linear if `-r hdr` is missing or not enough; then 16-bit frames (`linearDepth: 16`) **without `-r hdr`**. `pto_gen` marks only float frames as
+  linear (`Rt1`), so with `-r hdr` 16-bit frames get a response curve (mean 0.327 became 0.140) and
+  float layers, which `enblend` would mix in log(1 + v); without it they keep their values and
+  their 16 bits (measured 2026-12-20).
 - **Linear blending.** `--blend-colorspace=identity` must exist in the CI version (enblend 4.0
   lacks it). Test: enblend and enfuse blend two 16-bit linear frames linearly (a seam between
   two flat frames of values `a` and `b` stays within `[a, b]` and its midpoint is `(a + b)/2`
-  within 1 %). Fallback if the option is missing: float frames only, where identity is believed
-  to be the default, and the 16-bit fallback above is withdrawn.
+  within 1 %). Float frames are the exception: enblend and enfuse 4.2 mix them in log(1 + v)
+  even in identity space (measured 2026-12-20), so a float blend is only approximately linear
+  (equal values kept; 6 % error halfway between 0.12 and 0.61, growing with the difference between
+  the frames). Accepted for the presets' default; B11 documents and tests it. Fallback if the
+  option is missing: leave it out and rely on the default, once the same test shows that the
+  default blends untagged 16-bit frames linearly; if 16-bit frames fail that test, float frames
+  only, and the 16-bit fallback above is withdrawn.
 - **`enfuse` contrast on linear data.** At one pixel all frames have about the same brightness, so
   a contrast measured on linear values should rank the frames as one measured on gamma-encoded
-  values. The result stays linear because blending is linear (identity), not because of
-  `--hard-mask`: the mask is binary only at the finest pyramid level, and coarser levels still mix
-  frames. Test: each band of the synthetic stack comes at least 90 % from the frame in which it is
+  values. In 16 bits the result stays linear because blending is linear (identity); in float it is
+  only approximately linear (see "Linear blending"). Neither comes from `--hard-mask`: the mask is
+  binary only at the finest pyramid level, and coarser levels still mix frames. Test: each band of the synthetic stack comes at least 90 % from the frame in which it is
   sharp, and in flat regions the result equals the frames' common value within 1 %. Fallbacks, in
   order: (a) `--gray-projector=l-star`, which weighs on CIE L*, a perceptual projection, while
   blending the linear values (uncertain: what `enfuse` assumes for an untagged image); (b) masks
@@ -296,8 +307,9 @@ that skip when the programs are missing, and run on Linux CI (and in the contain
   stack in apply-settings mode, giving a TIFF instead of a DNG.
 - **Option spelling.** `enfuse` 4.2 and later spell `--exposure-weight`; older ones
   `--wExposure`. `align_image_stack -l`, `nona -r hdr`, `--blend-colorspace` and
-  `enfuse --save-masks`/`--load-masks` are believed to exist in current releases; B11 confirms
-  each with `--help` output and a test, and records the versions on CI.
+  `enfuse --save-masks`/`--load-masks` are in the help of the versions installed in the container
+  (enblend and enfuse 4.2); B11 confirms each on CI with `--help` output and a test, and records
+  the versions.
 
 ## Step order
 
@@ -311,7 +323,7 @@ The remaining steps, in the order the workflow runs them. A1 to A14 are done.
 | 4 | B3a. The config file lock, extracted | this | |
 | 5 | B3b. The store | this | |
 | 6 | L1. Linear camera-space rendering | linear-dng | yes |
-| 7 | D0. libtiff in the build (gate: the rebuilt image) | linear-dng | |
+| 7 | D0. libtiff in the build (gate: the libtiff headers) | linear-dng | |
 | 8 | L2. Linear TIFF writing | linear-dng | |
 | 9 | L3. Linear TIFF reading | linear-dng | |
 | 10 | L4. Linear export settings and the batch | linear-dng | |
@@ -336,9 +348,8 @@ The remaining steps, in the order the workflow runs them. A1 to A14 are done.
 | 29 | B11b. Masks from a perceptual projection (only if B11 needs it) | this | yes |
 | 30 | D4. An embedded preview in the DNG (optional; parked unless asked) | linear-dng | |
 
-B1 to B3b and L1 need neither libtiff nor the other linear steps, so they come first while the
-image is rebuilt. B5, B6 and B7c depend on no L or D step and may run earlier if the workflow
-stops at D0's gate.
+B1 to B3b and L1 need neither libtiff nor the other linear steps, so they come first. B5, B6 and
+B7c depend on no L or D step and may run earlier if the workflow stops at D0's gate.
 
 ## Steps
 
@@ -427,6 +438,9 @@ a review, then a commit. Each step is independently buildable.
 - Size: about 350 lines.
 
 ### B4. Frame modes: capture exposure, preflight and frame recipes (risky: exposure and colour semantics)
+
+To settle by the architect before B4: the notice for frames without lens corrections promised in
+Risks has no step or test yet (`docs/reviews/claude-opus-5-5_2026-12-20_external-tools-hook-implementation.md`, first section, finding 7).
 
 - `include/ExternalToolRun.h` (first part), `src/core/ExternalToolRun.cpp`:
   - `CaptureExposure {exposureTime, fNumber, iso, brightness}` and
@@ -572,7 +586,7 @@ a review, then a commit. Each step is independently buildable.
   - "An unreadable sidecar fails its frame and the run, before any step";
   - "A preflight failure writes nothing";
   - `[slow]` "Cancelling during a step stops it, leaves no result and deletes the working folder";
-  - "The working folder is deleted after success unless kept";
+  - "The working folder is deleted after success or cancel unless kept";
   - "Progress goes through handing over, running and importing in order".
 - Size: about 450 lines.
 
@@ -689,8 +703,18 @@ a review, then a commit. Each step is independently buildable.
   - "The tools on PATH accept the options the built-ins use" (`--blend-colorspace`, `nona -r`,
     `align_image_stack -l`, `--exposure-weight`; versions logged);
   - "nona remaps linear float frames without changing their values, and keeps float";
+  - "nona without `-r hdr` remaps 16-bit linear frames without changing their values, and keeps
+    16 bits" (the fallback's path);
   - "enblend keeps the values of regions one frame covers";
   - "enblend and enfuse blend 16-bit linear frames linearly" (identity blend space);
+  - "enblend and enfuse mix two float frames in log(1 + v)": two flat frames blended across a seam
+    (enblend) and by weights (enfuse), with well-separated values and a different ratio per
+    channel (one channel 0.12 and 0.61). The mixing weight recovered from log(1 + v) is the same
+    in all channels within 0.001, while the weight recovered from the linear values differs
+    between channels by more than that; where the weight is one half, the 0.12/0.61 channel is
+    about 6 % below the linear mean (0.343 against 0.365). Second check: for two values 5 % apart
+    the midpoint is within 1 % of the linear mean. (Documents the accepted float error, ADR 063
+    section 4.)
   - "The Hugin preset stitches three overlapping linear frames into a wider linear DNG";
   - "Frames a stop apart come out matched: no step above 2 % across the seam";
   - "align_image_stack -l keeps linear frames linear";
@@ -704,7 +728,7 @@ a review, then a commit. Each step is independently buildable.
   ("What it is not": Arraw hands frames to external tools); README and ADR 006 (`tool`);
   `parked-ideas.md` (External editors: the apply-settings mode, templates and tool detection are
   reusable).
-- Size: about 450 lines. **Note:** needs the rebuilt image, or CI.
+- Size: about 450 lines. **Note:** needs the merge tools, which are in the container and on CI.
 
 ### B11b. Masks from a perceptual projection (contingent; risky)
 
@@ -721,7 +745,7 @@ does not fix it.
 
 | Step | Files |
 |---|---|
-| B0 | `docs/adr/063-…`, `docs/adr/064-…`, `docs/ideas/external-tools-plan.md` |
+| B0 | `docs/adr/063-…`, `docs/adr/064-…`, `docs/ideas/external-tools-plan.md`, `docs/ideas/external-tools-hook-plan.md`, `docs/ideas/linear-dng-plan.md`, the two 2026-12-20 reviews in `docs/reviews/` |
 | B1 | `include/ExternalTools.h`, `src/core/ExternalTools.cpp` (new); `CMakeLists.txt`; `tests/test_ExternalTools.cpp` (new), `tests/CMakeLists.txt` |
 | B2 | `src/core/ExternalToolsJson.{h,cpp}` (new); `include/Diagnostics.h`, `src/core/Diagnostics.cpp`; `tests/fixtures/config/external-tools/v1/*.json`; `tests/test_ExternalToolsJson.cpp` (new) |
 | B3a | `src/core/ConfigFileLock.{h,cpp}` (new), `src/core/ExportPresetStore.cpp`; `CMakeLists.txt` |
@@ -772,13 +796,13 @@ technical points (findings 3 to 11) are applied:
 2. *"Exposure matched" assumed manual exposure.* Superseded: capture-EV matching (decision 3); the
    claim is gone from the ADR.
 3. *Stale sidecar.* A name is free only when no entry of that stem exists, sidecars included; the
-   result's sidecar is written fresh and never over an existing one ("Placing the result", B6).
+   result's sidecar is written fresh and never over an existing one ("Placing the result", B6, B7c).
 4. *`cmd /c` parsing.* `cmd /d /s /c`, every argument checked for metacharacters, the step refused
    before it starts ("Templates", B1, B5).
 5. *The frames' `ExportSpec`.* Fixed per mode: sidecars read or not, no snapshot, filter all,
    capture group only, no sidecars written ("Frame modes").
 6. *Cross-file-system move.* Arraw's own: a hidden copy in the destination, then a no-replace
-   rename, with a seam and a second-file-system test ("Placing the result", B7a).
+   rename, with a seam and a second-file-system test ("Placing the result", B7c).
 7. *Free-space check.* Best effort, with factors per kind (4, 3, 2) and a destination check.
 8. *Grammar gaps.* `{{`/`}}`; `{files:}` with no match fails the step; the stored suffix wins.
 9. *Absolute or relative.* `{inputs}`, `{first}`, `{output}` relative to the working folder;
@@ -832,12 +856,16 @@ The user may overrule any of these; none blocks a step before the one named.
 3. *The result's starting settings:* its defaults plus Exposure `E_ref + h`, the reference's base
    look and noise reduction off; nothing else is carried. (B6, B7b)
 4. *Exposure in an ordinary DNG export:* baked in (linear-dng-plan.md). (D3)
-6. *Float frames:* float stays the presets' default: Hugin treats float as linear and enblend is
-   believed to blend float in identity space; 16-bit is the B11 fallback. (B1)
+5. *libtiff headers* (linear-dng-plan.md): answered. Done in 7a527a2, which added them to the
+   dependency lists; the headers are present in the container (4.7.0). D0's `pkg-config` gate
+   remains as a check only. (D0)
+6. *Float frames:* float stays the presets' default: Hugin treats float as linear and enblend, by
+   its help, blends float in identity space; 16-bit is the B11 fallback. Measured 2026-12-20:
+   enblend and enfuse 4.2 mix float frames in log(1 + v) even in identity space, so float blends
+   are only approximately linear (6 % halfway between 0.12 and 0.61); the user accepted this and
+   float stays the default (ADR 063 section 4; B11 tests it). (B1)
 7. *D4:* parked unless asked.
 
 ## Open questions
 
-5. **libtiff headers in the image** (linear-dng-plan.md): may D0 add `libtiff-dev` to the package
-   list, and will you rebuild the sandbox (`just sandbox-build`) before D0? Without it the
-   workflow stops at D0's gate (after B1 to B3b and L1, and B5, B6, B7c if it runs those early).
+None.

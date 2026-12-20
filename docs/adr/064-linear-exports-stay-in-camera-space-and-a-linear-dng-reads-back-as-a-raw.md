@@ -124,7 +124,9 @@ adopts the old `<stem>.xmp`, settings and all. `IMG_1234.dng` beside `IMG_1234.C
 beside its RAW is not. Preflight treats such a destination as in the way **for every format**
 (this closes the same gap in the existing TIFF, PNG and JPEG exports); under
 `DuplicateNames::Number` it becomes `IMG_1234_2.<ext>`, and under `Refuse` the file fails with
-`DestinationMovesSidecar`.
+`DestinationMovesSidecar`. As worded, the rule is wider than `sidecarPath` requires: a JPEG beside
+its RAW is already named `IMG_1234.JPG.xmp`, so a new `IMG_1234.tif` moves nothing. Whether to
+narrow the rule is settled before step D3 (linear-dng-plan.md).
 
 ## Alternatives considered
 
@@ -162,8 +164,9 @@ beside its RAW is not. Preflight treats such a destination as in the way **for e
 ## Consequences
 
 - Core links libtiff. The dev container, CI (`tools/ci/install-deps.sh`: `libtiff-dev`), Fedora
-  (`libtiff-devel`), Windows (`vcpkg install tiff`, already built for Qt's TIFF plugin) and macOS
-  need its headers; the sandbox image is rebuilt once.
+  (`libtiff-devel`) and Windows (`vcpkg install tiff`, already built for Qt's TIFF plugin) have its
+  headers in their dependency lists. macOS needs them too (Homebrew `libtiff`), but has no
+  dependency list yet.
 - Two new export kinds, available in the CLI, the app and Python: linear TIFF (16 or 32 bits) and
   linear DNG (16 bits).
 - A linear 16-bit TIFF and an ordinary DNG clip what a positive Exposure lifts above white; float

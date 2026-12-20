@@ -38,7 +38,7 @@ open questions at the end ask about the ones that change behaviour.
 | Exposure in an ordinary DNG export | *(architect, was open question 4)* Baked in, as for the TIFF, so the file opens in arraw as bright as the shot was exported. `BaselineExposure` 0. A positive Exposure clips above white; a negative one leaves blown areas neutral grey instead of white on reopening (section "The DNG"). It does not give "the same picture": the base look, tone, colour and masks are not in the file, and reopening applies the RAW default colour noise reduction again (exports write no sidecar, ADR 062). |
 | Float DNG | *(proposed)* Not now. arraw decodes every raw to 16-bit integers and clips at white (`RawImport.cpp:184`–`:187`), and LibRaw rescales float DNGs by their content (`convertFloatToInt`), so a float DNG would give no headroom through arraw and would break ADR 005's rule against content-dependent scaling. |
 | Linear of a non-RAW | *(proposed)* Refused per file with a new `ExportProblem::NeedsRaw`: a JPEG or TIFF has no camera space. |
-| A destination that moves a sidecar | *(architect, review finding 4; widened from "DNG beside its RAW")* By `sidecarPath` (`Sidecar.h:192`) a new file changes the sidecar name of an image of the same stem (case-insensitively) in its folder when that image is not a RAW, or when both are RAWs; the image then loses its settings, and a new RAW adopts its old `<stem>.xmp`. Such a destination is in the way, **for every format**: preflight reports `PreflightState::MovesSidecar`; under `DuplicateNames::Number` it is numbered (`IMG_1234_2.dng`), otherwise the file fails with `ExportProblem::DestinationMovesSidecar`. A JPEG beside its RAW (the common RAW+JPEG case) is not in the way. This also closes a gap of today's exports: a TIFF export of `IMG_1234.jpg` beside it detaches the JPEG's settings. |
+| A destination that moves a sidecar | *(architect, review finding 4; widened from "DNG beside its RAW")* By `sidecarPath` (`Sidecar.h:192`) a new file changes the sidecar name of an image of the same stem (case-insensitively) in its folder when that image is not a RAW, or when both are RAWs; the image then loses its settings, and a new RAW adopts its old `<stem>.xmp`. Such a destination is in the way, **for every format**: preflight reports `PreflightState::MovesSidecar`; under `DuplicateNames::Number` it is numbered (`IMG_1234_2.dng`), otherwise the file fails with `ExportProblem::DestinationMovesSidecar`. A JPEG beside its RAW (the common RAW+JPEG case) is not in the way. This also closes a gap of today's exports: a TIFF export of `IMG_1234.jpg` beside it detaches the JPEG's settings. The rule as worded is wider than `sidecarPath` requires; see the note under D3. |
 | Settings and tokens | *(proposed)* `ExportSettings::linear` and `ExportSettings::floatSamples`, `ImageFileFormat::Dng`. Presets file: `"format": "dng"`, `"encoding": "camera-linear"`, `"bitDepth": 32`. Each is a new value of an existing key, so an older arraw lists such a preset as unusable rather than exporting it wrongly, and the version stays 1 (ADR 054). |
 | Front ends | *(proposed)* CLI `export --format dng`, `--encoding camera-linear`, `--bit-depth 32`; the export dialog's format, colour and depth lists; Python's `ExportSettings`, `ImageFileFormat.DNG`, `RenderRequest.rendering` and `save`. |
 | libtiff | User: libtiff. *(proposed)* Linked PRIVATE to core, version 4.5 or newer for per-handle error handlers, opened only through `TIFFOpenExt`, `TIFFOpenWExt` (Windows) and `TIFFClientOpenExt`, so errors during opening reach the handle's handler too. It also reads the tools' results (LZW, tiles, separate planes, float), which a hand-written writer would not. |
@@ -67,9 +67,10 @@ open questions at the end ask about the ones that change behaviour.
 - **Metadata** is embedded by exiv2 into the encoded bytes in memory (`embedMetadata`,
   `MetadataEmbedding.cpp:260`–`:330`), for any format exiv2 opens, TIFF included. It sets
   Orientation 1, the pixel dimensions, `ColorSpace` and Software.
-- **libtiff:** the runtime library is installed (`libtiff6`); the headers are not
-  (`libtiff-dev` is missing from `tools/ci/install-deps.sh`). On Windows vcpkg builds the `tiff`
-  port for Qt's TIFF plugin (`qtimageformats[core,tiff]`, `docs/development.md:54`).
+- **libtiff:** the headers are in the dependency lists since 7a527a2 and installed in the
+  container (4.7.0); only the CMake link is missing. On Windows vcpkg builds the `tiff` port for
+  Qt's TIFF plugin (`qtimageformats[core,tiff]`, `docs/development.md:54`); `tiff` is now listed
+  explicitly.
 - **LibRaw 0.21.5** reads uncompressed 16-bit LinearRaw DNGs with one IFD, `DNGVersion`,
   `UniqueCameraModel`, `ColorMatrix1`, `CalibrationIlluminant1`, `AsShotNeutral`, `WhiteLevel`
   and an EXIF IFD: the committed fixtures prove it (`tests/fixtures/make_raw_fixtures.py`,
@@ -251,17 +252,15 @@ the hook plan's "Step order" says where they sit between its own steps.
 
 ### D0. libtiff in the build
 
-- **Prerequisite (user):** the sandbox image is rebuilt after `libtiff-dev` is added (open
-  question 5). Until then this step cannot build in the container. **Gate:** the workflow runs
-  `pkg-config --exists libtiff-4 && pkg-config --atleast-version=4.5 libtiff-4` before D0 and,
-  if it fails, stops with "D0 needs the libtiff 4.5+ headers: add libtiff-dev and rebuild the
+- **Prerequisite:** done in 7a527a2 (packages in the dependency lists). **Gate (a check):** the
+  workflow runs `pkg-config --exists libtiff-4 && pkg-config --atleast-version=4.5 libtiff-4`
+  before D0 and, if it fails, stops with "D0 needs the libtiff 4.5+ headers: rebuild the
   sandbox (`just sandbox-build`)", instead of failing inside CMake. Steps that need no libtiff
-  (B5, B6) may run meanwhile.
-- `tools/ci/install-deps.sh`: `libtiff-dev`. `packaging/fedora/arraw.spec`:
-  `BuildRequires: pkgconfig(libtiff-4) >= 4.5`. `docs/development.md`: `libtiff-devel` (Fedora),
-  `vcpkg install tiff` (Windows), Homebrew `libtiff` (macOS).
+  (B5, B6, B7c) may run meanwhile.
 - `CMakeLists.txt`: `find_package(TIFF 4.5 REQUIRED)`, `TIFF::TIFF` linked PRIVATE to `arraw`;
   the Windows deploy list already carries `tiff.dll`.
+- macOS: the headers come from Homebrew `libtiff`. `docs/development.md` has no macOS list yet, so
+  add the package when one is written; this does not block D0.
 - `src/core/TiffSupport.{h,cpp}` (private): a `unique_ptr` handle; opening a file (`TIFFOpenExt`,
   `TIFFOpenWExt` on Windows) or a growable in-memory output (`TIFFClientOpenExt`), always with
   `TIFFOpenOptions`; per-handle error and warning handlers
@@ -380,6 +379,9 @@ the hook plan's "Step order" says where they sit between its own steps.
 
 ### D3. DNG as an ordinary export
 
+To settle by the architect before D3: the `MovesSidecar` rule as worded also catches a JPEG beside
+its RAW that is already named `IMG.JPG.xmp`, where a new TIFF moves nothing (`docs/reviews/claude-opus-5-5_2026-12-20_external-tools-hook-implementation.md`, first section, finding 4).
+
 - `include/ExportSettings.h`: DNG is always linear and 16-bit; `canonical` and `validate`; token
   `"dng"`.
 - `src/core/ExportPresetsJson.cpp`: `"format": "dng"`.
@@ -449,7 +451,7 @@ the hook plan's "Step order" says where they sit between its own steps.
 | Step | Files |
 |---|---|
 | L1 | `include/Develop.h`, `src/core/ProcessingPlan.{h,cpp}`, `src/core/PointwisePlan.h`, `src/core/TonePlan.h`, `src/core/ColorSettings.cpp` and a private header for `whiteBalanceDelta`, `src/core/Develop.cpp`, `src/core/Renderer.cpp`, `src/gpu/GpuPlan.{h,cpp}`, `src/gpu/shaders/develop.frag`; `tests/test_LinearRender.cpp` (new), GPU suite |
-| D0 | `tools/ci/install-deps.sh`, `packaging/fedora/arraw.spec`, `docs/development.md`, `CMakeLists.txt`; `src/core/TiffSupport.{h,cpp}` (new); `tests/test_TiffSupport.cpp` (new), `tests/CMakeLists.txt` |
+| D0 | `CMakeLists.txt`; `src/core/TiffSupport.{h,cpp}` (new); `tests/test_TiffSupport.cpp` (new), `tests/CMakeLists.txt` |
 | L2 | `include/ImageExport.h`, `src/core/ImageExport.cpp`, `src/core/LinearTiff.{h,cpp}` (new); `tests/test_ImageExport.cpp` |
 | L3 | `src/core/LinearTiff.{h,cpp}`; `tests/test_LinearTiff.cpp` (new) |
 | L4 | `include/ExportSettings.h`, `src/core/ExportSettings.cpp`, `src/core/ExportPresetsJson.cpp`, `include/ExportBatch.h`, `src/core/ExportBatch.cpp`; fixture; tests |
@@ -463,8 +465,8 @@ the hook plan's "Step order" says where they sit between its own steps.
 
 ## Risks
 
-- **The container cannot build D0 and later** until its image has `libtiff-dev`. The steps before
-  D0 (B1 to B3b, L1) do not need it.
+- **A container built before 7a527a2 cannot build D0 and later**; D0's gate catches it. The steps
+  before D0 (B1 to B3b, L1) do not need it.
 - **libtiff's rational precision.** libtiff converts the float matrix to SRATIONALs itself; older
   versions were imprecise. D1's test reads the tags back and D2 checks the camera within 1e-4.
   If it falls short, the writer passes doubles (`TIFF_SETGET_DOUBLE` field info) or writes the tag
@@ -500,15 +502,17 @@ this plan, the hook plan, `external-tools-plan.md`, ADR 063 and ADR 064, which s
    limited to Exposure 0, with a second test for −1.
 2. **Blend colour space and nona's mode (medium).** Accepted: both built-in templates pass
    `--blend-colorspace=identity`; the Hugin template asks `nona` for HDR output (`-r hdr`) so it
-   applies no response curve and keeps float. Option names are unverified here; B11 confirms
-   and the hook plan names the fallbacks.
+   applies no response curve to float frames and keeps float. The option names are in the installed tools' help; B11
+   verifies their effect on linear data, and the hook plan names the fallbacks.
 3. **Hard mask (medium).** Accepted: the test becomes "flat regions equal the frames' common value
-   within 1 %", and the proposal and hook plan say linearity comes from identity blending.
+   within 1 %", and the proposal and hook plan say linearity of 16-bit frames comes from
+   identity blending (float frames are only approximately linear: ADR 063 section 4).
 4. **A destination that moves a sidecar (medium).** Accepted and widened beyond the review's (a):
-   `PreflightState::MovesSidecar` follows `sidecarPath`'s rule exactly (an image of that stem
+   `PreflightState::MovesSidecar` follows from `sidecarPath`'s rule (an image of that stem
    that is not a RAW, or a RAW when the destination is a RAW) and applies to every export format,
    which closes the same gap in today's TIFF/PNG/JPEG exports. A JPEG beside its RAW keeps its
-   plain name. D3, ADR 064 §6.
+   plain name. The rule as worded is wider than needed in one case; see the note under D3.
+   D3, ADR 064 §6.
 5. **Multiplier normalisation (medium).** Accepted: D1 stores `v × min(A′)/A′`; D1 and D2 test a
    red multiplier below green; ADR 064 notes the source decode's harmless offset.
 6. **B7a too large (medium).** Accepted: result placement is the new step B7c (hook plan), run
@@ -545,8 +549,7 @@ Shared with the hook plan, which lists all of them with its own. Answered by the
 - *Exposure in an ordinary DNG export* (was 4): baked in, `BaselineExposure` 0 (Decisions).
 - *D4* (was 7): parked unless the user asks; it stays at the end of the step list as optional.
 
-Still open, and needed before D0:
+Also answered:
 
-5. **libtiff headers in the image:** may D0 add `libtiff-dev` to `tools/ci/install-deps.sh` (and
-   the Fedora spec and vcpkg notes), and will you rebuild the sandbox (`just sandbox-build`)
-   before D0 runs? The workflow cannot build D0 to D3 otherwise, and stops at D0's gate.
+5. *libtiff headers in the image:* done in 7a527a2; the headers are present in the container
+   (4.7.0). D0's gate remains as a check.

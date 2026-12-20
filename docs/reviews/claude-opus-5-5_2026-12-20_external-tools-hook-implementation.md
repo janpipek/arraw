@@ -1,0 +1,284 @@
+# Review: linear DNG and external-tools hook implementation (2026-12-20 step list)
+
+## B0 — ADR 063 and ADR 064: check the resolution, commit the docs (round 1)
+
+Scope: the uncommitted one-line change in `docs/ideas/external-tools-hook-plan.md` (the
+cross-file-system move now cites B7c instead of B7a), and the B0 acceptance itself: the five
+documents checked against each other, the resolved findings of
+`claude-opus-5-5_2026-12-20_linear-dng-plan.md` and the step list.
+
+**Verdict: the edit is correct, but B0's acceptance ("no contradiction between the five documents")
+is not met yet.** The diff touches `docs/` only and `just format-check` passes. Both ADRs stay
+proposed. The colour, exposure, EXIF, alpha and libtiff resolutions (review findings 1, 2, 3, 5, 7,
+8, 10, 11, 16) agree between the ADRs and the two detailed plans. No code changed, so the code-style
+and threading checks do not apply.
+
+Findings, most severe first:
+
+1. **Medium: ADR 063 does not carry the repeated-frames resolution (review finding 9) into its
+   contracts.** §8 (lines 193-194) says a run never throws *except* for an invalid tool, a mode the
+   tool does not accept, or too few frames. §10 (line 209) lists the usage errors without an input
+   given twice. The hook plan (B7a, B8) has both as `std::invalid_argument` and exit 2, and ADR 063 §1
+   itself says a repeated frame is refused. Fix: add "a frame given twice" to both lists.
+2. **Medium: the documents disagree on cancelling with `keepWorkdir`.** Always deleted: ADR 063 §5
+   and §8, and the hook plan's "Working folder" row (keeping applies to failure, and to success with
+   the option). Kept: the hook plan's run step 9 ("unless the run failed or `keepWorkdir` is set") and
+   round-1 resolution 10 ("unless kept"). B7a's cancel test does not say which. Options: (a) always
+   delete on cancel, and correct step 9 and item 10 (matches the ADR); (b) keep it when asked, and
+   correct the ADR and the row.
+3. **Medium: the libtiff text is out of date since 7a527a2, and the gate is already met here.**
+   `libtiff-dev`, the Fedora `BuildRequires` and `docs/development.md` are done, and `pkg-config`
+   reports libtiff 4.7.0 in this container. Still saying otherwise:
+   - linear plan: "What the code does today" (line 71), D0's prerequisite and package bullets
+     (254-262), D0's "Files touched" row, the first risk (466) and open question 5;
+   - hook plan: open question 5 (841).
+
+   D0 as written would redo finished work, and an open question looks like a blocker. Fix: mark
+   question 5 answered, reduce D0 to the CMake side and `TiffSupport`, keep the gate as a check.
+4. **Low to medium: the `MovesSidecar` rule is wider than `sidecarPath`, though the plan says it
+   follows it "exactly"** (ADR 064 §6, linear plan Decisions, D3 and resolution 4). In
+   `Sidecar.cpp:1503`, a JPEG that already shares its stem with a RAW is already named
+   `IMG_1234.JPG.xmp`. Adding `IMG_1234.tif` beside `IMG_1234.CR3` + `IMG_1234.JPG` therefore moves
+   nothing, yet the rule ("an image of that stem that is not a RAW") numbers the file, or fails it
+   under `Refuse`. RAW+JPEG folders are common. Options: (a) define it as "the sidecar name of an
+   existing image would change, or the new file would take an existing `<stem>.xmp`"; (b) keep the
+   simple rule and drop "exactly". (a) changes the design slightly, so the architect should decide
+   before D3; it need not hold up B0.
+5. **Low: `external-tools-plan.md` lags behind the step list and the templates.**
+   - Line 43 names "B0 to B11, with B7a/B7b, B10b and … B11b". B7c, the step this diff is about, is
+     missing.
+   - The preset sketches (lines 72-78) lack `align_image_stack -l`, `nona -r hdr` and
+     `--blend-colorspace=identity`. Step 4 of the same file has the last two. Add them, or point to
+     the hook plan's "Built-in templates".
+6. **Low: smaller mismatches.**
+   - Linear plan D0 (line 259) says B5 and B6 may run before libtiff is there; the hook plan (340,
+     843) says B5, B6 and B7c.
+   - The free-space estimate in ADR 063 §5 leaves out the hook plan's extra 2 or 4 bytes per pixel for
+     sources with transparency.
+   - Round-1 resolution 3 cites only B6 for the free-name rule; B7c implements it.
+   - The B0 row of "Files touched" (724) leaves out both plans and the review.
+7. **Low: a promised notice has no step.** The hook plan's Risks (749-751) say the run dialog and the
+   CLI list frames without lens corrections. B4, B8 and B10 neither implement nor test it. Add it to
+   B4 (a warning in `FramePlan`) and B8/B10, or drop the sentence. This is a gap in the plan, not a
+   wording fix, so it can wait until B4.
+
+Suggested for this step: 1, 2 (option a), 3, 5 and 6, all wording. Leave 4 and 7 to the architect,
+before D3 and B4.
+
+## B0 — ADR 063 and ADR 064: check the resolution, commit the docs (round 2)
+
+Scope: the uncommitted changes to both ADRs and the three plans, against the round-1 findings.
+
+**Verdict: nearly there. Findings 1 to 3 are contradictions or false statements and should be fixed
+before the commit; all are wording.** Round-1 findings 1, 2 (option b: `--keep-workdir` also keeps
+the folder on cancel), 5 and 6 are fixed consistently. Finding 3 is fixed except for item 2 below.
+Findings 4 and 7 are deferred, with notes at D3 and B4. The diff touches `docs/` only,
+`just format-check` passes, and both ADRs stay proposed. There is no code to check for style,
+threading or tests.
+
+Findings, most severe first:
+
+1. **Medium: the blend-space rationale contradicts the installed tools' help, which ADR 063 now
+   cites.** ADR 063 §4 (lines 140-143) says identity space is something enblend and enfuse "are
+   believed not to use by default for integer images", then adds that the options appear in the
+   installed tools' help. The hook plan (after "Built-in templates") says they blend integer images
+   in CIECAM02 by default and treat an untagged image as sRGB. The help of both installed 4.2
+   programs says the default is CIELUV for images with an ICC profile, and IDENTITY for images
+   without one and for all floating-point images. Arraw's linear TIFFs carry no profile, so identity
+   is already the documented default for the frames, in 16 bits too. Keep the option (explicit, and
+   it guards against a profile added by an intermediate tool), but correct the reason in both
+   places. The B11 fallback "float frames only ... the 16-bit fallback is withdrawn" rests on the
+   same belief and should be reworded. This is what the help says; blending was not run.
+2. **Medium: the hook plan still contradicts itself on the installed tools.** "What the code does
+   today" (lines 181-183) says the container image predates the merge tools and that real-tool tests
+   skip until `just sandbox-build`. Line 269, changed here, says they are installed, and they are
+   (`enblend`, `enfuse`, `nona`, `cpfind`, `align_image_stack`, `pto_gen`). Two more leftovers:
+   "Option spelling" in the hook plan ("believed to exist") and linear plan resolution 2 ("Option
+   names are unverified here"), against ADR 063's new sentence. The names are in the help; only the
+   effect on linear data is unverified.
+3. **Low to medium: ADR 064's new claim about macOS is false.** The Consequences now say the headers
+   for the container, CI, Fedora, Windows and macOS "are in the dependency lists". 7a527a2 covers
+   Debian/Ubuntu, Fedora and vcpkg only; `docs/development.md` has no macOS or Homebrew list. The
+   same diff removes D0's "Homebrew `libtiff` (macOS)" bullet, so the gap is no longer tracked.
+   Options: (a) say "all but macOS, which has no list yet"; (b) keep a one-line Homebrew note in D0.
+4. **Low: the deferred `MovesSidecar` problem is noted only at D3.** ADR 064 §6 still states the
+   wider rule as a consequence of `sidecarPath`, and linear plan resolution 4 still says "exactly".
+   With `IMG.CR3` and `IMG.JPG` present, the JPEG is already `IMG.JPG.xmp` (`Sidecar.cpp:1503`), so
+   a new `IMG.tif` moves nothing. Add a pointer to the D3 note in ADR 064 §6 and drop "exactly". The
+   design choice can still wait for D3.
+5. **Nit: unwrapped lines from this edit.** ADR 063 lines 142, 149, 187 and 209, hook plan lines 339,
+   428 and 430, and linear plan line 380 run to 105-198 characters in files wrapped at about 100.
+
+Note for the runner, not a defect in the diff: the D0 entry in `plan-steps-2.json` still lists the
+package files and "Add libtiff-dev, the Fedora spec and the docs". The plan now limits D0 to the
+CMake side and `TiffSupport`, so D0's prompt must keep saying that the plan wins.
+
+## B0 — ADR 063 and ADR 064: check the resolution, commit the docs (round 3)
+
+Scope: the uncommitted changes to both ADRs and the three plans, against the round-2 findings and the
+installed tools (enblend and enfuse 4.2, run here on synthetic 256 x 256 frames).
+
+**Verdict: the five documents now agree with each other, but one claim they share is wrong for float
+frames, the presets' default. Correct the wording of finding 1 before the commit; the design choice
+behind it belongs to the architect, before B1.** Round-2 findings 1 to 5 are fixed, apart from the
+leftovers in findings 2 and 3 below. The diff touches `docs/` only, `just format-check` passes, and
+both ADRs stay proposed. There is no code to check for style, threading or tests.
+
+Findings, most severe first:
+
+1. **Medium: identity blend space does not make float blending linear.** ADR 063 §4 says "The result
+   stays linear because blending is pinned to identity space". The hook plan (after "Built-in
+   templates", `enfuse` contrast, architect answer 6), linear plan resolution 3 and
+   `external-tools-plan.md` step 4 say the same. Measured with `--blend-colorspace=identity` on two
+   overlapping flat frames of different colours:
+   - 16-bit frames: enblend and enfuse both mix linearly. All three channels have the same mixing
+     weight within 0.0001.
+   - float frames: both mix in `log(1 + v)`. The weights agree within 0.0001 only after that
+     transform, and differ by up to 0.019 on the linear values. Halfway between 0.12 and 0.61 the
+     result is 6 % below the linear mix, and the error differs per channel, so there is a slight
+     colour shift.
+
+   16-bit frames written with `--depth=r32` behave like float. Equal values are unaffected, and dark
+   data nearly so; the error shows where bright, differing values are blended. B11 would miss it: its
+   linear-blending test uses 16-bit frames only. The new text is right that identity is the default:
+   the option and the default gave the same values in both depths.
+   - For B0: limit the claim to 16-bit frames in those places, state the float behaviour, and add a
+     float case to B11's blending test.
+   - For the architect, before B1 fixes the presets' `linearDepth`: (a) keep float and accept the
+     error, with a looser float tolerance; (b) use 16-bit frames, which blend linearly but depend on
+     how `nona` treats integer input; (c) keep float, hand the frames over scaled down (for example
+     by 1/16, where `log(1 + v)` is nearly linear) and scale the result back on reading.
+2. **Low: the linear plan's Decisions row on sidecars still states the wide rule as what `sidecarPath`
+   does** ("changes the sidecar name of an image of the same stem ... when that image is not a RAW").
+   ADR 064 §6, resolution 4 and the D3 note now say it is wider than needed. Add "see the note under
+   D3" to the row.
+3. **Nit: leftovers of the edit.**
+   - Re-wrapping left short broken lines: ADR 063 §5 ("times" / "4 for a panorama") and §10 ("are a
+     usage" / "error"), and the hook plan under "Option spelling" ("B11" / "confirms") and after the
+     step table.
+   - The hook plan's last section is headed "Open questions" but holds only an answered one. Move
+     item 5 to the answered list, or say that none are open.
+
+Notes for the runner, not defects in the diff:
+- `plan-steps-2.json` is behind the plans: D0 still lists the package files and "Add libtiff-dev", and
+  B11 still says its `[real]` tests "skip here", though the tools are installed. The plans win.
+- This review file is untracked; B0's commit must add it.
+
+## B0 — ADR 063 and ADR 064: check the resolution, commit the docs (round 1)
+
+(The fourth B0 pass in this file; the workflow restarted its round numbering.)
+
+Scope: the uncommitted changes to both ADRs and the three plans, against the round-3 findings, the
+user's decision on float frames, and the installed tools (Hugin, enblend and enfuse 4.2, run here on
+small synthetic frames).
+
+**Verdict: fix findings 1 and 2 before the commit; both are wording in the plans and ADR 063.** The
+float decision is recorded consistently and is not questioned here. The diff touches `docs/` only,
+`just format-check` passes and both ADRs stay proposed. There is no code to check for style,
+threading or lifetime.
+
+Findings, most severe first:
+
+1. **Medium: the 16-bit fallback for the panorama does not work as written.** The hook plan (lines
+   281-283) falls back to "16-bit frames (`linearDepth: 16`) with the same settings", so with
+   `nona -r hdr`. ADR 063 §4 and template step 6 say that option means "no response curve". That holds
+   for float input only. `pto_gen` marks float frames as linear (`Rt1`) but not 16-bit ones. Measured
+   with `pto_gen` then `nona -r hdr -m TIFF_m`, mean of the first frame:
+
+   | Frames | Input | Output | Layers |
+   |---|---|---|---|
+   | float | 0.325 | 0.325 | float |
+   | 16-bit | 0.325 | **0.128** (a response curve is applied) | float |
+   | 16-bit, `Rt1` added to the project | 0.325 | 0.325 | float |
+   | 16-bit, without `-r hdr` | 0.325 | 0.325 | 16-bit |
+
+   With `-r hdr` the layers are float in every case, so `enblend` would also mix them in log(1 + v),
+   and the fallback would lose the linear blending it is meant to give. Fix: say the 16-bit fallback
+   drops `-r hdr`, and limit "no response curve" to float frames in ADR 063 §4 and step 6. B11's
+   "nona remaps linear float frames" test covers float only; add a 16-bit case if the fallback is
+   used.
+2. **Medium: the new B11 float test cannot show what its name says.** "enblend and enfuse mix two
+   float frames in log(1 + v)" only checks that two values 5 % apart have a midpoint within 1 % of the
+   linear mean. For 0.5 and 0.525 the log midpoint is 0.01 % from the linear one (0.02 % measured with
+   `enblend`), so the test passes for linear blending too, and never covers the documented 6 %.
+   Fix: blend well-separated values (0.12 and 0.61, with a different ratio per channel). Check that
+   the channels share one mixing weight in log(1 + v), and that the result is about 6 % below the
+   linear mean at the middle. Keep the 5 % case as a second check.
+3. **Low: the linear plan's Decisions row on sidecars is still unqualified** (round 3, finding 2). It
+   gives the wide rule as what `sidecarPath` does, while ADR 064 §6, resolution 4 and the D3 note call
+   it wider than needed. Add "see the note under D3".
+4. **Low: "B0 review, finding 7" (hook plan, B4) and "B0 review, finding 4" (linear plan, D3) are
+   ambiguous.** The hook plan's header uses "the B0 review" for the 2026-12-19 review, whose findings
+   4 and 7 are about `cmd /c` and free space. This file also has several rounds. Name the file and
+   "round 1" (the first section).
+5. **Nit: text left over from the edits.**
+   - The hook plan's "Open questions" section holds only an answered question (round 3, finding 3).
+   - Lines broken short: ADR 063 §5 ("times") and §10 ("are a usage" / "error"); the hook plan under
+     "Option spelling" ("B11") and after the step table. One line of about 170 characters under
+     "`enfuse` contrast on linear data".
+   - "Still unverified are `nona -r hdr`, ..." (ADR 063 §4) can be narrowed: in this container it keeps
+     float values and float layers (table above). B11 still has to confirm it on CI.
+
+Notes for the runner, not defects in the diff:
+- The D0 and B11 entries of `plan-steps-2.json` are still behind the plans; the plans win.
+- B0's commit must add this untracked review file.
+
+## B0 — ADR 063 and ADR 064: check the resolution, commit the docs (round 2)
+
+(The fifth B0 pass in this file.)
+
+Scope: the uncommitted changes to both ADRs and the three plans, against the previous pass's
+findings, and the installed tools (Hugin 2025.0.1, enblend and enfuse 4.2, run here on synthetic
+frames).
+
+**Verdict: ready to commit. Nothing blocks B0; finding 1 is a test recipe best corrected now, or in
+B11 at the latest.** All five findings of the previous pass are fixed apart from the wrapping nit.
+The five documents agree on step ids, order, frame modes, the float decision and cancelling. The
+MovesSidecar rule and the lens-correction notice are deferred, with notes at D3 and B4. The diff
+touches `docs/` only, `just format-check` passes and both ADRs stay proposed. There is no code to
+check for style, threading or lifetime.
+
+Measured again here, and as the documents say: `nona -r hdr` keeps float values (mean 0.331 to
+0.331) and darkens 16-bit frames (0.331 to 0.136, float layers); without the option 16-bit frames
+keep their values and depth; only float frames get `Rt1`; `enblend` mixes float frames in log(1 + v)
+(0.343 at half weight for 0.12 and 0.61) and 16-bit frames linearly.
+
+Findings, most severe first:
+
+1. **Low to medium: B11's blending tests do not work for `enfuse` as described** (hook plan, B11,
+   "enblend and enfuse mix two float frames in log(1 + v)", and the 16-bit test under "Linear
+   blending"). The text leaves the weights open. Measured on two fully overlapping flat frames,
+   0.12/0.30/0.05 and 0.61/0.45/0.50:
+
+   | `enfuse` weights | Float: log(1 + v) weight per channel | 16-bit: linear weight per channel |
+   |---|---|---|
+   | default (exposure) | 0.2945, 0.2945, 0.2945 | 0.7345, 0.7345, 0.7345 |
+   | the preset's (contrast only) | 0.486, 0.453, 0.487 | 0.497, 0.490, 0.498 |
+
+   - With the preset's weights the channels do not share one weight within 0.001, in either depth.
+     The likely cause is that flat frames have no contrast, so every weight is zero.
+   - With the default weights they do, but the weight is not one half, so the "6 % below the linear
+     mean" check applies to `enblend` only.
+   - `enblend` places its seam itself: half weight fell at x = 73, 127 or 189 in an overlap of 64 to
+     191. "Its midpoint is `(a + b)/2`" must mean the pixel of half weight, not the middle of the
+     overlap.
+
+   Fix: use exposure weights for `enfuse` in both tests, judge both programs by the shared channel
+   weight (linear in 16 bits, log(1 + v) in float), and keep the 6 % check for `enblend`.
+2. **Low: no step adds libtiff to README's build requirements.** `README.md` (Building, from line
+   16) names the packages for LibRaw, exiv2 and lensfun. Once D0 makes `find_package(TIFF 4.5
+   REQUIRED)` mandatory, a build that follows the README alone fails. D0's files leave README out and
+   L7 touches it for formats only. Fix: add `README.md` to D0.
+3. **Nit: text left over from the edits.**
+   - Linear plan: the Decisions intro says "the open questions at the end ask about the ones that
+     change behaviour", and the last section is still headed "Open questions", though all are
+     answered.
+   - Hook plan: "answered by the architect" heads a list whose items 5 and 6 were settled by commit
+     7a527a2 and by the user. "The user may overrule any of these" reads oddly for item 6.
+   - Unwrapped lines of more than 105 characters: ADR 063 §5 ("tool, and the destination folder");
+     hook plan, the Decisions intro, the 16-bit fallback, "`enfuse` contrast" and the B4 note; linear
+     plan, the D3 note and resolution 2.
+
+Notes for the runner, not defects in the diff:
+- The D0 and B11 entries of `plan-steps-2.json` are still behind the plans; the plans win.
+- B0's commit must add this untracked review file.
