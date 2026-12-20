@@ -12,7 +12,7 @@ apt-get update
 apt-get install -y --no-install-recommends \
     ca-certificates git g++ cmake ninja-build pkg-config \
     qt6-base-dev qt6-base-private-dev qt6-shadertools-dev qt6-image-formats-plugins \
-    libraw-dev libexiv2-dev liblensfun-dev liblensfun-data-v1 libtiff6 catch2 \
+    libraw-dev libexiv2-dev liblensfun-dev liblensfun-data-v1 libtiff-dev catch2 \
     libgl-dev libxkbcommon-dev \
     libvulkan-dev mesa-vulkan-drivers vulkan-tools \
     hugin-tools enblend enfuse
