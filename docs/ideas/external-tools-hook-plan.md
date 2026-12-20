@@ -34,7 +34,7 @@ open to the questions at the end.
 | Fake tool | *(proposed)* A small **compiled** helper, `arraw-fake-tool` (tests only), instead of a shell script, so the unit tests also run on Windows. It copies, writes, fails, sleeps or echoes, as its arguments say. |
 | CLI | *(proposed)* `arraw-cli external-tool list | show NAME | path | run NAME FILES… [--reference FILE] [--keep-workdir] [--device …] [--gpu-backend …] [--allow-software] [--config-dir DIR] [--log-format …] [--quiet]`. `run` prints the result's path on stdout. |
 | App | *(proposed)* **Merge ▸** in the film strip's context menu and in the File menu. It lists the tools and is enabled for two or more selected shots; a tool whose programs are missing is disabled, with a tooltip naming them. The status line shows progress with Cancel. On success the film strip refreshes and selects the result. A failure dialog offers **Show Log**. Editing custom tools in v1 is **Edit Tools File…**, which opens the JSON, as export presets' Show File does. |
-| Real tools in tests | User. Small TIFFs in `tests/fixtures/external-tools/`, real-tool cases skipped when the programs are missing, and Linux CI installs `hugin-tools` and `enblend`. |
+| Real tools in tests | User. Small TIFFs in `tests/fixtures/external-tools/`, real-tool cases skipped when the programs are missing, and Linux CI installs `hugin-tools`, `enblend` and `enfuse`. |
 
 ## What the code does today (verified)
 
@@ -68,9 +68,9 @@ open to the questions at the end.
   - `FilmStrip::setActive(primary)` and `refreshFolder()` exist (`src/app/ui/FilmStrip.h`);
   - context-menu items are filled by `setExportPresetMenuFiller` (the pattern for **Merge ▸**);
   - `exportRequested(QStringList)` is connected at `MainWindow.cpp:3302`.
-- None of `pto_gen`, `cpfind`, `nona`, `enblend`, `enfuse` or `align_image_stack` is installed in
-  the dev container. Real-tool tests will skip there, so B10 needs CI or the host.
-  `tools/ci/install-deps.sh` is the single package list for CI and the sandbox.
+- `tools/ci/install-deps.sh`, the single package list for CI and the sandbox, installs
+  `hugin-tools`, `enblend` and `enfuse` (since 2026-12-20), so real-tool tests run in the dev
+  container once its image is rebuilt with `just sandbox-build`. They skip in an older image.
 
 ## The design in one page
 
@@ -421,15 +421,16 @@ a review, then a commit. Each step is independently buildable.
   - "The focus-stack preset keeps the sharpest band of each frame";
   - "pto_gen reads a sensible field of view from a DNG-derived frame".
 - Tune the built-in templates until both pass. This is the step that validates the templates.
-- `tools/ci/install-deps.sh`: add `hugin-tools enblend` (which provides `enfuse`).
+- `tools/ci/install-deps.sh`: `hugin-tools`, `enblend` and `enfuse` (a package of its own on
+  Ubuntu 26.04) are already there.
 - Docs:
   - ADR 063 becomes accepted;
   - `external-tools-plan.md`: step 1 done;
   - `desired-features.md` ("What it is not"): Arraw hands frames to external tools;
   - README and ADR 006: `external-tool`;
   - `parked-ideas.md` (External editors): templates and tool detection are reusable.
-- Size: about 300 lines. **Note:** the container has none of the tools, so this step runs on CI
-  or on the host. The orchestrator should plan for that.
+- Size: about 300 lines. **Note:** the sandbox image must be rebuilt (`just sandbox-build`)
+  before this step runs in the container.
 
 ## Files touched
 

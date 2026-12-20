@@ -29,7 +29,7 @@ keeps that stance: Arraw hands the frames to external tools and imports the resu
 | White balance and exposure of the frames | **The reference frame's for every frame** (the current shot), so seams and stack slices match. |
 | Running a template | **An argument vector**, not a shell. Each placeholder expands to separate arguments; longer pipelines go into a script the user writes. |
 | Where presets and templates live | **`external-tools.json` in the configuration directory**, versioned like export presets (ADR 051, ADR 054). The built-in presets are defined in code. |
-| Tests | **Small TIFFs in `tests/` and a fake tool script** for the unit tests. Tests with the real tools skip when Hugin or enfuse is missing. Linux CI installs `hugin-tools` and `enblend`. |
+| Tests | **Small TIFFs in `tests/` and a fake tool script** for the unit tests. Tests with the real tools skip when Hugin or enfuse is missing. Linux CI installs `hugin-tools`, `enblend` and `enfuse`. |
 | Focus peaking (viewer overlay) | Not part of this. It was a misunderstanding of "focus stacking" and is already in `parked-ideas.md`. |
 
 ## Steps

@@ -47,8 +47,9 @@ and `arraw-cli`, and adds arraw to the file manager's "Open With" for the RAW
 formats it opens, JPEG, PNG, TIFF and folders; see
 [ADR 046](docs/adr/046-the-rewrite-ships-a-fedora-rpm-and-opens-from-the-desktop.md).
 
-For containerized agent sessions, the [VibePod overlay](.vibepod/README.md)
-provides the Linux build dependencies and developer tools automatically.
+For containerized agent sessions, `just sandbox-build` builds an image with the
+Linux build dependencies and developer tools, and `just sandbox` opens it in this
+checkout; see [ADR 016](docs/adr/016-a-sandboxed-dev-container.md).
 
 ## Using
 
