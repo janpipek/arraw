@@ -76,6 +76,7 @@ add_executable(arraw-tests
         test_ExportMetadata.cpp
         test_ExportQueue.cpp
         test_ConfigDirectory.cpp
+        test_TiffSupport.cpp
         test_ExportBatch.cpp
         test_ExportNaming.cpp
         test_ExportPresetsJson.cpp
@@ -170,7 +171,7 @@ target_compile_definitions(arraw-tests
 target_link_libraries(arraw-tests
         PRIVATE arraw arraw-gpu arraw-app-core arraw-cli-core arraw-trace Catch2::Catch2 Qt6::Gui Qt6::GuiPrivate Qt6::Xml
         # exiv2 itself, to write the EXIF tags test_ExifInfo.cpp reads back.
-        ${ARRAW_EXIV2})
+        ${ARRAW_EXIV2} TIFF::TIFF)
 set_target_properties(arraw-tests PROPERTIES AUTOMOC OFF)
 arraw_deploy_qt_plugins(arraw-tests)
 

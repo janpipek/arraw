@@ -79,3 +79,121 @@ Tests against the plan's list: everything listed is there, including the two Rev
 details (noise reduction off and no pixel in the band for the first test; Filmic Highlights 0 for
 the re-develop identity) and the `[gpu]` parity case with blown pixels and three Exposures. The
 GPU renderer retag test is a good addition.
+
+## D0 — libtiff in the build (gated) (round 1)
+
+Scope: `CMakeLists.txt`, `tests/CMakeLists.txt`, new `src/core/TiffSupport.{h,cpp}`,
+`tests/test_TiffSupport.cpp`. The gate (`find_package(TIFF 4.5)` plus a `FATAL_ERROR` naming the
+packages and `just sandbox-build`) matches the plan's intent and is clearer than a bare `REQUIRED`.
+`TIFF::TIFF` is PRIVATE and no libtiff type reaches `include/`. Opening goes only through
+`TIFFOpenExt` / `TIFFOpenWExt` / `TIFFClientOpenExt` with per-handle handlers that return 1, so
+libtiff's global handlers are never called. No behaviour change outside the new files.
+
+1. **`finish()` hides write failures (medium, correctness).** `TiffSupport.cpp:223`: `TIFFClose`
+   returns void. It flushes the last directory and strips, and if that fails (for example
+   `writeProc` returns -1 on `bad_alloc`, or a tag write is refused) the error only lands in
+   `lines`, and `finish()` returns a truncated or corrupt buffer as if it had succeeded. D1/L2 will
+   write the DNG/TIFF through this function. Fix: `if (TIFFFlush(state_->tiff) == 0) fail("write
+   the file");` before `TIFFClose`. Possibly also fail if any error line came in during writing.
+   Add a test, e.g. a strip write with an inconsistent size, or a write after a refused field,
+   expecting `finish()` or the write to throw.
+2. **Windows: Unicode paths are lost (medium, secondary platform).** `readFile` stores
+   `path.string()` (`:180`) and `open` rebuilds `std::filesystem::path(s.label)` for
+   `TIFFOpenWExt` (`:160`). On Windows `string()` converts to the ANSI code page: it throws for
+   characters the code page cannot hold and otherwise loses them, so `TIFFOpenWExt` gets the wrong
+   name. That defeats the reason for using `TIFFOpenWExt`. Fix: keep the `std::filesystem::path`
+   in `State`, pass `path.c_str()` (wide on Windows) and build the label from `path.u8string()`
+   (or `generic_u8string`) only for messages.
+3. **The thread test can pass without per-handle messages (low-medium, test strength).**
+   `test_TiffSupport.cpp:132`–`:135` checks only file names, and the label (from `open`, not from
+   libtiff) always supplies the own name. If the handlers were not installed, both texts would
+   still pass. Add `CHECK(text.find("Not a TIFF") != npos)` for both threads. Better still, add a
+   test that installs a counting global handler (`TIFFSetErrorHandler` /
+   `TIFFSetErrorHandlerExt`), opens a broken file and checks that the global handler was called 0
+   times (restore it afterwards). That is the "nothing is global" promise the step exists for.
+   The memory case at `:108` uses a bare `CHECK_THROWS`; check for "Not a TIFF" and "memory" there
+   too.
+4. **A moved-from or finished handle misbehaves (low, lifetime).** `get()`, `messages()`, `fail()`
+   and `finish()` dereference `state_` without a check, so a moved-from handle crashes. `finish()`
+   called twice runs `TIFFClose(nullptr)`, a crash. `finish()` on a read or file handle returns
+   empty or copied input bytes. Document the preconditions (the handle must be open, and
+   `finish()` only for `writeMemory()` handles, once) and assert them, or have `finish()` throw
+   when `!inMemory || tiff == nullptr`.
+5. **Memory limits on untrusted input (low).** L3 will read the tools' TIFFs through this. In
+   libtiff 4.5–4.7 the default per-allocation cap is unlimited unless set. Consider
+   `TIFFOpenOptionsSetMaxSingleMemAlloc` (and `…MaxCumulatedMemAlloc` on 4.7+, behind a version
+   check) for read handles, so a corrupt header cannot ask for gigabytes. This can wait for L3;
+   note it there if you defer it.
+6. **Over-engineering nit: the mutex.** A `TIFF*` is single-threaded, and its handlers run on the
+   thread that called into libtiff, so the comment "libtiff may report from any thread" is not
+   accurate. The mutex costs little but suggests a guarantee that does not exist (concurrent use
+   of one handle is still unsafe). Drop it, or reword the comment to "messages() may be read from
+   another thread".
+7. **Duplicated message joining (nit).** `open` (`:166`–`:172`) rebuilds what `messages()` /
+   `fail()` already do. A static helper that formats label + what + lines would remove the
+   duplication and keep the two error formats consistent ("cannot open as TIFF" vs "cannot
+   <what>").
+8. **Style nits (CLAUDE.md).**
+   - `TiffSupport.cpp:12` `using namespace arraw;` is unused (it copies Exiv2Support.cpp, so keep
+     it if that is the convention).
+   - `TiffSupport.cpp` uses `std::uint64_t` without `<cstdint>`. The test uses
+     `std::filesystem::path` and `std::runtime_error` without `<filesystem>` / `<stdexcept>`
+     (they come in transitively).
+   - The anonymous-namespace callbacks `readProc`…`unmapProc` and the private `open` have no
+     `///` briefs, unlike `collect` and `Options`.
+   - `struct State` is declared in the public section only so that the anonymous-namespace
+     callbacks can name it. That is acceptable, but the brief "private to TiffSupport.cpp"
+     describes the intent, not the access. Leave it as it is or say so explicitly.
+   - The brief on the namespace in the header ("What every use of libtiff shares") is a noun
+     form, which is fine.
+9. **The plan-steps entry lists `install-deps.sh`, the Fedora spec and `development.md`.** These
+   were correctly left out: 7a527a2 already covers them, and the plan's D0 file list (the plan
+   wins) does not include them. No macOS list exists yet, which the plan says does not block D0.
+
+Verdict: fix 1 and 2 and strengthen 3 before D1/L2 build on this. 4 is cheap to do now. The rest
+are optional.
+
+## D0 — libtiff in the build (gated) (round 2)
+
+Round 1 status: 1 fixed (`finish()` calls `TIFFFlush` and throws on failure before `TIFFClose`).
+2 fixed (`State` keeps the `std::filesystem::path`, `TIFFOpenWExt` gets `path.c_str()`, the label
+comes from `u8string()`). 3 fixed ("Not a TIFF" is checked for both threads and for memory, and
+there is a new test with a counting global handler that expects 0 calls). 4 fixed (`finish()`
+throws `std::logic_error` unless the handle is an open in-memory writer, accessors assert, the
+preconditions are documented, and a test covers it). 5 deferred with `TODO(L3)`, which is
+acceptable. 6 fixed (mutex dropped, comment corrected). 7 fixed (`joinLines` / `describe`).
+8 fixed (`<cstdint>`, `<filesystem>`, `<stdexcept>`, briefs on the callbacks and `open`; the
+`using namespace` is now used). 9 unchanged and correct.
+
+I checked the gate in the container: `find_package(TIFF 4.5)` accepts 4.7.0, and asking for 9.9
+reports "unsuitable version", so the version is really enforced. The `FATAL_ERROR` text names
+`just sandbox-build`, which exists. No behaviour change outside the new files. No new blocking
+issues.
+
+1. **The flush-failure path is untested (low, test coverage).** `TiffSupport.cpp:250`–`:252` is
+   the fix for round 1 #1, but no test reaches it. It is hard to trigger through the public API,
+   because `writeProc` only fails on `bad_alloc`. Options: (a) accept it and make sure L2/D1 test
+   a refused write end to end; (b) find a directory libtiff refuses to write; (c) add a private
+   failure hook (I would not, it is over-engineering for one line). I recommend (a), noted in
+   L2's tests.
+2. **Warnings and errors are mixed without labels (low).** Both handlers are `collect`, so
+   `fail()` / `describe()` show a warning such as "unknown field with tag …" as if it caused the
+   failure, and a later caller (L3, reading the tools' TIFFs) cannot tell them apart. A warning
+   handler that adds `"warning: "` costs about three lines. Relatedly, `finish()` succeeds even
+   if an *error* was reported during writing but every call still returned success. That is
+   acceptable as long as callers check return values with `fail()`, as the test does.
+3. **The `finish()` test depends on libtiff accepting an incomplete directory (nit, brittle
+   test).** `test_TiffSupport.cpp:185`–`:187` writes only `ImageWidth` and expects `finish()` to
+   succeed. If a future libtiff refuses such a directory, the test fails with a `runtime_error`
+   that has nothing to do with the double-`finish` logic it checks. Use `writeRgb`'s complete
+   image, or wrap the first call in `REQUIRE_NOTHROW` so the cause is clear.
+4. **No missing-file case (nit, test coverage).** The most common real failure, a path that does
+   not exist, takes libtiff's `_TIFFErrorEarly` path through the options' handler, not the
+   "Not a TIFF" path. One `CHECK` that `openFailure(dir.file("absent.tif"))` names the file and
+   reaches no global handler (inside the guard test) would cover it.
+5. **Style nits.** `Options::options` and the test helpers `globalReports` / `countingHandler`
+   have no `///` brief (test code, optional). `TiffSupport.h` includes `<tiffio.h>`, so every
+   includer needs libtiff's include path. That is fine for a private header whose `get()` returns
+   `TIFF*`. The tests need `TIFF::TIFF` for `TIFFSetField` anyway.
+
+Verdict: ready. 1 can be carried into L2's tests. 2 to 4 are cheap and optional.

@@ -70,6 +70,17 @@ else()
     set(ARRAW_EXIV2 PkgConfig::EXIV2)
 endif()
 
+# TIFF and DNG writing and reading (ADR 064): libtiff 4.5 or newer, for the per-handle error
+# handlers (TIFFOpenOptionsSetErrorHandlerExtR) and TIFFOpenExt. Qt's TIFF plugin links libtiff
+# too and may own the global handlers, which is why nothing here uses them. Required, and
+# stopped at configure time with the way out, rather than failing inside the compiler. Linked
+# PRIVATE: no libtiff type appears in include/.
+find_package(TIFF 4.5)
+if(NOT TIFF_FOUND)
+    message(FATAL_ERROR "arraw needs the libtiff 4.5+ headers (libtiff-dev, libtiff-devel, "
+            "Homebrew libtiff, vcpkg tiff). In the sandbox: just sandbox-build")
+endif()
+
 # Lens profiles, optional at build time and required in a release (ADR 050). lensfun
 # resolves a lens's distortion, vignetting and lateral chromatic aberration; a build
 # without it still runs and says so, photograph by photograph, rather than rendering
@@ -371,6 +382,8 @@ add_library(arraw STATIC
         src/core/ExifInfo.cpp
         src/core/Exiv2Support.h
         src/core/Exiv2Support.cpp
+        src/core/TiffSupport.h
+        src/core/TiffSupport.cpp
         src/core/MetadataEmbedding.h
         src/core/MetadataEmbedding.cpp
         src/core/EmbeddedPreview.cpp
@@ -426,7 +439,7 @@ target_include_directories(arraw PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/core/de
 # no display and no QGuiApplication, only a QCoreApplication for plugin paths.
 # Private: nothing in include/ mentions Qt, and CMake still propagates the link
 # requirement to consumers of this static library.
-target_link_libraries(arraw PRIVATE arraw-trace Qt6::Core Qt6::Gui Qt6::Xml ${ARRAW_LIBRAW} ${ARRAW_EXIV2})
+target_link_libraries(arraw PRIVATE arraw-trace Qt6::Core Qt6::Gui Qt6::Xml ${ARRAW_LIBRAW} ${ARRAW_EXIV2} TIFF::TIFF)
 if(ARRAW_HAVE_LENSFUN)
     target_link_libraries(arraw PRIVATE arraw-lensfun)
 endif()
