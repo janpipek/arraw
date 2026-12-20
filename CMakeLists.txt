@@ -349,6 +349,7 @@ add_library(arraw STATIC
         src/core/ExternalTools.cpp
         src/core/ExternalToolsJson.h
         src/core/ExternalToolsJson.cpp
+        src/core/ConfigFileLock.cpp
         src/core/ExportPresetStore.cpp
         src/core/ExportNaming.cpp
         src/core/PathKeys.h

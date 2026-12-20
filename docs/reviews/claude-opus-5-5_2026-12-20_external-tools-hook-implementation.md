@@ -519,3 +519,32 @@ The format, frozen defaults, size limit, newer-file handling and verbatim unusab
 plan. The only change to existing behaviour is still the stricter `validateTool`, which round 1 asked
 for. The functions are pure, so there is no threading or lifetime issue, and no over-engineering was
 found. Finding 1 needs a decision by B3b, not an architect.
+
+## B3a — The config file lock, extracted (round 1)
+
+Scope: `src/core/ConfigFileLock.{h,cpp}` (new), `src/core/ExportPresetStore.cpp` and `CMakeLists.txt`,
+against the hook plan (B3a) and ADR 054 section 5. The old and new code paths were compared line by
+line. The existing `container-debug` build is up to date with these sources; its `[presets]` cases
+and `just format-check` pass, and no test file changed.
+
+**Verdict: ready to commit.** No correctness, lifetime or threading fault was found, and no change in
+behaviour. The order is the same (create the directory, lock for 2 s, re-read, refuse, apply,
+replace), every failure maps to the same `ExportPresetProblem` with the same message, and errors
+thrown while applying a change still pass through unchanged. The lock is held until the file has
+been replaced, as before.
+
+Findings, most severe first:
+
+1. **Nit: `ExportPresetStore.cpp` no longer includes `<QString>` but still uses `QStringLiteral`** (in
+   `setAside`). It compiles only because `<QDateTime>` brings it in. Keep the include.
+2. **Nit: `ConfigFileLock.h` is missing from the source list in `CMakeLists.txt`.** The neighbouring
+   private headers (`ExternalToolsJson.h`, `ExportPresetsJson.h`, `PathKeys.h`) are listed, and IDEs
+   use the list. The build is not affected.
+3. **Nit, predates this step: `setAside` with the lock held has no test.** The step rewrote that
+   branch, and the existing lock case covers `save` only. The code reads correctly. The step asks
+   for unchanged tests, so add the case with B3b, whose store needs the same one.
+
+The two callbacks and `ConfigFileCheck` are the "re-read through a callback" the plan asks for, and B3b
+will be their second user, so this is not over-engineering. The size (176 new lines) fits the plan.
+The `entryBefore` fault in `ExportPresetsJson.cpp` was rightly left alone; the plan gives it its own
+commit. Nothing needs an architect's decision.
