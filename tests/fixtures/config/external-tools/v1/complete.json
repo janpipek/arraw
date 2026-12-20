@@ -1,0 +1,46 @@
+{
+  "arraw": "external-tools",
+  "searchPaths": {
+    "linux": ["/opt/hugin/bin", "/usr/local/bin"],
+    "macos": ["/Applications/Hugin/HuginTools"],
+    "windows": ["C:\\Program Files\\Hugin\\bin"]
+  },
+  "tools": [
+    {
+      "defaultMode": "linear",
+      "kind": "panorama",
+      "linearDepth": 16,
+      "modes": ["linear", "apply-settings", "original"],
+      "name": "Custom panorama",
+      "resultExtension": "tif",
+      "steps": [
+        ["pto_gen", "-o", "project.pto", "{inputs}"],
+        ["nona", "-o", "{workdir}/out", "project.pto"],
+        ["enblend", "-o", "{output}", "{files:out*.tif}"]
+      ],
+      "suffix": "-mypano"
+    },
+    {
+      "defaultMode": "ignore-settings",
+      "kind": "custom",
+      "linearDepth": 32,
+      "modes": ["ignore-settings", "apply-settings"],
+      "name": "Grey scale",
+      "resultExtension": "png",
+      "steps": [["convert", "{first}", "-colorspace", "Gray", "{output}"]],
+      "suffix": "-grey"
+    },
+    {
+      "defaultMode": "apply-settings",
+      "kind": "focus-stack",
+      "linearDepth": 32,
+      "modes": ["apply-settings"],
+      "name": "Stack",
+      "resultExtension": "tif",
+      "steps": [["enfuse", "-o", "{output}", "{inputs}"]],
+      "suffix": "-stack2"
+    }
+  ],
+  "version": 1,
+  "workRoot": "/var/tmp/arraw"
+}

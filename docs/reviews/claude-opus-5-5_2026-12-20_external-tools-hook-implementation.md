@@ -376,3 +376,146 @@ Findings, most severe first:
 
 No behaviour change outside the new files, no threading or lifetime issue (the built-ins are a
 `const` function-local static), and no over-engineering found. Nothing needs an architect's decision.
+
+## B2 — external-tools.json (round 1)
+
+Scope: `src/core/ExternalToolsJson.{h,cpp}`, the two notices (`Diagnostics`, `DebugLog`,
+`StreamDiagnostics`), the v1 fixtures and `tests/test_ExternalToolsJson.cpp`, against the hook plan
+(B2, "Templates"), ADR 063 and, for the pattern it mirrors, ADR 054. Findings 1 and 2 were reproduced
+with a small program built from these sources. The test suites were not run again.
+
+**Verdict: follows the plan; fix finding 1 before the commit, preferably 2 and 3 too.** The format,
+frozen defaults, size limit, newer-file handling and verbatim unusable tools match the plan.
+
+Findings, most severe first:
+
+1. **Medium: a malformed `searchPaths` or `workRoot` is lost on the next write**
+   (`ExternalToolsJson.cpp`, `readSearchPaths` and the `workRoot` branch of `readExternalTools`).
+   Such a value is reported, then stored nowhere, so `writeExternalTools` leaves it out. Reading
+   `"workRoot": ["/big"]` and `"searchPaths": {"windows": "C:\\Hugin", "linux": ["/a", {"path": "/b"}]}`
+   and writing it back gives only `"linux": ["/a"]`. Once B3b's store writes through this, saving any
+   unrelated tool deletes a user's typing mistake (a string instead of a list is an easy one) or a
+   form a newer arraw added without raising the version. Unknown keys and unusable tools are
+   protected from exactly that. Fix: keep the raw `searchPaths` and `workRoot` values and write them
+   back unless the decoded value was changed. Nothing in the plan edits them, so writing the raw
+   values back may be enough. Extend "Malformed search paths and work root are reported and dropped"
+   with a write.
+2. **Low: the name and NUL rules are outside `validateTool`** (`readSteps`, `toolEntry`). This is
+   B1 round 2's findings 1 and 2, closed here only for the file. The NUL check is written twice, and
+   `validateTool` still reports no problem for a tool named `"\a"` with a NUL in an argument. B10b's
+   dialog takes its messages from `validateTool`, so it would call the tool valid and then get an
+   exception on save. The header's definition of "usable" does not mention the NUL rule either.
+   Fix: move both checks to `validateTool`, with tests, and drop the two copies.
+3. **Low: `folded()` is a copy of `foldedPresetName`**, which `ExportPresetsJson.h` already offers to
+   `src/core`. The plan asks for the presets' folding; with two copies the rules can drift, and the
+   B3b store needs the function as well. Fix: include `"ExportPresetsJson.h"` and call it. `qs`,
+   `utf8`, `isBlank` and the entry ordering are copied too; a small private JSON helper header could
+   hold the first three, but that is optional.
+4. **Low: the frozen version 1 defaults are taken from the struct.** `EntryReader::read` starts from
+   `ExternalTool{}`, so absent `kind`, `modes`, `resultExtension` and `linearDepth` follow
+   `include/ExternalTools.h`. Changing a default there changes how existing files read. The tests
+   would catch it, but the code says "frozen" only for `defaultMode`. Fix: set the version 1 values
+   explicitly at the top of `read()`.
+5. **Low: test gaps.**
+   - The JSON log names `external_tool_unusable` and `external_tools_unreadable` are not tested;
+     the preset ones are (`test_Cli.cpp`, "The export preset notices have stable names in the JSON
+     log"). Add two rows there.
+   - The write order of unusable and nameless entries ("nameless ones last") is documented but not
+     checked; "An unusable tool is kept verbatim" only looks for each entry somewhere in the list.
+   - The round trip does not compare `apple`'s fields or the first step of `zebra`. An `operator==`
+     on `ExternalTool` (B1 round 2, finding 3) would make it one comparison.
+6. **Nit: small points.**
+   - One bad folder in a list gives "'searchPaths.linux' cannot be read, so it was ignored", though
+     the other folders are used, and the same sentence is repeated for every bad folder. Name the
+     position, such as `searchPaths.linux[1]`.
+   - `kPlatforms` has a `k` prefix, unlike the other constants in this file.
+   - `ExternalToolsJson.h` uses `std::size_t` without `<cstddef>`; the `.cpp` uses `std::pair` and
+     `std::move` without `<utility>`; the test uses `std::invalid_argument`, `std::vector` and
+     `std::pair` without `<stdexcept>`, `<vector>` and `<utility>`.
+   - `ExportPresetFileState` is reused for the tools file, but its brief says "What reading the
+     presets file found". Widen the brief, or rename the type when B3b makes it part of a second
+     public API.
+
+No behaviour change outside the new files apart from the two added notices, and no threading or
+lifetime issue: the functions are pure, and the one static is a `const` set. Apart from the copies in
+finding 3, no over-engineering. Nothing needs an architect's decision.
+
+## B2 — external-tools.json (round 2)
+
+Scope: the same files after the round 1 fixes, plus the new rules in `validateTool`, against the hook
+plan (B2) and ADR 063. Finding 1 and the UTF-8 nit were reproduced with a small program built from
+these sources. The `[tools]` cases of the existing `container-debug` build and `just format-check`
+pass; nothing was rebuilt and the full suites were not run.
+
+**Verdict: fix finding 1 before the commit; it is a small change.** All round 1 findings are fixed and
+tested, apart from the optional shared helpers (`qs`, `utf8`, `isBlank`).
+
+Findings, most severe first:
+
+1. **Medium: writing the file can change which of two tools with the same folded name is used**
+   (`ExternalToolsJson.cpp`, `entryBefore`). The reader uses the first entry and calls later ones
+   duplicates. The writer breaks ties between equal folded names by the name as written, so capitals
+   go first. Measured with `Stitch` (suffix `-first`) followed by `STITCH` (suffix `-second`):
+
+   | | Used | Duplicate |
+   |---|---|---|
+   | Read | `Stitch`, `-first` | `STITCH` |
+   | Written and read again | `STITCH`, `-second` | `Stitch` |
+
+   If the first entry is unusable for another reason (an unknown kind), the write makes the second
+   one usable. Once B3b saves through this, saving any unrelated tool can change the commands that
+   run under a name. Fix: return `fa < fb` only; the sort is already stable, so file order is
+   kept among equals (nameless entries then also keep file order). Add a write and a second read to
+   "Names that fold alike: the first is used".
+
+   `ExportPresetsJson.cpp` has the same `entryBefore` and the same fault: `Web` (quality 10) followed by
+   `WEB` (quality 90) gives quality 10 before a write and 90 after. That bug predates this step.
+   Options: (a) fix both here, with a preset test; (b) fix the tools file here and the presets in
+   a commit of their own, which keeps this step free of preset behaviour changes.
+2. **Nit: text that is not valid UTF-8 is accepted from code.** `toolEntry` takes an argument holding
+   the byte `0xFF`; `raw` then holds U+FFFD while `tool` keeps the byte, so the tool differs after a
+   read. A file read by arraw cannot cause it. Refuse it in `validateTool`, or leave it.
+
+The format, frozen defaults, size limit, newer-file handling and verbatim unusable tools match the
+plan. The only change to existing behaviour is the stricter `validateTool` (names and NUL), which
+round 1 asked for. The functions are pure, so there is no threading or lifetime issue. No
+CLAUDE.md style violations or over-engineering found, and nothing needs an architect's decision.
+
+## B2 — external-tools.json (round 3)
+
+Scope: the same files after the round 2 fixes, against the hook plan (B2) and ADR 063. Findings 1
+and 2 were reproduced with small programs built from these sources. The `[tools]` cases of the
+existing `container-debug` build (32 cases) and `just format-check` pass; nothing was rebuilt and the
+full suites were not run.
+
+**Verdict: ready to commit.** Round 2's finding 1 is fixed: `entryBefore` compares folded names only,
+and the two "Names that fold alike" cases write and read again. The same fault in the export presets
+is left to a commit of its own, noted in the plan under B3a. No finding below blocks the commit.
+
+Findings, most severe first:
+
+1. **Low: a relative `workRoot` or search path is accepted without a notice**
+   (`ExternalToolsJson.cpp`, `readSearchPaths` and the `workRoot` branch). `"workRoot": "rel/dir"` and
+   `"linux": ["bin", "~/x"]` are read as valid. `findPrograms` then resolves `bin` against the
+   directory arraw was started in: the same tool was found when started from one directory and not
+   from another, and a program in the current directory can be picked before the one on `PATH`. `~`
+   is not expanded. Neither the plan nor the ADR says what a relative folder means. Nothing uses
+   these values yet, so this can wait for B3b, but it should be settled before a run uses them.
+   Options: (a) treat a path that is not absolute as malformed, reported and kept as read, checking
+   only this platform's list, since `C:\...` is not absolute on Linux; (b) resolve it against the
+   configuration directory. (a) is simpler and fits the code that is there.
+2. **Nit: a lone surrogate escape in the file is dropped without a notice.** An argument written as
+   `"\ud800"` is read as an empty argument in a usable tool, and written back as `""`; the name
+   `"A\ud800"` becomes `A`. This corrects round 2's finding 2, which said that a file cannot cause
+   such a change. Only a hand-made file would hold one, so leaving it is reasonable.
+3. **Nit: the order of includes in `ExternalTools.cpp`.** The new `<ExportPresets.h>` sorts ahead of
+   the file's own header. CLAUDE.md wants the own header first, in quotes: `"ExternalTools.h"`,
+   a blank line, then `<ExportPresets.h>`.
+4. **Nit: two small test gaps.** No case reads `"modes": []` (it is unusable, "The tool accepts no
+   mode.", as it should be), and `objectOf` in `test_ExternalToolsJson.cpp` is the only helper
+   there without a Doxygen brief.
+
+The format, frozen defaults, size limit, newer-file handling and verbatim unusable tools match the
+plan. The only change to existing behaviour is still the stricter `validateTool`, which round 1 asked
+for. The functions are pure, so there is no threading or lifetime issue, and no over-engineering was
+found. Finding 1 needs a decision by B3b, not an architect.

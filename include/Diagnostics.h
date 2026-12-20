@@ -175,6 +175,14 @@ enum class Notice {
     /// is never written over: the reason.
     ExportPresetsUnreadable,
 
+    /// @brief A tool in the external tools file cannot be used by this arraw, and was kept as it
+    /// is: its name (empty when it has none), then why.
+    ExternalToolUnusable,
+
+    /// @brief The external tools file cannot be read, so it is treated as holding no tools and is
+    /// never written over: the reason.
+    ExternalToolsUnreadable,
+
     /// @brief Part of a photograph's snapshot list cannot be used and was left out or repaired
     /// when read: the position in the list (from 1, empty when about the list), the snapshot's
     /// id (empty when unreadable), then why in words. The sidecar keeps what it holds until a

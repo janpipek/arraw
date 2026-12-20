@@ -422,6 +422,9 @@ a review, then a commit. Each step is independently buildable.
   `QSaveFile`. `ExportPresetStore` uses it.
 - **Tests:** `test_ExportPresetStore.cpp` and the `[cli]` export-preset cases pass unchanged.
 - Size: about 250 lines, mostly moved.
+- Note: `entryBefore` in `ExportPresetsJson.cpp` breaks ties by the name as written, so writing the
+  file can change which of two presets with names that fold alike is used; fix it in a separate
+  commit with a write-and-read-again test, not inside B3a, which changes no behaviour.
 
 ### B3b. The store
 

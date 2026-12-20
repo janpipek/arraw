@@ -178,6 +178,15 @@ std::string arraw::describe(const Diagnostic& diagnostic) {
         return "the export presets file cannot be read, so it is treated as empty and not "
                "written over: " +
                valueAt(diagnostic, 0);
+    case Notice::ExternalToolUnusable:
+        return (valueAt(diagnostic, 0).empty()
+                    ? std::string("an external tool")
+                    : "the external tool '" + valueAt(diagnostic, 0) + "'") +
+               " cannot be used by this arraw, and is kept as it is: " + valueAt(diagnostic, 1);
+    case Notice::ExternalToolsUnreadable:
+        return "the external tools file cannot be read, so it is treated as empty and not "
+               "written over: " +
+               valueAt(diagnostic, 0);
     }
     return {};
 }

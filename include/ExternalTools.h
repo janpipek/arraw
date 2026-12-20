@@ -130,6 +130,9 @@ expandStep(const ToolStep& step, const Placeholders& placeholders, const FileLis
 [[nodiscard]] std::string resultName(const ExternalTool& tool, FrameMode mode);
 
 /// @brief Lists what makes a tool unusable.
+///
+/// Among the rules: the name must be one that ::arraw::normalizedPresetName accepts (not blank,
+/// no control characters, at most 64 characters), and no argument may hold a NUL character.
 /// @param tool Tool to check.
 /// @return One sentence per problem; empty when the tool is valid.
 [[nodiscard]] std::vector<std::string> validateTool(const ExternalTool& tool);

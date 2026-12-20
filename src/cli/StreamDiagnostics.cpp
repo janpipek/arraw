@@ -113,6 +113,10 @@ std::string nameOf(Notice notice) {
         return "export_preset_unusable";
     case Notice::ExportPresetsUnreadable:
         return "export_presets_unreadable";
+    case Notice::ExternalToolUnusable:
+        return "external_tool_unusable";
+    case Notice::ExternalToolsUnreadable:
+        return "external_tools_unreadable";
     }
     return "unknown";
 }

@@ -362,3 +362,43 @@ TEST_CASE("findPrograms reports the unescaped program and does not search for a 
     REQUIRE_FALSE(found[2].found());
 }
 #endif
+
+TEST_CASE("A tool name must be one a preset name could be", "[tools][validate]") {
+    ExternalTool tool = validTool();
+    REQUIRE(validateTool(tool).empty());
+    SECTION("an empty name has no name") {
+        tool.name.clear();
+        const auto problems = validateTool(tool);
+        REQUIRE(problems.size() == 1);
+        CHECK(problems.front() == "The tool has no name.");
+    }
+    SECTION("a blank name") {
+        tool.name = "  \t ";
+        CHECK(validateTool(tool).size() == 1);
+    }
+    SECTION("a control character") {
+        tool.name = "a\x07"
+                    "b";
+        CHECK(validateTool(tool).size() == 1);
+    }
+    SECTION("64 characters are valid, 65 are not") {
+        tool.name = std::string(64, 'x');
+        CHECK(validateTool(tool).empty());
+        tool.name = std::string(65, 'x');
+        CHECK(validateTool(tool).size() == 1);
+    }
+}
+
+TEST_CASE("An argument that holds a NUL character is a problem", "[tools][validate]") {
+    ExternalTool tool = validTool();
+    tool.steps[0].argv.push_back(std::string("se\0cret", 7));
+    const auto problems = validateTool(tool);
+    REQUIRE(problems.size() == 1);
+    CHECK(problems.front() == "Step 1: an argument holds a NUL character.");
+}
+
+TEST_CASE("The built-in tools are valid", "[tools][validate]") {
+    for (const ExternalTool& tool : builtInExternalTools()) {
+        CHECK(validateTool(tool).empty());
+    }
+}

@@ -1,3 +1,4 @@
+#include <ExportPresets.h>
 #include <ExternalTools.h>
 
 #include <QByteArray>
@@ -270,6 +271,9 @@ std::vector<std::string> validateTool(const ExternalTool& tool) {
     std::vector<std::string> problems;
     if (tool.name.empty()) {
         problems.emplace_back("The tool has no name.");
+    } else if (!normalizedPresetName(tool.name)) {
+        problems.emplace_back("The tool name must not be blank, must not hold control characters "
+                              "and must be at most 64 characters long.");
     }
     if (tool.steps.empty()) {
         problems.emplace_back("The tool has no steps.");
@@ -283,6 +287,10 @@ std::vector<std::string> validateTool(const ExternalTool& tool) {
             continue;
         }
         for (std::size_t a = 0; a < argv.size(); ++a) {
+            if (argv[a].find('\0') != std::string::npos) {
+                problems.push_back(where + "an argument holds a NUL character.");
+                continue;
+            }
             try {
                 const std::vector<Segment> segments = parseArgument(argv[a]);
                 const bool hasList = std::ranges::any_of(segments, &Segment::isList);

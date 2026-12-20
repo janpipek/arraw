@@ -126,6 +126,10 @@ QString noticeName(Notice notice) {
         return QStringLiteral("ExportPresetUnusable");
     case Notice::ExportPresetsUnreadable:
         return QStringLiteral("ExportPresetsUnreadable");
+    case Notice::ExternalToolUnusable:
+        return QStringLiteral("ExternalToolUnusable");
+    case Notice::ExternalToolsUnreadable:
+        return QStringLiteral("ExternalToolsUnreadable");
     }
     return {};
 }

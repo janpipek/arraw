@@ -4189,7 +4189,9 @@ TEST_CASE("Text diagnostics remove injected controls and JSON retains the data",
 TEST_CASE("The export preset notices have stable names in the JSON log", "[cli][presets]") {
     const std::pair<Notice, const char*> names[]{
         {Notice::ExportPresetUnusable, "export_preset_unusable"},
-        {Notice::ExportPresetsUnreadable, "export_presets_unreadable"}};
+        {Notice::ExportPresetsUnreadable, "export_presets_unreadable"},
+        {Notice::ExternalToolUnusable, "external_tool_unusable"},
+        {Notice::ExternalToolsUnreadable, "external_tools_unreadable"}};
     for (const auto& [notice, name] : names) {
         CAPTURE(name);
         std::ostringstream json;
