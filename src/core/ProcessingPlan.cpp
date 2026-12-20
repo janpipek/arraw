@@ -5,10 +5,12 @@
 #include "TimingTrace.h"
 
 #include <LensResolution.h>
+#include <WhiteBalance.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <variant>
@@ -96,7 +98,63 @@ void applyBaseLook(PointwisePlan& pointwise, const ColorEncoding& encoding,
     }
 }
 
+/// @brief Resolves the pointwise block of a linear render (ADR 064, section 2).
+///
+/// The white balance's camera-channel gains times the Exposure gain, as one diagonal: no camera
+/// matrix, no base look, and every later control off, so the chain is one multiply. The clip
+/// blend is on whatever the shoulder says, with the target that keeps a blown pixel's level.
+/// @throws std::invalid_argument if @p encoding is not a camera's own.
+PointwisePlan linearPointwiseFor(const ColorEncoding& encoding, const DevelopState& state) {
+    const auto* camera = std::get_if<CameraNative>(&encoding);
+    if (camera == nullptr) {
+        throw std::invalid_argument("A linear render needs a RAW");
+    }
+    const Gains delta = whiteBalanceDelta(*camera, state.settings.color);
+    const float gain = tonePlanFor(state.settings.tone).exposureGain;
+    PointwisePlan pointwise;
+    pointwise.toWorking = Matrix3::scale({gain * delta[0], gain * delta[1], gain * delta[2]});
+    pointwise.clipBandLow = clipBandLowValue;
+    pointwise.clipTarget = ClipTarget::LargestChannel;
+    return pointwise;
+}
+
+/// @brief Turns a developed plan into a linear one, once its other blocks are resolved.
+/// @param plan Plan resolved for the developed render.
+/// @param pointwise The linear pointwise block, from linearPointwiseFor.
+void makeLinear(ProcessingPlan& plan, PointwisePlan pointwise) {
+    plan.pointwise = std::move(pointwise);
+    plan.effects = EffectsPlan{};
+    plan.rendering = Rendering::LinearCamera;
+}
+
+/// @brief Resolves a linear request's pointwise block before anything else is planned.
+///
+/// First, so that a source that is not a RAW is refused for that, and not for a setting a
+/// developed render could not resolve against it either.
+/// @return The block, or empty for a developed request.
+std::optional<PointwisePlan> linearPointwiseOf(const RenderRequest& request,
+                                               const ColorEncoding& encoding,
+                                               const DevelopState& state) {
+    if (request.rendering != Rendering::LinearCamera) {
+        return std::nullopt;
+    }
+    return linearPointwiseFor(encoding, state);
+}
+
 } // namespace
+
+CameraNative arraw::linearEncodingOf(const ColorEncoding& encoding, const DevelopState& state) {
+    const auto* camera = std::get_if<CameraNative>(&encoding);
+    if (camera == nullptr) {
+        throw std::invalid_argument("A linear render needs a RAW");
+    }
+    const Gains delta = whiteBalanceDelta(*camera, state.settings.color);
+    CameraNative linear = *camera;
+    linear.appliedMultipliers = withGreenAtOne({camera->appliedMultipliers[0] * delta[0],
+                                                camera->appliedMultipliers[1] * delta[1],
+                                                camera->appliedMultipliers[2] * delta[2]});
+    return linear;
+}
 
 PixelRegion arraw::regionOf(const RenderRequest& request, ImageSize frame) {
     if (frame.empty()) {
@@ -172,6 +230,8 @@ ProcessingPlan arraw::planFor(const Photo& photo, const RenderRequest& request) 
 
 ProcessingPlan arraw::planFor(const Photo& photo, const LensCorrection& lens,
                               const RenderRequest& request) {
+    std::optional<PointwisePlan> linear =
+        linearPointwiseOf(request, photo.metadata().encoding, photo.state());
     // What the file declares is its full resolution: one sensor pixel a pixel.
     auto plan = planFor(photo.metadata().encoding, photo.state());
     plan.lens = LensPlan{lens};
@@ -184,12 +244,16 @@ ProcessingPlan arraw::planFor(const Photo& photo, const LensCorrection& lens,
                                     photo.state().settings.geometry);
     plan.resize = resizePlanFor(request, plan.geometry->outputSize, nullptr);
     plan.decode = decodeOptionsFor(photo, false);
+    if (linear) {
+        makeLinear(plan, std::move(*linear));
+    }
     return plan;
 }
 
 ProcessingPlan arraw::planFor(const ImageBuffer& source, const DevelopState& state,
                               const LensCorrection& lens, const RenderRequest& request) {
     const detail::TimingSpan timing("develop.plan");
+    std::optional<PointwisePlan> linear = linearPointwiseOf(request, source.encoding(), state);
     auto plan = planFor(source.encoding(), state, source.pixelScale());
     plan.lens = LensPlan{lens};
     plan.spots = spotsPlanFor(state, lens);
@@ -200,5 +264,8 @@ ProcessingPlan arraw::planFor(const ImageBuffer& source, const DevelopState& sta
     plan.geometry = geometryPlanFor(source.size(), source.orientation(), state.settings.geometry);
     plan.resize = resizePlanFor(request, plan.geometry->outputSize, &source);
     plan.decode = source.decodedWith();
+    if (linear) {
+        makeLinear(plan, std::move(*linear));
+    }
     return plan;
 }

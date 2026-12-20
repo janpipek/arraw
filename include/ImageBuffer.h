@@ -195,6 +195,15 @@ public:
         return encoding_;
     }
 
+    /// @brief Says what the buffer's RGB sample values mean, leaving the samples as they are.
+    ///
+    /// For a stage that knows better than the buffer it was handed, such as a linear render
+    /// whose device result comes back tagged in the working encoding.
+    /// @param encoding New meaning of the samples.
+    void setEncoding(ColorEncoding encoding) noexcept {
+        encoding_ = encoding;
+    }
+
     /// @brief Source orientation still to be applied to these pixels.
     [[nodiscard]] ImageOrientation orientation() const noexcept {
         return orientation_;

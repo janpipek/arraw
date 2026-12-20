@@ -87,7 +87,9 @@ public:
     /// @param request What to render.
     /// @param progress Channel for progress and cancellation, or null for none.
     /// @param subject What the observer is told the problem was for, such as the input's path.
-    /// @return The image and why it was not on the device, if it was not.
+    /// @return The image and why it was not on the device, if it was not; a linear render
+    /// (::arraw::Rendering::LinearCamera) is tagged as ::arraw::develop tags it, whichever
+    /// device made it.
     /// @throws std::invalid_argument if the settings or the request cannot be planned.
     /// @throws ::arraw::Cancelled if @p progress was cancelled.
     /// @throws std::runtime_error without fallback, when there is no device (the problem's

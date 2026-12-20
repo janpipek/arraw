@@ -5,9 +5,11 @@
 #include "GpuTesting.h"
 #include "support/TestImages.h"
 
+#include <ColorEncoding.h>
 #include <Develop.h>
 #include <DevelopSettings.h>
 #include <DevelopState.h>
+#include <ImageBuffer.h>
 #include <LensCorrection.h>
 #include <Progress.h>
 #include <RenderDevice.h>
@@ -19,6 +21,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <variant>
 
 using namespace arraw;
 using namespace arraw::test;
@@ -182,4 +185,34 @@ TEST_CASE("The app's factory reports a missing preferred GPU and makes the defau
         }
         REQUIRE(device->info().backend == gpuBackendName(defaultGpuBackend()));
     }
+}
+
+TEST_CASE("The renderer tags the device's linear render as develop does",
+          "[gpu][renderer][linear]") {
+    (void)gpuContext();
+    Renderer renderer(
+        {.preference = DevicePreference::Gpu, .fallBack = false, .allowSoftware = true},
+        gpuDeviceFactory(gpuTestBackend()), {.gpuDisabled = false, .gpuByDefault = true});
+    if (!renderer.prepare().deviceReady) {
+        SKIP("No GPU device for the renderer");
+    }
+    CameraNative camera;
+    camera.appliedMultipliers = {2.0F, 1.0F, 1.5F};
+    camera.asShotMultipliers = camera.appliedMultipliers;
+    ImageBuffer source({16, 8}, PixelFormat::RgbaF32, camera);
+    const auto samples = source.samples<float>();
+    for (std::size_t index = 0; index < samples.size(); ++index) {
+        samples[index] = index % 4 == 3 ? 1.0F : 0.3F;
+    }
+    DevelopSettings settings;
+    settings.tone.exposure = 1.0F;
+    const DevelopState state{settings};
+
+    const RenderRequest linear{.rendering = Rendering::LinearCamera};
+    const RenderOutcome outcome = renderer.develop(source, state, LensCorrection{}, linear);
+    REQUIRE(outcome.onGpu);
+    CHECK(outcome.image.encoding() == develop(source, state, LensCorrection{}, linear).encoding());
+    CHECK(std::holds_alternative<CameraNative>(outcome.image.encoding()));
+    // A developed render keeps the working encoding.
+    CHECK(isWorkingEncoding(renderer.develop(source, state, LensCorrection{}).image.encoding()));
 }

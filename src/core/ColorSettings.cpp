@@ -9,20 +9,7 @@
 
 using namespace arraw;
 
-namespace {
-
-/// @brief Works out how far the white balance has to move from where it is.
-///
-/// The decode already multiplied the channels by something — the camera's own
-/// reading, or a substitute when the file recorded none. Asking for a light is
-/// therefore not asking for gains but for the *difference* between the gains
-/// that light wants and the ones already in the pixels. Leaving the mode at
-/// As Shot makes that difference exactly one, which is why developing with
-/// default settings cannot change a photograph's colour.
-/// @param camera Sensor the photograph came from.
-/// @param settings Settings to resolve.
-/// @return Per-channel multipliers to apply, with green at 1.
-Gains whiteBalanceDelta(const CameraNative& camera, const ColorSettings& settings) {
+Gains arraw::whiteBalanceDelta(const CameraNative& camera, const ColorSettings& settings) {
     // Custom with neither value named is As Shot by another route. Saying so
     // here keeps it exactly unity rather than nearly so, and costs a round trip
     // through the curve that would only introduce error.
@@ -45,8 +32,6 @@ Gains whiteBalanceDelta(const CameraNative& camera, const ColorSettings& setting
     const Gains applied = withGreenAtOne(camera.appliedMultipliers);
     return {wantedGains[0] / applied[0], 1.0F, wantedGains[2] / applied[2]};
 }
-
-} // namespace
 
 /// @brief Resolves the transform out of a source encoding into the working one.
 ///

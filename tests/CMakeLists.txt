@@ -60,6 +60,7 @@ add_executable(arraw-tests
         test_LensMatch.cpp
         test_LensSettings.cpp
         test_LensStage.cpp
+        test_LinearRender.cpp
         test_LocalAdjustments.cpp
         test_LocalAdjustmentsJson.cpp
         test_LocalAdjustmentsSidecar.cpp

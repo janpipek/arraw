@@ -344,7 +344,7 @@ TEST_CASE("The pointwise shader's block is GpuPointwiseBlock, member for member"
                          ARRAW_MEMBER(Block, grades),
                          ARRAW_MEMBER(Block, gradeBalanceShift),
                          ARRAW_MEMBER(Block, gradeZoneWidth),
-                         ARRAW_MEMBER(Block, gradePadding),
+                         ARRAW_MEMBER(Block, clipTarget),
                          ARRAW_MEMBER(Block, gradeShadowMidtoneTint),
                          ARRAW_MEMBER(Block, gradeHighlightTint),
                          ARRAW_MEMBER(Block, presenceLumaRow),

@@ -4,6 +4,7 @@
 
 #include <cassert>
 #include <exception>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -50,6 +51,12 @@ RenderOutcome Renderer::develop(const ImageBuffer& source, const DevelopState& s
     // The host plans first: what it rejects is the input's failure on either device,
     // and only the device's own develop is blamed on the device.
     (void)planFor(source, state, lens, request);
+    // The device reads back what it rendered in the working encoding; a linear render's pixels
+    // are the camera's, and are tagged as ::arraw::develop tags them.
+    std::optional<CameraNative> linear;
+    if (request.rendering == Rendering::LinearCamera) {
+        linear = linearEncodingOf(source.encoding(), state);
+    }
 
     const auto missing = [this]() -> std::runtime_error {
         const std::string& detail = standing_.detail;
@@ -59,9 +66,11 @@ RenderOutcome Renderer::develop(const ImageBuffer& source, const DevelopState& s
     if (device_) {
         DeviceProblem problem;
         try {
-            return {.image = device_->develop(source, state, lens, request, progress),
-                    .onGpu = true,
-                    .problem = {}};
+            ImageBuffer image = device_->develop(source, state, lens, request, progress);
+            if (linear) {
+                image.setEncoding(*linear);
+            }
+            return {.image = std::move(image), .onGpu = true, .problem = {}};
         } catch (const Cancelled&) {
             throw;
         } catch (const std::exception& failure) {

@@ -224,8 +224,11 @@ struct GpuPointwiseBlock {
     /// @brief Width of each zone's bell over the tonal position.
     float gradeZoneWidth = 1.0F;
 
-    /// @brief Rounds the grade's scalars up to the `vec4` boundary.
-    std::uint32_t gradePadding = 0;
+    /// @brief Where the clip blend moves a blown pixel (::arraw::PointwisePlan::clipTarget): 0
+    /// toward white, 1 toward its largest channel.
+    ///
+    /// Also rounds the grade's scalars up to the `vec4` boundary, the word it was padding before.
+    std::uint32_t clipTarget = 0;
 
     /// @brief Oklab offsets of the Shadows and Midtones zones: `(a, b, a, b)`, one `vec4`.
     std::array<float, 4> gradeShadowMidtoneTint{};
@@ -314,7 +317,7 @@ static_assert(offsetof(GpuPointwiseBlock, grayMix) == 240);
 static_assert(offsetof(GpuPointwiseBlock, grades) == 272);
 static_assert(offsetof(GpuPointwiseBlock, gradeBalanceShift) == 276);
 static_assert(offsetof(GpuPointwiseBlock, gradeZoneWidth) == 280);
-static_assert(offsetof(GpuPointwiseBlock, gradePadding) == 284);
+static_assert(offsetof(GpuPointwiseBlock, clipTarget) == 284);
 static_assert(offsetof(GpuPointwiseBlock, gradeShadowMidtoneTint) == 288);
 static_assert(offsetof(GpuPointwiseBlock, gradeHighlightTint) == 304);
 static_assert(offsetof(GpuPointwiseBlock, presenceLumaRow) == 320);
