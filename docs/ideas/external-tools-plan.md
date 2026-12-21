@@ -82,7 +82,7 @@ breathing) → `enfuse --exposure-weight=0 --saturation-weight=0 --contrast-weig
 Alternatives considered: OpenCV `cv::Stitcher` linked as a library (weaker, heavy), and
 writing our own stitcher or stacker (out of scope).
 
-### 2. Linear camera-space export
+### 2. Linear camera-space export (done, 2026-12-21)
 
 Detailed plan: [linear-dng-plan.md](linear-dng-plan.md) (L1 to L7), before the hook's B4.
 
@@ -94,7 +94,7 @@ What the code lacks today (verified): `ImageExport` writes through `QImage`, at 
 camera-space export, and no way to skip the tone curve and output transform. Writing
 float TIFF probably means libtiff rather than `QImage`.
 
-### 3. Linear DNG
+### 3. Linear DNG (done, 2026-12-21)
 
 Detailed plan: [linear-dng-plan.md](linear-dng-plan.md) (D0 to D3, and the optional D4), before
 the hook's B4. That plan writes one `ColorMatrix1` (D65) derived from the matrix arraw already

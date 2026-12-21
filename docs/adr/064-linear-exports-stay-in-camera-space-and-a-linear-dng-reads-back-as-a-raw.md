@@ -1,6 +1,6 @@
 # Linear exports stay in camera space and a linear DNG reads back as a raw
 
-Status: proposed, 2026-12-20, branch `external-tools`. The plan is
+Status: accepted, 2026-12-21 (proposed 2026-12-20), branch `external-tools`. The plan is
 [linear-dng-plan.md](../ideas/linear-dng-plan.md) (L1 to L7, D0 to D3, optional D4), steps 2 and 3
 of [external-tools-plan.md](../ideas/external-tools-plan.md). The external-tool hook
 ([ADR 063](063-external-tools-run-on-exported-frames-and-their-result-is-imported.md)) hands its

@@ -282,3 +282,20 @@ because retrying will not fix it.
 `savedBase` and `unreadableSnapshots` in its JSON, and `export` takes
 `--snapshot <id>` (one ID per run) to export a snapshot's recipe, with the
 other flags applied on top. See ADR 056, addendum item 19.
+
+## Note, 2026-12-21: linear exports
+
+`export` can write the camera's own linear values (ADR 064), for a RAW only:
+
+- `--format dng` writes a linear DNG, which arraw and other raw readers open like any raw.
+- `--encoding camera-linear` with `--format tiff` writes a linear TIFF, 16 bits or, with
+  `--bit-depth 32`, float.
+
+A linear export has no output colour, no profile and no sharpening, so a conflicting flag is a
+usage error (2): `--bit-depth 8` or `--sharpen` with a linear export, `--bit-depth 32` without a
+linear TIFF, or an encoding other than `camera-linear` with `--format dng`. A preset's leftovers
+are dropped quietly. A source that is not a RAW fails as an input (1).
+```
+arraw-cli export <input>... -o <dir> --format dng
+arraw-cli export <input>... -o <dir> --format tiff --encoding camera-linear --bit-depth 32
+```

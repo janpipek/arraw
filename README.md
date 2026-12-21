@@ -57,6 +57,8 @@ checkout; see [ADR 016](docs/adr/016-a-sandboxed-dev-container.md).
 arraw-cli --help                          # the commands that exist
 arraw-cli export *.arw -o out/            # render a shoot, JPEG by default
 arraw-cli export photo.dng -o out/ --format png --bit-depth 16
+arraw-cli export photo.arw -o out/ --format dng                 # linear DNG, RAW only
+arraw-cli export photo.arw -o out/ --format tiff --encoding camera-linear --bit-depth 32
 arraw-cli export photo.arw -o out/ --exposure -0.5 --temperature 3200   # RAW only
 arraw-cli export photo.arw -o out/ --rotate 2.5 --crop-aspect 3:2
 arraw-cli export photo.arw -o out/ --rotate 90 --crop 0.1,0.2,0.8,0.9

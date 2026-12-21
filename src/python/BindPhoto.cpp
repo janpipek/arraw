@@ -274,10 +274,13 @@ std::uint32_t readSide(const nb::handle& value, const char* what) {
 /// @param size The `size` keyword, or None for the photograph's own resolution.
 /// @param filter The `filter` keyword, which must be a ResizeFilter member.
 /// @param allowUpscale The `allow_upscale` keyword.
+/// @param rendering The `rendering` keyword.
 /// @throws nb::type_error if @p size or @p filter has the wrong type.
 /// @throws nb::value_error if @p size is not positive, too large, or not finite.
-RenderRequest requestFrom(const nb::object& size, const nb::object& filter, bool allowUpscale) {
+RenderRequest requestFrom(const nb::object& size, const nb::object& filter, bool allowUpscale,
+                          Rendering rendering = Rendering::Developed) {
     RenderRequest request;
+    request.rendering = rendering;
     // Not converted: an int is not a ResizeFilter (ADR 018).
     ResizeFilter kernel{};
     if (!nb::try_cast<ResizeFilter>(filter, kernel, false)) {
@@ -329,7 +332,17 @@ void bindPhoto(nb::module_& m) {
     nb::enum_<ImageFileFormat>(m, "ImageFileFormat", "File format an image can be saved as.")
         .value("JPEG", ImageFileFormat::Jpeg)
         .value("PNG", ImageFileFormat::Png)
-        .value("TIFF", ImageFileFormat::Tiff);
+        .value("TIFF", ImageFileFormat::Tiff)
+        .value("DNG", ImageFileFormat::Dng,
+               "Linear DNG: the camera's own values, for a camera-native image (a linear "
+               "rendering) only.");
+
+    nb::enum_<Rendering>(m, "Rendering", "What a develop renders.")
+        .value("DEVELOPED", Rendering::Developed,
+               "The whole chain, ending in the working encoding.")
+        .value("LINEAR_CAMERA", Rendering::LinearCamera,
+               "Linear camera values with white balance, exposure, noise reduction, lens "
+               "corrections, spots, geometry and size applied and nothing else; a RAW only.");
 
     nb::enum_<ColorLabel>(m, "ColorLabel", "Colour a photograph is labelled with while culling.")
         .value("RED", ColorLabel::Red)
@@ -695,8 +708,8 @@ void bindPhoto(nb::module_& m) {
         "develop",
         [](const ImageBuffer& source, const std::optional<DevelopState>& state,
            const nb::object& size, const nb::object& filter, bool allowUpscale,
-           const std::optional<LensCorrection>& lens) {
-            const RenderRequest request = requestFrom(size, filter, allowUpscale);
+           const std::optional<LensCorrection>& lens, Rendering rendering) {
+            const RenderRequest request = requestFrom(size, filter, allowUpscale, rendering);
             return withoutGil([&] {
                 return develop(source, state.value_or(defaultStateFor(source.encoding())),
                                lens.value_or(LensCorrection{}), request);
@@ -705,23 +718,27 @@ void bindPhoto(nb::module_& m) {
         "source"_a, "state"_a = nb::none(), nb::kw_only(), "size"_a = nb::none(),
         "filter"_a = requestDefaults.filter,
         "allow_upscale"_a = (requestDefaults.upscale == Upscale::Allowed), "lens"_a = nb::none(),
+        "rendering"_a = requestDefaults.rendering,
         nb::sig("def develop(source: ImageBuffer, state: DevelopState | None = None, *, "
                 "size: int | tuple[int, int] | float | None = None, filter: ResizeFilter = "
                 "arraw._arraw.ResizeFilter.LANCZOS3, allow_upscale: bool = False, "
-                "lens: LensCorrection | None = None) -> ImageBuffer"),
+                "lens: LensCorrection | None = None, rendering: Rendering = "
+                "arraw._arraw.Rendering.DEVELOPED) -> ImageBuffer"),
         "Develop a decoded buffer on the CPU; with no state, the defaults of its kind "
         "(default_state: colour noise reduction for a RAW, nothing for anything else). "
         "`size` renders the cropped result smaller: an int is the long edge, a (width, height) "
         "tuple a box to fit inside, a float a scale factor. Sizes only shrink unless "
         "`allow_upscale`. `lens` is the correction to apply to the sensor frame, as "
         "Photo.lens_correction resolves it; None applies none, since a buffer knows nothing "
-        "of its photograph.");
+        "of its photograph. `rendering` LINEAR_CAMERA gives linear camera values (a RAW only; "
+        "ValueError otherwise) that save() writes as a linear DNG or TIFF.");
 
     m.def(
         "develop",
         [](const Photo& photo, const std::optional<DevelopState>& state, const nb::object& size,
-           const nb::object& filter, bool allowUpscale, const LensDatabase* lensDatabase) {
-            const RenderRequest request = requestFrom(size, filter, allowUpscale);
+           const nb::object& filter, bool allowUpscale, const LensDatabase* lensDatabase,
+           Rendering rendering) {
+            const RenderRequest request = requestFrom(size, filter, allowUpscale, rendering);
             // Reported once, by open(), as in Photo.load.
             return withoutGil([&] {
                 const ImageBuffer source =
@@ -734,14 +751,16 @@ void bindPhoto(nb::module_& m) {
         "source"_a, "state"_a = nb::none(), nb::kw_only(), "size"_a = nb::none(),
         "filter"_a = requestDefaults.filter,
         "allow_upscale"_a = (requestDefaults.upscale == Upscale::Allowed),
-        "lens_database"_a.none() = nb::none(),
+        "lens_database"_a.none() = nb::none(), "rendering"_a = requestDefaults.rendering,
         nb::sig("def develop(source: Photo, state: DevelopState | None = None, *, size: int "
                 "| tuple[int, int] | float | None = None, filter: ResizeFilter = "
                 "arraw._arraw.ResizeFilter.LANCZOS3, allow_upscale: bool = False, "
-                "lens_database: LensDatabase | None = None) -> ImageBuffer"),
+                "lens_database: LensDatabase | None = None, rendering: Rendering = "
+                "arraw._arraw.Rendering.DEVELOPED) -> ImageBuffer"),
         "Decode a photograph and develop it with its own state unless `state` is given; "
-        "`size`, `filter` and `allow_upscale` are as for a decoded buffer. The photograph's "
-        "own lens corrections are applied when it asks for any (Photo.lens_correction), looked "
+        "`size`, `filter`, `allow_upscale` and `rendering` are as for a decoded buffer. "
+        "The photograph's own lens corrections are applied when it asks for any "
+        "(Photo.lens_correction), looked "
         "up in `lens_database`, by default the process's; what cannot be resolved is logged on "
         "the 'arraw' logger and the render goes ahead without it.");
 
@@ -984,7 +1003,12 @@ void bindPhoto(nb::module_& m) {
                 "bit_depth: int = 8, quality: int = 90, embed_profile: bool = True, "
                 "sharpening: int = 0, metadata_from: Photo | None = None, "
                 "metadata: MetadataSelection = ...) -> None"),
-        "Write an image as JPEG, PNG or TIFF; the format comes from the extension unless given. "
+        "Write an image as JPEG, PNG, TIFF or DNG; the format comes from the extension unless "
+        "given. A camera-native image (develop with Rendering.LINEAR_CAMERA) is written as it "
+        "is: as TIFF with `bit_depth` 16 or 32 (float), as DNG with 16, and `encoding` and "
+        "`embed_profile` do not apply; the default `bit_depth` 8 is refused for it (ValueError), "
+        "so pass 16 or 32, and so is any `sharpening`, JPEG or PNG. A DNG is refused for any "
+        "other image (ValueError). "
         "`sharpening` (0-100, default 0 = off) applies an unsharp mask to the final pixels. "
         "With `metadata_from` (the photograph the pixels came from) the groups of `metadata` "
         "are copied from its file and sidecar, and its marks written as rating and label; "

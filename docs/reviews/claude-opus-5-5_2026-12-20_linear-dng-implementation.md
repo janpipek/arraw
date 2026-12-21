@@ -1381,3 +1381,119 @@ helper, and it is used six times.
 
 Verdict: ready to commit. Item 1 needs a decision recorded (a one-line note is enough). Items 2 and
 3 should be recorded as follow-ups. Items 4 to 6 are optional.
+
+## L7 — Python and docs for linear formats (round 1)
+
+Scope: `git diff HEAD` (BindPhoto.cpp, BindExport.cpp, `arraw/__init__.py`, `_arraw.pyi`, README,
+ADR 006, ADR 064, desired-features.md, external-tools-plan.md) and the new
+`tests/python/test_linear.py`. No correctness bug in the bindings: `rendering` reaches
+`RenderRequest` on both `develop` overloads, `Rendering` is exported, `ImageFileFormat.DNG` and the
+two `ExportSettings` fields are bound, and `save` relies on `exportImage`'s existing checks. CLI
+wording in README and ADR 006 matches `ExportCommand.cpp` (lines 950-991).
+
+1. **Test does not test what its name says** (`test_float_tiff_keeps_values_above_one`). It only
+   checks size and `float32` dtype; no sample above 1 is ever produced or asserted (default state,
+   exposure 0). A float TIFF writer that clamped to [0, 1] would pass. Fix: develop with a
+   `DevelopState` whose Exposure is +2 (or so) and assert `back.pixels.max() > 1.0`, ideally also
+   that a 16-bit save of the same image tops out at 1.
+
+2. **`save` of a linear render fails with the defaults.** `bit_depth` defaults to 8, and
+   `exportImage` refuses 8 for every camera-native image, so `arraw.save(linear, "x.dng")` and
+   `arraw.save(linear, "x.tif")` raise ValueError ("A DNG is exported with 16 bits"). Every test
+   passes `bit_depth=16` explicitly, hiding it. Options: (a) `bit_depth: int | None = None` meaning
+   "the format's default" (8 developed, 16 camera-native); (b) keep the default and say plainly in
+   the docstring that a camera-native image needs `bit_depth=16` or `32`; (c) add a test that pins
+   whichever behaviour is chosen. (a) is the friendlier API; (b) is the smallest change.
+
+3. **Python has no way to turn linear `ExportSettings` into a render and a save.** The binding
+   offers `develop_size` but nothing for the rendering or the bit depth, so a script that honours a
+   preset must re-derive `requestOf`/`optionsOf` by hand (`rendering = LINEAR_CAMERA if
+   settings.linear`, `bit_depth = 32 if float_samples else 16`, sharpening 0). Options: a
+   `develop_rendering` property next to `develop_size`, a `save_bit_depth` property, or binding
+   `requestOf`/`optionsOf` outright. Not in the step text, so a nit unless the scripting goal wants
+   presets to drive exports.
+
+4. **Stale docstrings on `ExportSettings.canonical` and `validate`** (BindExport.cpp, and so the
+   stub). `canonical` still lists only width/height/enlarging and JPEG's 16 bits; it now also makes
+   a DNG linear, drops sharpening and float where they do not apply (the new test asserts exactly
+   that). `validate` still lists only quality, sharpening and the box; it now also refuses linear
+   outside TIFF/DNG, DNG without linear or with float, and float without linear.
+
+5. **Missing negative tests for `save` of a camera-native image**: JPEG/PNG refused, `sharpening`
+   refused, `bit_depth=32` with DNG refused, and DNG + `float_samples` failing `validate`. The C++
+   suite covers most of these; one parametrised Python test would pin the ValueError mapping that
+   the docstring promises.
+
+6. **"Same camera" is checked only through EXIF Make/Model**, which comes from the exiv2 embedding
+   of `metadata_from`, not from the DNG's colour tags. A wrong `ColorMatrix1` or
+   `UniqueCameraModel` would still pass. `CameraNative` is opaque but has `==`; strict equality is
+   probably too tight after SRATIONAL rounding, so leave the matrix to D2's C++ test and either
+   rename the Python test or note that it checks the camera's name only.
+
+7. **desired-features.md understates what a linear export applies**: "white balance and exposure
+   applied and nothing else", but the render also applies noise reduction, lens corrections, spots,
+   orientation, rotation, crop and size (plan, "What a linear render applies"; the `Rendering`
+   docstring says it correctly). Suggest "white balance, exposure, lens corrections, noise reduction
+   and the crop applied; no look, tone or colour".
+
+8. Nits: clang-format left odd string splits in the docstrings (`"values, " "as TIFF..."`,
+   `"given. " "A camera-native..."`, `"photograph's " "own lens..."`); rejoin the literals so they
+   reflow. The `SettingScope` docstring change in `_arraw.pyi` is stub-generator churn unrelated to
+   L7; harmless if the regenerated stub is what CMake produces.
+
+No CLAUDE.md violations in the C++ changed (no new includes; the new `@param rendering` brief is
+fine). No threading or lifetime concerns: `rendering` is a value captured before `withoutGil`.
+
+## L7 — Python and docs for linear formats (round 2)
+
+Scope: the same `git diff HEAD` plus `tests/python/test_linear.py`, re-read against round 1, the
+L7 entry of linear-dng-plan.md, ADR 064 and the code the docstrings describe
+(`ExportSettings.cpp` `canonical`/`validate`/`requestOf`/`optionsOf`, `ImageExport.cpp`
+`validateLinearExportOptions`, `ExportCommand.cpp` 950-991).
+
+Round 1 resolved: item 1 (the float test now develops at Exposure +2 and asserts `max() > 1`, and
+that the 16-bit file clips), item 2 (option b: the `save` docstring says 8 bits is refused and
+`test_camera_native_save_needs_an_explicit_bit_depth` pins it), item 4 (the `canonical` and
+`validate` docstrings now match `ExportSettings.cpp` line by line), item 5 (parametrised refusal
+test for JPEG, PNG, sharpening and a 32-bit DNG, plus `test_inconsistent_linear_settings_are_refused`),
+item 6 (a comment points to D2 for the matrix), item 7 (desired-features lists what is applied).
+
+No correctness bug, no behaviour change outside the step, no threading or lifetime issue
+(`rendering` is a value resolved before `withoutGil`), no CLAUDE.md violation (no new includes;
+the `@param rendering` brief is fine). Remaining items, most severe first, all minor:
+
+1. **A linear preset still cannot drive a Python export, and fails silently, not loudly**
+   (round 1 item 3, still open). `ExportSettings` documents `develop_size` as the bridge to
+   `develop`, but nothing gives the rendering or the bit depth. A script that follows that
+   docstring with a linear TIFF preset calls `develop(photo, size=s.develop_size)` (Developed) and
+   `save(..., format=s.format, bit_depth=16 if s.sixteen_bit else 8)` and gets a *developed* sRGB
+   TIFF with no error. Options: (a) a `develop_rendering` property (and a `save_bit_depth`, or one
+   `save_options()` returning the keywords) next to `develop_size`; (b) one sentence in the
+   `ExportSettings` docstring: "when `linear`, develop with `Rendering.LINEAR_CAMERA` and save with
+   `bit_depth` 32 if `float_samples` else 16"; (c) leave it for the scripting step. (b) costs one
+   line now.
+
+2. **`save` cannot set a DNG's `BaselineExposure`.** `ExportOptions::baselineExposure` exists (the
+   hook's B-steps use it) but the binding builds `ExportOptions` without it, so Python always
+   writes 0. Not in the L7 text; record it as a follow-up or add a `baseline_exposure: float = 0.0`
+   keyword (ignored for other formats, as in C++).
+
+3. **ADR 006's note lists the usage errors incompletely.** It names `--bit-depth 8`/`--sharpen`
+   with linear, `--bit-depth 32` without a linear TIFF and a non-linear encoding with `--format
+   dng`, but not `--encoding camera-linear` with `--format jpeg` or `png`, which is also exit 2
+   (`ExportCommand.cpp:956-958`). Add it to the list.
+
+4. **The 16-bit half of `test_float_tiff_keeps_values_above_one` is weak when the reader returns
+   floats**: `clipped.max() <= 1.0` holds for any normalised float buffer, clipped or not. If
+   `load` of a 16-bit TIFF returns `uint16` (the likely case) the `== 65535` branch is the real
+   check; assert the dtype instead of branching on it so the test cannot pass on the weak branch.
+
+5. Nits: two literal splits clang-format left behind and did not rejoin: `"metadata groups "` /
+   `"(\`capture_info\`, ..."` in `BindExport.cpp`, and `"(Photo.lens_correction), looked "` /
+   `"up in ..."` in `BindPhoto.cpp`; rejoin and let `just format` reflow. `ExportSettings(format=DNG)`
+   fails `validate()` until `linear=True` or `canonical()`; the docstrings say so and a test pins
+   it, so no change is needed unless the friendlier "DNG implies linear in the constructor" is
+   wanted.
+
+Verdict: ready to commit. Item 1 (b) and item 3 are one-line doc fixes worth doing now; item 2 is a
+follow-up; 4 and 5 are optional.
