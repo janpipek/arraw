@@ -690,3 +690,80 @@ which is fine. Size is about 590 lines including the test, close to the plan's 5
 Verdict: ready to commit after deciding finding 1. (a) is the smallest change that makes the new
 token safe, and it is D3's rule anyway. Findings 2 and 3 are about 10 lines of test and worth
 taking now. The rest is optional.
+
+## D2 — A linear DNG reads back as a raw (round 1)
+
+Reviewed: the uncommitted `src/core/RawImport.cpp`, `tests/CMakeLists.txt` and the new
+`tests/test_LinearDngRoundTrip.cpp`. I checked them against linear-dng-plan.md (D2, Risks, Review
+resolution 1, 5 and 11), ADR 064 and the plan-steps entry. There is no correctness bug and no
+behaviour change: `use_camera_matrix = 1` is LibRaw's default, and it is set before `open_file`,
+as resolution 11 asks. The writer needed no fix. All ten planned tests are present. The fixtures
+include a Bayer one, the 80D Make/Model and exiv2's rewrite. Their tolerances are derived
+(`quantumOf`) rather than guessed. Lifetimes in the thumbnail test are sound: the worker is
+destroyed before the mutex and vector its callback captures.
+
+1. **Low (test gap): "The film strip lists the DNG as a RAW" does not show that it is listed as a
+   RAW.** In a folder with one file, that file is the shot's primary whatever its kind.
+   `formatLabel` == "DNG" comes from the extension. `readImageMetadata` giving `CameraNative`
+   shows that it decodes as a raw, not how the film strip groups it. Fix: also write
+   `IMG_0001.jpg` beside it. Then check that `listShots` gives one shot with the DNG as primary
+   and the JPEG as its companion. That pairing happens only when the DNG counts as a RAW (Shot.h,
+   `groupShots`).
+2. **Nit (docs): the new line cites ADR 005, but ADR 005 does not record it.**
+   `applyDecodeSettings` says "Every value here is a decision … ADR 005 records them", and the new
+   comment in `openFile` points to ADR 005 for "every parameter set". ADR 005 never mentions
+   `use_camera_matrix`; only ADR 064 (line 98) does. Options:
+   (a) add one sentence to ADR 005's decode settings;
+   (b) cite only ADR 064 in the comment.
+3. **Nit (test duplication / size): the EXIF test repeats D1's capture-off case.** The tail of
+   "The colour matrix and neutral survive the EXIF embedding" exports again with
+   `selection.capture = false` and checks for `"arraw linear"` and no Make. `test_LinearDng.cpp`
+   (around lines 285–292) already does this as the fix for D1 round 1, finding 2. Dropping it here
+   and the unused helper scaffolding brings the file closer to the planned ~350 lines (it has 484).
+4. **Nit (includes): `"ProcessingPlan.h"` is unused, and `<ColorSettings.h>` is missing.** Nothing
+   from `ProcessingPlan.h` is used. `WhiteBalanceMode` comes from `<ColorSettings.h>`, which only
+   arrives through `<DevelopSettings.h>`.
+5. **Informational: the RawImport line cannot be caught by a test.** It sets LibRaw's own default,
+   so deleting it changes nothing that a test can see. "The embedded matrix is used because
+   use_camera_matrix is set before opening" checks LibRaw's behaviour: 0 before `open_file`
+   switches to the table, and 0 after it is ignored. It does not check arraw's line. That is
+   inherent and acceptable (resolution 11: "no behaviour change"). The 80D test does catch a
+   future change to 0 in `openFile`. No action needed.
+
+Verdict: acceptable as is. Finding 1 is worth the few lines it needs. Findings 2–4 are cleanup.
+
+## D2 — A linear DNG reads back as a raw (round 2)
+
+Reviewed: the uncommitted `src/core/RawImport.cpp`, `docs/adr/005-raw-import-through-libraw.md`,
+`tests/CMakeLists.txt` and the new `tests/test_LinearDngRoundTrip.cpp`. I checked them against
+linear-dng-plan.md (D2, Risks, Review resolution 11), ADR 064 and the plan-steps entry.
+
+All round 1 findings are resolved:
+- (1) The film-strip test now puts `IMG_0001.jpg` beside the DNG. It checks that the JPEG becomes
+  the DNG's companion and that the label is `DNG+JPEG`, which shows that the DNG is grouped as a
+  RAW.
+- (2) ADR 005 now records `use_camera_matrix = 1` and why it is set in `openFile`.
+- (3) The duplicated capture-off check is gone.
+- (4) `"ProcessingPlan.h"` is gone and `<ColorSettings.h>` is included.
+
+There is still no correctness bug and no behaviour change. The value is LibRaw's default, it is set
+before `open_file`, and for a DNG LibRaw always uses the embedded profile when the value is 1. The
+writer needed no fix. Linking `${ARRAW_LIBRAW}` into the tests is safe because `arraw` is static,
+so there is no second LibRaw copy behind a shared-library boundary. The thumbnail test's lifetimes
+are still sound: `worker` is declared after the `mutex` and `results` its callback captures, so it
+is destroyed first. The "Rendered without noise reduction" comment is accurate, because
+`DevelopState{}` has noise reduction off and only `defaultStateFor` turns it on for a raw.
+
+1. **Nit (Doxygen): `balancedAt` has a noun brief.** "Settings with a custom white balance." is a
+   function brief, so CLAUDE.md asks for a verb form, e.g. "Builds settings with a custom white
+   balance." `rgbCamOpenedWith` documents `beforeOpening` but not `useCameraMatrix`. That is
+   optional, but it is the only helper that documents one parameter and leaves out another.
+2. **Nit (size): 479 lines against the planned ~350.** Most of the excess is the EXIF test's
+   libtiff read-back (about 60 lines) and the thumbnail wait loop. Both are justified by the plan's
+   test list. Accept it as is; I do not recommend a trim that would weaken either test.
+3. **Informational (carried over from round 1, finding 5): no test can catch arraw's line itself.**
+   The `use_camera_matrix` test checks LibRaw's behaviour, not `openFile`. Deleting the line
+   changes nothing, because it is the default. The 80D test catches a future change of the value
+   to 0. This is inherent; no action needed.
+
+Verdict: ready to commit. Finding 1 is a one-line fix; finding 2 needs no action.

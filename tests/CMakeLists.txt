@@ -77,6 +77,7 @@ add_executable(arraw-tests
         test_ExportQueue.cpp
         test_ConfigDirectory.cpp
         test_LinearDng.cpp
+        test_LinearDngRoundTrip.cpp
         test_LinearTiff.cpp
         test_TiffSupport.cpp
         test_ExportBatch.cpp
@@ -172,8 +173,9 @@ target_compile_definitions(arraw-tests
 # cannot be caused through GpuContext.
 target_link_libraries(arraw-tests
         PRIVATE arraw arraw-gpu arraw-app-core arraw-cli-core arraw-trace Catch2::Catch2 Qt6::Gui Qt6::GuiPrivate Qt6::Xml
-        # exiv2 itself, to write the EXIF tags test_ExifInfo.cpp reads back.
-        ${ARRAW_EXIV2} TIFF::TIFF)
+        # exiv2 itself, to write the EXIF tags test_ExifInfo.cpp reads back; LibRaw itself, to
+        # open a DNG with other parameters than arraw's (test_LinearDngRoundTrip.cpp).
+        ${ARRAW_EXIV2} TIFF::TIFF ${ARRAW_LIBRAW})
 set_target_properties(arraw-tests PROPERTIES AUTOMOC OFF)
 arraw_deploy_qt_plugins(arraw-tests)
 
