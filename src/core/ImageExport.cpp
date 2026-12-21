@@ -1,10 +1,13 @@
 #include "ImageExport.h"
 
 #include "EncodedForOutput.h"
+#include "LinearDng.h"
 #include "LinearTiff.h"
 #include "MetadataEmbedding.h"
 #include "RowBands.h"
 #include "TimingTrace.h"
+
+#include <ExifInfo.h>
 
 #include <QBuffer>
 #include <QByteArray>
@@ -59,6 +62,9 @@ ImageFileFormat extractImageFileFormat(const std::filesystem::path& path,
     if (extension == ".tif" || extension == ".tiff") {
         return ImageFileFormat::Tiff;
     }
+    if (extension == ".dng") {
+        return ImageFileFormat::Dng;
+    }
 
     throw std::invalid_argument(
         extension.empty() ? "no image format requested and the destination has no extension"
@@ -73,6 +79,8 @@ QByteArray fileFormatToString(ImageFileFormat format) {
         return "jpg";
     case ImageFileFormat::Tiff:
         return "tiff";
+    case ImageFileFormat::Dng:
+        break; // written by writeLinearDng, never by QImageWriter
     }
     throw std::invalid_argument("Unknown image file format");
 }
@@ -83,6 +91,9 @@ QByteArray fileFormatToString(ImageFileFormat format) {
 void validateExportOptions(ImageFileFormat format, const ExportOptions& options) {
     if (options.sharpening < 0 || options.sharpening > 100) {
         throw std::invalid_argument("Export sharpening must be between 0 and 100");
+    }
+    if (format == ImageFileFormat::Dng) {
+        throw std::invalid_argument("Only a camera-native image can be exported as DNG");
     }
     if (options.bitDepth == 32) {
         throw std::invalid_argument("32-bit export is for camera-native images only");
@@ -106,14 +117,37 @@ void validateExportOptions(ImageFileFormat format, const ExportOptions& options)
 
 /// @brief Validates the options for a camera-native image, which is written as it is.
 void validateLinearExportOptions(ImageFileFormat format, const ExportOptions& options) {
-    if (format != ImageFileFormat::Tiff) {
-        throw std::invalid_argument("A camera-native image can only be exported as TIFF");
+    if (format != ImageFileFormat::Tiff && format != ImageFileFormat::Dng) {
+        throw std::invalid_argument("A camera-native image can only be exported as TIFF or DNG");
     }
-    if (options.bitDepth != 16 && options.bitDepth != 32) {
+    if (format == ImageFileFormat::Dng) {
+        if (options.bitDepth != 16) {
+            throw std::invalid_argument("A DNG is exported with 16 bits");
+        }
+        if (!std::isfinite(options.baselineExposure)) {
+            throw std::invalid_argument("A DNG's baseline exposure must be finite");
+        }
+    } else if (options.bitDepth != 16 && options.bitDepth != 32) {
         throw std::invalid_argument("A camera-native image is exported with 16 or 32 bits");
     }
     if (options.sharpening != 0) {
         throw std::invalid_argument("A camera-native image cannot be sharpened");
+    }
+}
+
+/// @brief Gives the camera names a DNG records: the source's, when its capture group is carried.
+///
+/// Best effort, as the metadata itself is: a source that cannot be read names no camera, and
+/// embedMetadata() reports it.
+DngCamera dngCameraOf(const std::optional<ExportMetadata>& metadata) {
+    if (!metadata || !metadata->selection.capture) {
+        return {};
+    }
+    try {
+        const ExifInfo exif = readExif(metadata->source);
+        return {.make = exif.make.value_or(""), .model = exif.model.value_or("")};
+    } catch (const std::exception&) {
+        return {};
     }
 }
 
@@ -334,7 +368,9 @@ void arraw::exportImage(const ImageBuffer& image, const std::filesystem::path& p
     // A camera-native image is encoded here, as it is; any other is converted for output.
     QImage qImage;
     QByteArray linearBytes;
-    if (linear) {
+    if (linear && format == ImageFileFormat::Dng) {
+        linearBytes = writeLinearDng(image, options.baselineExposure, dngCameraOf(metadata));
+    } else if (linear) {
         linearBytes = writeLinearTiff(image, options.bitDepth, !isOpaque(image));
     } else {
         qImage = prepareExportImage(image, format, options);

@@ -36,12 +36,12 @@ enum class CollisionPolicy {
 
 /// @brief Gives the extension a format is written with, without the dot.
 /// @param format File format.
-/// @return "jpg", "png" or "tif".
+/// @return "jpg", "png", "tif" or "dng".
 [[nodiscard]] std::string_view suffixOf(ImageFileFormat format);
 
 /// @brief Gives a path the extension of a format.
 ///
-/// Replaces a known image extension (jpg, jpeg, png, tif, tiff, in any case)
+/// Replaces a known image extension (jpg, jpeg, png, tif, tiff, dng, in any case)
 /// that is not the format's own; keeps one that is; appends otherwise, so
 /// "shot.v2" becomes "shot.v2.jpg".
 /// @param path Path the user chose.

@@ -73,7 +73,7 @@ void validate(const ExportSettings& settings);
 [[nodiscard]] std::span<const std::uint32_t> presetLongEdges();
 
 /// @brief Gives the stable word for a file format.
-/// @return "jpeg", "png" or "tiff".
+/// @return "jpeg", "png", "tiff" or "dng".
 [[nodiscard]] std::string_view tokenOf(ImageFileFormat format);
 
 /// @brief Gives the stable word for an output encoding.

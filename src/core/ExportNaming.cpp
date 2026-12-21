@@ -41,13 +41,15 @@ std::string_view suffixOf(ImageFileFormat format) {
         return "png";
     case ImageFileFormat::Tiff:
         return "tif";
+    case ImageFileFormat::Dng:
+        return "dng";
     }
     return "jpg";
 }
 
 std::filesystem::path withSuffix(const std::filesystem::path& path, ImageFileFormat format) {
-    constexpr std::array<std::u8string_view, 5> known{u8".jpg", u8".jpeg", u8".png", u8".tif",
-                                                      u8".tiff"};
+    constexpr std::array<std::u8string_view, 6> known{u8".jpg", u8".jpeg", u8".png",
+                                                      u8".tif", u8".tiff", u8".dng"};
     const std::u8string current = lowered(path.extension().u8string());
     const std::filesystem::path dotted = "." + std::string(suffixOf(format));
     if (std::ranges::find(known, current) == known.end()) {
@@ -58,7 +60,8 @@ std::filesystem::path withSuffix(const std::filesystem::path& path, ImageFileFor
     const bool own =
         (format == ImageFileFormat::Jpeg && (current == u8".jpg" || current == u8".jpeg")) ||
         (format == ImageFileFormat::Png && current == u8".png") ||
-        (format == ImageFileFormat::Tiff && (current == u8".tif" || current == u8".tiff"));
+        (format == ImageFileFormat::Tiff && (current == u8".tif" || current == u8".tiff")) ||
+        (format == ImageFileFormat::Dng && current == u8".dng");
     if (own) {
         return path;
     }

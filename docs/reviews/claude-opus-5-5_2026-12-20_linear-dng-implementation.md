@@ -615,3 +615,78 @@ over-engineering.
 
 Verdict: ready to commit. Decide 1 now: (a) is about 20 lines; (c) costs only a line in L6.
 Take 3 and 4 if cheap. 2 is a choice of rule, so it needs one decision, not more code.
+
+## D1 — The linear DNG writer (round 1)
+
+Scope: `git diff HEAD` plus the new `src/core/LinearDng.{h,cpp}` and `tests/test_LinearDng.cpp`,
+checked against linear-dng-plan.md (D1, "The colour matrix", "The DNG", Review resolution 5 and
+14) and ADR 064 §3. The colour science is right. `dngColorMatrixOf` is
+`diag(1/d) × R⁻¹ × xyz_rgb⁻¹`. Pixels are `v × min(A′)/A′[c] × alpha`, clipped, and
+AsShotNeutral is `A′[g]/A′[c]`. The copied `xyz_rgb` matches the installed LibRaw 0.21.5's
+`LibRaw_constants::xyz_rgb` (0.4124564, …; checked by printing it). The plan's "0.412453, 0.357580"
+is the stale dcraw value, so the code is right and the plan text is wrong. The tag types match
+libtiff's DNG field definitions: rationals are set from float arrays and BaselineExposure from a
+double through varargs.
+
+1. **Low-medium: a `"format": "dng"` preset now loads as a usable but broken preset.** D1 teaches
+   `parseImageFileFormat` "dng", as the plan says. Before D1 such an entry was "unknown format" and
+   listed as unusable. Now `ExportPresetsJson.cpp:54` accepts it. `canonical`
+   (`ExportSettings.cpp:40`) drops `linear` for any non-TIFF format, and `validate` passes. The
+   result is a developed DNG preset, and every file exported with it fails in `exportImage` with
+   "Only a camera-native image can be exported as DNG" (or "A DNG is exported with 16 bits"). In the
+   export dialog, `indexOf(formats, Dng)` falls back to 0. The preset then shows as JPEG and as
+   modified, and Update overwrites it as a JPEG preset (the same mechanism as L4 round 2, finding 1).
+   `AppSettings.cpp:217` cannot restore it, and the CLI's `--export-preset` takes it and fails every
+   file. Only hand-written presets are affected until D3. Options:
+   (a) Bring D3's settings rule forward now (about 5 lines). In `canonical`, `format == Dng` forces
+   `linear = true`, `floatSamples = false` and `sixteenBit = true`. `validate` then accepts a linear
+   DNG. The batch then writes a working DNG, and the dialog problem waits for D3/L6.
+   (b) Until D3, have the presets reader report `"format": "dng"` as unusable (one line, removed in
+   D3).
+   (c) Accept it and add a line to D3's step text.
+2. **Low (test gap): nothing shows that `dngCameraOf` reaches the file.** The rawimport section
+   checks `exif.make == "Arraw"`, but exiv2's capture group copies Make/Model anyway. That check
+   still passes if `dngCameraOf` returns `{}` (for example, if `readExif` throws and the catch
+   swallows it). Add a check that `UniqueCameraModel` of that export is `"Arraw Fixture One"`, read
+   with `TiffHandle::readFile`. Also add one case with the capture group off, which gives
+   `"arraw linear"` and no Make.
+3. **Low (test gap): the DNG tags are not checked after the exiv2 rewrite.** The tag test,
+   BaselineExposure and AsShotNeutral are tested only on `writeLinearDng`'s bytes or on an export
+   without metadata. Through `embedMetadata`, only the matrix and neutral are checked, indirectly,
+   by LibRaw. The plan leaves "the DNG tags and strips survive" to D2. In D1, the same rawimport
+   section could read BaselineExposure (export it with, say, 1.5), WhiteLevel and
+   UniqueCameraModel back from the embedded file for about 6 lines, so the D2 risk shows up a step
+   earlier.
+4. **Nit: `exportImage(native, "x.dng", {})` throws because `ExportOptions::bitDepth` defaults to
+   8.** DNG has only one depth. Requiring the caller to say 16 gives no value, and every D3 front
+   end has to remember it (`optionsOf` gives 8 unless `sixteenBit`). Options: ignore `bitDepth` for
+   DNG and document that, or leave it to option (a) of finding 1 (`canonical` sets `sixteenBit`).
+5. **Nit: `UniqueCameraModel` repeats the make when the model already contains it.** For
+   example, "Canon Canon EOS 80D" or "NIKON CORPORATION NIKON D850". This follows the plan's
+   `"<Make> <Model>"`, but Adobe's convention (and DCP matching) is "Canon EOS 80D". Dropping a
+   leading make (case-insensitive, first word) from the model is about 4 lines. It is harmless
+   until a DCP is in scope, so decide this when D2 tests the real-camera case.
+6. **Nit (test gaps, cheap):** `writeRows<std::uint8_t>` is never run (no RgbU8/RgbaU8 input).
+   The NaN-to-black branch is never run. A three-channel (no alpha) input is never written
+   directly (`stride == 3`). One extra `cameraImage`-style helper for RgbU8 covers the first and
+   third.
+7. **Nit: `.dng` destinations of developed images now get a different error.** In
+   `extractImageFileFormat`, `arraw export in.cr2 out.dng` (CLI) and Python `save("x.dng")` used to
+   fail with "unsupported extension". Now they fail with "Only a camera-native image can be exported
+   as DNG", which no front end can produce until D3. This is acceptable as a transition, and noted
+   so that D3's CLI test ("A JPEG input to a DNG export fails…") does not pin the interim message.
+8. **Nit: `dngCameraOf` reads the source's EXIF a second time** (`embedMetadata` reads it again).
+   This costs one exiv2 open per DNG export, which is negligible next to the render. Passing the
+   names out of `embedMetadata` would couple the two, so leave it.
+
+Not found: correctness bugs in the matrix, scaling, neutral or clipping. No behaviour change for
+TIFF/PNG/JPEG exports: the new `ExportOptions` field is last, and the switches gained cases. No
+threading or lifetime problems: the writer is pure and works on value types, and the libtiff
+handle is RAII. No include-order, namespace or Doxygen violations: briefs are noun and verb forms,
+and `<ExifInfo.h>` is in its own public group. No over-engineering: the signature
+`(image, baselineExposure, DngCamera)` is simpler than the plan's `(image, options, makeModel)`,
+which is fine. Size is about 590 lines including the test, close to the plan's 500.
+
+Verdict: ready to commit after deciding finding 1. (a) is the smallest change that makes the new
+token safe, and it is D3's rule anyway. Findings 2 and 3 are about 10 lines of test and worth
+taking now. The rest is optional.

@@ -111,6 +111,8 @@ std::string_view tokenOf(ImageFileFormat format) {
         return "png";
     case ImageFileFormat::Tiff:
         return "tiff";
+    case ImageFileFormat::Dng:
+        return "dng";
     }
     throw std::invalid_argument("unknown image file format");
 }
@@ -146,6 +148,9 @@ std::optional<ImageFileFormat> parseImageFileFormat(std::string_view word) {
     }
     if (word == "tiff" || word == "tif") {
         return ImageFileFormat::Tiff;
+    }
+    if (word == "dng") {
+        return ImageFileFormat::Dng;
     }
     return std::nullopt;
 }

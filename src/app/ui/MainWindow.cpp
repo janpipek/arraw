@@ -3439,6 +3439,8 @@ QString nameFilterFor(ImageFileFormat format) {
         return QObject::tr("PNG Images (*.png)");
     case ImageFileFormat::Tiff:
         return QObject::tr("TIFF Images (*.tif *.tiff)");
+    case ImageFileFormat::Dng:
+        return QObject::tr("DNG Images (*.dng)");
     }
     return {};
 }

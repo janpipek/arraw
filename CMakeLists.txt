@@ -382,6 +382,8 @@ add_library(arraw STATIC
         src/core/ExifInfo.cpp
         src/core/Exiv2Support.h
         src/core/Exiv2Support.cpp
+        src/core/LinearDng.h
+        src/core/LinearDng.cpp
         src/core/LinearTiff.h
         src/core/LinearTiff.cpp
         src/core/TiffSupport.h
