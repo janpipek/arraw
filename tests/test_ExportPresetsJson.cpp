@@ -288,6 +288,31 @@ TEST_CASE("The presets notices have sentences", "[presets][json][diagnostics]") 
     CHECK_THAT(describe(bad), Catch::Matchers::ContainsSubstring("it is not JSON"));
 }
 
+TEST_CASE("A DNG preset is written and read back", "[presets][json][linear][dng]") {
+    ParsedPresets parsed;
+    const ExportPreset dng{"Linear DNG", canonical({.format = ImageFileFormat::Dng})};
+    parsed.entries.push_back(presetEntry(dng, nullptr));
+
+    const std::string text = writeExportPresets(parsed);
+    CHECK_THAT(text, Catch::Matchers::ContainsSubstring("\"dng\""));
+    CHECK_THAT(text, Catch::Matchers::ContainsSubstring("\"camera-linear\""));
+    CollectedDiagnostics log;
+    const auto reread = parse(text, log).catalog();
+    CHECK(log.entries().empty());
+    REQUIRE(reread.presets.size() == 1);
+    CHECK(reread.presets[0] == dng);
+    CHECK(reread.presets[0].settings.linear);
+    CHECK(reread.presets[0].settings.sixteenBit);
+
+    // A bare format is enough: a DNG is linear whatever else the file says.
+    CollectedDiagnostics bare;
+    const auto minimal =
+        parse(fileOf(R"({"name": "x", "format": "dng", "bitDepth": 8})"), bare).catalog();
+    REQUIRE(minimal.presets.size() == 1);
+    CHECK(minimal.presets[0].settings.linear);
+    CHECK(minimal.presets[0].settings.sixteenBit);
+}
+
 TEST_CASE("A linear TIFF preset is written and read back", "[presets][json][linear]") {
     ParsedPresets parsed;
     const ExportPreset sixteen{"Linear 16",
@@ -383,6 +408,11 @@ TEST_CASE("Every stored version of the presets file is still read, and written a
                 // Every key is there, so nothing is added or lost.
                 CHECK(written == QJsonDocument::fromJson(QByteArray::fromStdString(text)).object());
                 CHECK(parsed.catalog().presets.size() == 3);
+            }
+            if (stored.path().filename() == "dng.json") {
+                CHECK(written == QJsonDocument::fromJson(QByteArray::fromStdString(text)).object());
+                REQUIRE(parsed.catalog().presets.size() == 1);
+                CHECK(parsed.catalog().presets[0].settings.format == ImageFileFormat::Dng);
             }
             if (stored.path().filename() == "linear.json") {
                 CHECK(written == QJsonDocument::fromJson(QByteArray::fromStdString(text)).object());

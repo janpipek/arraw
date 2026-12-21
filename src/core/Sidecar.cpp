@@ -98,11 +98,6 @@ std::string_view withoutPlus(std::string_view text) {
     return text.starts_with('+') ? text.substr(1) : text;
 }
 
-/// @brief Extensions of the other image formats that can share a stem with a photograph.
-constexpr std::array<std::string_view, 12> otherExtensions = {".jpg",  ".jpeg", ".png",  ".tif",
-                                                              ".tiff", ".heic", ".heif", ".webp",
-                                                              ".avif", ".jxl",  ".bmp",  ".gif"};
-
 /// @brief One place a property appears in a document, as an attribute or as a child element.
 struct Occurrence {
     QDomElement holder;  ///< The description it is on.
@@ -1506,9 +1501,10 @@ std::filesystem::path arraw::sidecarPath(const std::filesystem::path& photo) {
     // Every RAW LibRaw opens counts (rawimport::openedRawExtensions), or a RAW
     // and its JPEG would share a sidecar; replace_extension adds the dot.
     const auto& raws = rawimport::openedRawExtensions;
-    const bool sharesStem = rawimport::hasRawExtension(photo)
-                                ? hasSibling(photo, raws)
-                                : hasSibling(photo, raws) || hasSibling(photo, otherExtensions);
+    const bool sharesStem =
+        rawimport::hasRawExtension(photo)
+            ? hasSibling(photo, raws)
+            : hasSibling(photo, raws) || hasSibling(photo, rawimport::otherImageExtensions);
     std::filesystem::path name = sharesStem ? photo.filename() : photo.stem();
     const std::filesystem::path directory = photo.parent_path();
     std::filesystem::path exact = directory / name;

@@ -3501,20 +3501,41 @@ void MainWindow::exportPhotoImpl(const std::optional<ExportSettings>& given) {
         }
 
         // Starts in the folder of the last export, of one photograph or of several.
-        std::filesystem::path suggested = suggestedPath(photo.path(), settings.format);
+        std::filesystem::path suggested = suggestedExportPath(photo.path(), settings.format);
         const std::filesystem::path lastFolder(
             store.value(QStringLiteral("export/lastFolder")).toString().toStdU16String());
         std::error_code lastError;
         if (!lastFolder.empty() && std::filesystem::is_directory(lastFolder, lastError)) {
-            suggested = lastFolder / suggested.filename();
+            suggested = suggestedExportPath(lastFolder / photo.path().filename(), settings.format);
         }
-        const QString chosen = QFileDialog::getSaveFileName(
-            this, tr("Export Image"), toQString(suggested), nameFilterFor(settings.format));
-        if (chosen.isEmpty()) {
-            return; // Cancelled.
+        std::filesystem::path typed;
+        std::filesystem::path path;
+        for (;;) {
+            const QString chosen = QFileDialog::getSaveFileName(
+                this, tr("Export Image"), toQString(suggested), nameFilterFor(settings.format));
+            if (chosen.isEmpty()) {
+                return; // Cancelled.
+            }
+            typed = std::filesystem::path(chosen.toStdU16String());
+            path = withSuffix(typed, settings.format);
+            const auto moved = sidecarMovedBy(path);
+            if (!moved) {
+                break;
+            }
+            // Never renumbered silently: the name is the user's.
+            QMessageBox box(QMessageBox::Warning, tr("Export Image"),
+                            tr("%1\n\nA file of this name would change the settings file "
+                               "name of %2, which would lose its edits. Choose another name.")
+                                .arg(toQString(path), toQString(moved->filename())),
+                            QMessageBox::NoButton, this);
+            const auto* another = box.addButton(tr("Choose Another Name"), QMessageBox::AcceptRole);
+            box.addButton(QMessageBox::Cancel);
+            box.exec();
+            if (box.clickedButton() != another) {
+                return;
+            }
+            suggested = suggestedExportPath(path, settings.format);
         }
-        const std::filesystem::path typed(chosen.toStdU16String());
-        const std::filesystem::path path = withSuffix(typed, settings.format);
         store.setValue(QStringLiteral("export/lastFolder"), toQString(path.parent_path()));
         if (isSameFile(path, photo.path())) {
             QMessageBox::warning(this, tr("Cannot Export Photograph"),

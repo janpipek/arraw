@@ -38,7 +38,7 @@ open questions at the end ask about the ones that change behaviour.
 | Exposure in an ordinary DNG export | *(architect, was open question 4)* Baked in, as for the TIFF, so the file opens in arraw as bright as the shot was exported. `BaselineExposure` 0. A positive Exposure clips above white; a negative one leaves blown areas neutral grey instead of white on reopening (section "The DNG"). It does not give "the same picture": the base look, tone, colour and masks are not in the file, and reopening applies the RAW default colour noise reduction again (exports write no sidecar, ADR 062). |
 | Float DNG | *(proposed)* Not now. arraw decodes every raw to 16-bit integers and clips at white (`RawImport.cpp:184`–`:187`), and LibRaw rescales float DNGs by their content (`convertFloatToInt`), so a float DNG would give no headroom through arraw and would break ADR 005's rule against content-dependent scaling. |
 | Linear of a non-RAW | *(proposed)* Refused per file with a new `ExportProblem::NeedsRaw`: a JPEG or TIFF has no camera space. |
-| A destination that moves a sidecar | *(architect, review finding 4; widened from "DNG beside its RAW")* By `sidecarPath` (`Sidecar.h:192`) a new file changes the sidecar name of an image of the same stem (case-insensitively) in its folder when that image is not a RAW, or when both are RAWs; the image then loses its settings, and a new RAW adopts its old `<stem>.xmp`. Such a destination is in the way, **for every format**: preflight reports `PreflightState::MovesSidecar`; under `DuplicateNames::Number` it is numbered (`IMG_1234_2.dng`), otherwise the file fails with `ExportProblem::DestinationMovesSidecar`. A JPEG beside its RAW (the common RAW+JPEG case) is not in the way. This also closes a gap of today's exports: a TIFF export of `IMG_1234.jpg` beside it detaches the JPEG's settings. The rule as worded is wider than `sidecarPath` requires; see the note under D3. |
+| A destination that moves a sidecar | *(architect, review finding 4; widened from "DNG beside its RAW")* By `sidecarPath` (`Sidecar.h:192`) a new file changes the sidecar name of an image of the same stem (case-insensitively) in its folder when that image is not a RAW, or when both are RAWs; the image then loses its settings, and a new RAW adopts its old `<stem>.xmp`. Such a destination is in the way, **for every format**: preflight reports `PreflightState::MovesSidecar`; under `DuplicateNames::Number` it is numbered (`IMG_1234_2.dng`), otherwise the file fails with `ExportProblem::DestinationMovesSidecar`. A JPEG written beside its RAW (the common RAW+JPEG case) is not in the way, but a same-stem TIFF, PNG or JPEG already in the folder is, sidecar or not. This also closes a gap of today's exports: a TIFF export of `IMG_1234.jpg` beside it detaches the JPEG's settings. The rule as worded is wider than `sidecarPath` requires; see the note under D3. |
 | Settings and tokens | *(proposed)* `ExportSettings::linear` and `ExportSettings::floatSamples`, `ImageFileFormat::Dng`. Presets file: `"format": "dng"`, `"encoding": "camera-linear"`, `"bitDepth": 32`. Each is a new value of an existing key, so an older arraw lists such a preset as unusable rather than exporting it wrongly, and the version stays 1 (ADR 054). |
 | Front ends | *(proposed)* CLI `export --format dng`, `--encoding camera-linear`, `--bit-depth 32`; the export dialog's format, colour and depth lists; Python's `ExportSettings`, `ImageFileFormat.DNG`, `RenderRequest.rendering` and `save`. |
 | libtiff | User: libtiff. *(proposed)* Linked PRIVATE to core, version 4.5 or newer for per-handle error handlers, opened only through `TIFFOpenExt`, `TIFFOpenWExt` (Windows) and `TIFFClientOpenExt`, so errors during opening reach the handle's handler too. It also reads the tools' results (LZW, tiles, separate planes, float), which a hand-written writer would not. |
@@ -379,8 +379,12 @@ the hook plan's "Step order" says where they sit between its own steps.
 
 ### D3. DNG as an ordinary export
 
-To settle by the architect before D3: the `MovesSidecar` rule as worded also catches a JPEG beside
-its RAW that is already named `IMG.JPG.xmp`, where a new TIFF moves nothing (`docs/reviews/claude-opus-5-5_2026-12-20_external-tools-hook-implementation.md`, first section, finding 4).
+Settled (user, 2026-12-21): the wide `MovesSidecar` rule is kept (any same-stem image blocks the
+name, with or without a sidecar; ADR 064 section 6 has the reasons and consequences: CLI JPEG+TIFF
+into one folder fails per file, app batches get `_2` names, an older `IMG.tif` beside a RAW makes
+`IMG_2.jpg`). Explicit destinations keep their name: the app's single-photo export suggests a safe
+name (`suggestedExportPath`) and warns about a typed one that moves a sidecar (`sidecarMovedBy`);
+batches number; the CLI fails the file. L6 uses the same helper.
 
 - `include/ExportSettings.h`: DNG is always linear and 16-bit; `canonical` and `validate`; token
   `"dng"`.
@@ -402,6 +406,14 @@ its RAW that is already named `IMG.JPG.xmp`, where a new TIFF moves nothing (`do
   - "A DNG preset is written and read back";
   - "A JPEG source fails with NeedsRaw".
 - Size: about 500 lines.
+
+Known limits of the sidecar rule:
+
+- An orphan `<stem>.xmp` (no image left of that stem) is adopted by a new file of that stem.
+- The rule looks only at the folder as it is before the batch, so files written earlier in the same
+  batch with explicit destinations are not checked against each other.
+- An existing destination moves no sidecar name (it is replaced, or refused as a collision), for
+  every caller of the rule.
 
 ### L5. CLI: linear formats
 

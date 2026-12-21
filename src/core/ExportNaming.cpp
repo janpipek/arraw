@@ -1,11 +1,13 @@
 #include "ExportNaming.h"
 
 #include "PathKeys.h"
+#include "RawImport.h"
 
 #include <ExportBatch.h>
 
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -111,10 +113,12 @@ std::filesystem::path plainTarget(const std::filesystem::path& source,
 /// @param format Format whose suffix the names have.
 /// @param taken Keys of the names to avoid; the names given out are added.
 /// @param key Gives the key of a path in @p taken.
+/// @param avoid Tells a name that may not be given out; empty for none.
 std::vector<std::filesystem::path>
 numberedTargets(std::span<const std::filesystem::path> sources, const std::filesystem::path& folder,
                 ImageFileFormat format, std::set<std::u8string>& taken,
-                std::u8string (*key)(const std::filesystem::path&)) {
+                std::u8string (*key)(const std::filesystem::path&),
+                const std::function<bool(const std::filesystem::path&)>& avoid = {}) {
     std::vector<std::filesystem::path> targets;
     targets.reserve(sources.size());
     for (const auto& source : sources) {
@@ -122,7 +126,7 @@ numberedTargets(std::span<const std::filesystem::path> sources, const std::files
         std::filesystem::path candidate;
         for (int n = 1;; ++n) {
             candidate = numberedPath(wanted, n);
-            if (taken.insert(key(candidate)).second) {
+            if (!(avoid && avoid(candidate)) && taken.insert(key(candidate)).second) {
                 break;
             }
         }
@@ -136,6 +140,81 @@ std::u8string pathNameKey(const std::filesystem::path& path) {
     return nameKey(pathKey(path));
 }
 
+/// @brief Finder of the images a new file would change the sidecar name of.
+///
+/// By `sidecarPath` an image shares `<stem>.xmp` with no other image of its stem, except that a
+/// RAW only gives way to another RAW. A new file of the same stem therefore moves the sidecar of
+/// an image that is not a RAW, or of a RAW when the new file is one too. Each folder is listed
+/// once.
+class SidecarMoves {
+public:
+    /// @brief Finds an image whose sidecar name a file at a path would change.
+    /// @param destination Path the file would be written to.
+    /// @return The image, or nothing (also when the destination exists: it is replaced and moves
+    ///         no sidecar name).
+    std::optional<std::filesystem::path> find(const std::filesystem::path& destination) {
+        std::error_code error;
+        if (std::filesystem::symlink_status(destination, error).type() !=
+            std::filesystem::file_type::not_found) {
+            return std::nullopt;
+        }
+        const std::u8string stem = nameKey(destination.stem());
+        const std::u8string name = destination.filename().u8string();
+        const bool newRaw = rawimport::hasRawExtension(destination);
+        for (const Image& image : imagesIn(destination.parent_path())) {
+            if (image.stem == stem && image.name != name && (!image.raw || newRaw)) {
+                return image.path;
+            }
+        }
+        return std::nullopt;
+    }
+
+private:
+    /// @brief An image of a folder.
+    struct Image {
+        std::filesystem::path path; ///< Its path.
+        std::u8string stem;         ///< Its stem, in lower case.
+        std::u8string name;         ///< Its file name, case kept (another case is another file).
+        bool raw = false;           ///< Whether it is a RAW.
+    };
+
+    /// @brief Lists the images of a folder, once per folder.
+    /// @param folder Folder to list; empty is the current one.
+    /// @return The images, none when the folder cannot be read.
+    const std::vector<Image>& imagesIn(const std::filesystem::path& folder) {
+        // Keyed as the file system sees the folder, letter case kept: /out/A and /out/a are
+        // two folders on Linux.
+        const auto [at, fresh] = folders_.try_emplace(pathKey(folder));
+        if (fresh) {
+            std::error_code error;
+            std::filesystem::directory_iterator it(folder.empty() ? "." : folder, error);
+            for (; !error && it != std::filesystem::directory_iterator{}; it.increment(error)) {
+                const std::filesystem::path& path = it->path();
+                const bool raw = rawimport::hasRawExtension(path);
+                if (raw || isOtherImage(path)) {
+                    at->second.push_back(
+                        {path, nameKey(path.stem()), path.filename().u8string(), raw});
+                }
+            }
+        }
+        return at->second;
+    }
+
+    /// @brief Checks whether a path has the extension of a non-RAW image.
+    static bool isOtherImage(const std::filesystem::path& path) {
+        std::u8string extension = lowered(path.extension().u8string());
+        if (!extension.empty()) {
+            extension.erase(0, 1); // The dot.
+        }
+        return std::ranges::any_of(rawimport::otherImageExtensions, [&](std::string_view known) {
+            return std::ranges::equal(
+                extension, known, [](char8_t a, char b) { return a == static_cast<char8_t>(b); });
+        });
+    }
+
+    std::map<std::filesystem::path, std::vector<Image>> folders_; ///< Images by folder key.
+};
+
 } // namespace
 
 std::vector<std::filesystem::path> targetPaths(std::span<const std::filesystem::path> sources,
@@ -148,6 +227,23 @@ std::vector<std::filesystem::path> targetPaths(std::span<const std::filesystem::
     return numberedTargets(sources, folder, format, taken, &nameKey);
 }
 
+std::optional<std::filesystem::path> sidecarMovedBy(const std::filesystem::path& destination) {
+    return SidecarMoves{}.find(destination);
+}
+
+std::filesystem::path suggestedExportPath(const std::filesystem::path& source,
+                                          ImageFileFormat format) {
+    SidecarMoves moves;
+    const std::filesystem::path wanted = suggestedPath(source, format);
+    const std::u8string own = pathNameKey(source);
+    for (int n = 1;; ++n) {
+        std::filesystem::path candidate = numberedPath(wanted, n);
+        if (pathNameKey(candidate) != own && !moves.find(candidate)) {
+            return candidate;
+        }
+    }
+}
+
 std::filesystem::path suggestedPath(const std::filesystem::path& source, ImageFileFormat format) {
     std::filesystem::path name = source.stem();
     name += "." + std::string(suffixOf(format));
@@ -156,6 +252,8 @@ std::filesystem::path suggestedPath(const std::filesystem::path& source, ImageFi
 
 std::vector<PreflightEntry> preflightExports(std::span<const ExportItem> items,
                                              const ExportNaming& naming) {
+    SidecarMoves moves;
+
     // The names of the items that have none of their own.
     std::vector<std::filesystem::path> named(items.size());
     {
@@ -179,8 +277,9 @@ std::vector<PreflightEntry> preflightExports(std::span<const ExportItem> items,
                     taken.insert(pathNameKey(*items[i].destination));
                 }
             }
-            const auto numbered =
-                numberedTargets(inputs, naming.folder, naming.format, taken, &pathNameKey);
+            const auto numbered = numberedTargets(
+                inputs, naming.folder, naming.format, taken, &pathNameKey,
+                [&](const std::filesystem::path& name) { return moves.find(name).has_value(); });
             for (std::size_t k = 0; k < unnamed.size(); ++k) {
                 named[unnamed[k]] = numbered[k];
             }
@@ -218,6 +317,9 @@ std::vector<PreflightEntry> preflightExports(std::span<const ExportItem> items,
             if (std::filesystem::symlink_status(entry.destination, error).type() !=
                 std::filesystem::file_type::not_found) {
                 entry.state = PreflightState::Exists;
+            } else if (const auto image = moves.find(entry.destination)) {
+                entry.state = PreflightState::MovesSidecar;
+                entry.conflict = *image;
             }
         }
         entries.push_back(std::move(entry));

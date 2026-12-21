@@ -3,6 +3,7 @@
 #include <ImageExport.h>
 
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -55,6 +56,27 @@ enum class CollisionPolicy {
 /// @return `<folder of source>/<stem of source>.<suffix>`.
 [[nodiscard]] std::filesystem::path suggestedPath(const std::filesystem::path& source,
                                                   ImageFileFormat format);
+
+/// @brief Finds an image whose sidecar name a new file at a path would change.
+///
+/// The rule ::arraw::preflightExports applies (state MovesSidecar), for a caller that has one
+/// explicit destination, such as a save dialog. Looks at the folder; writes nothing. A destination
+/// that already exists (or cannot be checked) gives nothing, as in preflight, because replacing it
+/// moves no sidecar name.
+/// @param destination Path the file would be written to.
+/// @return The image whose settings the file would detach, or nothing.
+[[nodiscard]] std::optional<std::filesystem::path>
+sidecarMovedBy(const std::filesystem::path& destination);
+
+/// @brief Suggests where to export a photograph so that no other image loses its sidecar.
+///
+/// As ::arraw::suggestedPath, but numbered (`_2`, `_3`, …) past a name that
+/// ::arraw::sidecarMovedBy answers for, and past the photograph itself.
+/// @param source File the photograph was read from.
+/// @param format Format being written.
+/// @return The first of the names that is neither of those.
+[[nodiscard]] std::filesystem::path suggestedExportPath(const std::filesystem::path& source,
+                                                        ImageFileFormat format);
 
 /// @brief Names the files of an export of several photographs into one folder.
 ///

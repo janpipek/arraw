@@ -121,12 +121,22 @@ frame's linear encoding.
 image is not a RAW, or when both are RAWs: the image loses its settings, and a new RAW (a DNG)
 adopts the old `<stem>.xmp`, settings and all. `IMG_1234.dng` beside `IMG_1234.CR3` or beside
 `IMG_1234.JPG`, and a TIFF export `IMG_1234.tif` beside `IMG_1234.jpg`, are such cases; a JPEG
-beside its RAW is not. Preflight treats such a destination as in the way **for every format**
-(this closes the same gap in the existing TIFF, PNG and JPEG exports); under
-`DuplicateNames::Number` it becomes `IMG_1234_2.<ext>`, and under `Refuse` the file fails with
-`DestinationMovesSidecar`. As worded, the rule is wider than `sidecarPath` requires: a JPEG beside
-its RAW is already named `IMG_1234.JPG.xmp`, so a new `IMG_1234.tif` moves nothing. Whether to
-narrow the rule is settled before step D3 (linear-dng-plan.md).
+written beside its RAW is not (a RAW gives way only to another RAW). Preflight treats such a
+destination as in the way **for every format** (this closes the same gap in the existing TIFF, PNG
+and JPEG exports); under `DuplicateNames::Number` an item without a destination becomes
+`IMG_1234_2.<ext>`; an item with an explicit destination keeps its name and fails with
+`DestinationMovesSidecar`. The app's single-photo export suggests a name that passes
+(`suggestedExportPath`) and warns about a typed name that does not (`sidecarMovedBy`); the
+export dialog's "DNG beside its RAW" (L6) uses the same helper.
+The rule has known limits (an orphan `<stem>.xmp`, and files of one batch with explicit
+destinations); see "Known limits" under D3 in `docs/ideas/linear-dng-plan.md`.
+
+**Decision (2026-12-21): the wide rule is kept.** Any same-stem image blocks the name, whether or
+not it has a sidecar, even though `sidecarPath` would not move the sidecar of an image already
+named `<name>.<ext>.xmp`. Reasons: the rule is simple and cannot lose edits, and it needs no
+look at the sidecar files. Consequences: in the CLI, exporting the same shots as JPEG and as TIFF
+or PNG into one folder fails per file; in the app, a batch gets `_2` names; an older `IMG.tif`
+beside a RAW makes the export `IMG_2.jpg`.
 
 ## Alternatives considered
 

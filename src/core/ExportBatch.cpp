@@ -336,6 +336,13 @@ ExportBatchResult runExportBatch(std::span<const ExportItem> items, const Export
                 result.status = ExportStatus::Failed;
                 result.error = entry.destination.string() + " exists already";
             }
+        } else if (entry.state == PreflightState::MovesSidecar) {
+            // Not a collision to overwrite or skip: the other image would lose its settings.
+            result.status = ExportStatus::Failed;
+            result.problem = ExportProblem::DestinationMovesSidecar;
+            result.conflict = entry.conflict;
+            result.error = entry.destination.string() + " would change the sidecar name of " +
+                           entry.conflict.string();
         } else {
             // The file's own channel only reports; the batch is cancelled between files.
             ProgressChannel channel([&](const Progress& report) {

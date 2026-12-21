@@ -449,6 +449,21 @@ TEST_CASE("A RAW exports through the same command", "[cli]") {
     REQUIRE(std::filesystem::file_size(directory.file("linear-32x24-neutral.png")) > 0);
 }
 
+TEST_CASE("An export that would move another image's sidecar fails with the reason", "[cli]") {
+    const test::TempDir directory;
+    const auto jpeg = directory.file("linear-32x24-neutral.jpg");
+    REQUIRE(QImage(8, 8, QImage::Format_RGB888).save(QString::fromStdString(jpeg.string())));
+
+    const auto result = invoke({"export", test::fixture("linear-32x24-neutral.dng").string(), "-o",
+                                directory.path().string(), "--format", "png"});
+
+    REQUIRE(result.code == cli::Failed);
+    REQUIRE_THAT(result.err, ContainsSubstring("would change the sidecar name of"));
+    REQUIRE_THAT(result.err, ContainsSubstring("linear-32x24-neutral.jpg"));
+    REQUIRE_THAT(result.err, ContainsSubstring("export to another folder"));
+    REQUIRE_FALSE(std::filesystem::exists(directory.file("linear-32x24-neutral.png")));
+}
+
 TEST_CASE("Quiet suppresses the per-file report but not errors", "[cli]") {
     const test::TempDir directory;
 
@@ -4328,10 +4343,12 @@ TEST_CASE("An export flag overrides the preset's value and leaves the rest", "[c
     REQUIRE(exportWithPreset(config, output, "Small PNG", {"--resize", "30"}).code == cli::Success);
     REQUIRE(widthOf(output.file("testcard-61x41-srgb8.png")) == 30);
 
-    // The format flag replaces the preset's format; the size stays.
-    REQUIRE(exportWithPreset(config, output, "Small PNG", {"--format", "jpeg"}).code ==
+    // The format flag replaces the preset's format; the size stays. Another folder: a JPEG beside
+    // the PNG of its stem would change that PNG's sidecar name.
+    const test::TempDir jpegOutput;
+    REQUIRE(exportWithPreset(config, jpegOutput, "Small PNG", {"--format", "jpeg"}).code ==
             cli::Success);
-    REQUIRE(widthOf(output.file("testcard-61x41-srgb8.jpg")) == 20);
+    REQUIRE(widthOf(jpegOutput.file("testcard-61x41-srgb8.jpg")) == 20);
 }
 
 TEST_CASE("The --no-allow-upscale flag turns off a preset's enlarging", "[cli][presets]") {
@@ -4368,11 +4385,13 @@ TEST_CASE("A preset's 16 bits become 8 under --format jpeg; --bit-depth 16 with 
     REQUIRE(exportWithPreset(config, output, "Deep").code == cli::Success);
     REQUIRE(std::filesystem::exists(output.file("testcard-61x41-srgb8.tif")));
 
-    REQUIRE(exportWithPreset(config, output, "Deep", {"--format", "jpeg"}).code == cli::Success);
-    REQUIRE(std::filesystem::exists(output.file("testcard-61x41-srgb8.jpg")));
+    const test::TempDir jpegOutput;
+    REQUIRE(exportWithPreset(config, jpegOutput, "Deep", {"--format", "jpeg"}).code ==
+            cli::Success);
+    REQUIRE(std::filesystem::exists(jpegOutput.file("testcard-61x41-srgb8.jpg")));
 
     const auto explicitDepth =
-        exportWithPreset(config, output, "Deep", {"--format", "jpeg", "--bit-depth", "16"});
+        exportWithPreset(config, jpegOutput, "Deep", {"--format", "jpeg", "--bit-depth", "16"});
     REQUIRE(explicitDepth.code == cli::Failed);
 }
 

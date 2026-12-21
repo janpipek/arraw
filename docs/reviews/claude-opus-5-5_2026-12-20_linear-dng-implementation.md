@@ -767,3 +767,299 @@ is destroyed first. The "Rendered without noise reduction" comment is accurate, 
    to 0. This is inherent; no action needed.
 
 Verdict: ready to commit. Finding 1 is a one-line fix; finding 2 needs no action.
+
+## D3 — DNG as an ordinary export; destinations that move a sidecar (round 1)
+
+Scope: `git diff HEAD` plus `tests/fixtures/config/export-presets/v1/dng.json`, checked against
+linear-dng-plan.md (Decisions row "A destination that moves a sidecar", step D3, Review resolution
+finding 4), ADR 064 §6, ADR 062 and plan-steps-2.json. The settings side (`canonical`, `validate`,
+`optionsOf`, the token, the preset fixture) matches the plan. The findings are about the sidecar
+rule.
+
+1. **High: the app's single-photo export now fails when the user accepts the name it suggests.**
+   `MainWindow::exportPhoto` (`MainWindow.cpp:3504`) suggests `suggestedPath(photo, format)`, which
+   is the photo's own folder and stem, and then queues a batch of one with an *explicit*
+   destination. Preflight numbers only unnamed items, so an explicit destination that moves a
+   sidecar always gets `MovesSidecar`, and `runExportBatch` fails it, even under
+   `DuplicateNames::Number` and `CollisionPolicy::Overwrite`. Example: open `IMG_1.jpg`, choose
+   Export as TIFF, keep the suggested `IMG_1.tif`. Before this step it was written. Now it fails
+   with "would change the sidecar name", after the user has already picked the name. L6 will hit
+   the same thing for DNG beside a RAW. The plan only says "numbered under Number", which
+   doesn't cover explicit destinations. The header doc (`ExportBatch.h`, "Under
+   DuplicateNames::Number the name is numbered past such stems") reads as if it does. Options:
+   (a) have the app suggest a name that preflight accepts (`IMG_1_2.tif`) by exposing a
+   "free name" helper over `SidecarMoves`; (b) run preflight before the save dialog and warn there;
+   (c) number explicit destinations too under Number (this changes the meaning of explicit
+   destinations, so probably not). At minimum, the header should say that explicit destinations
+   are never numbered, and a test should cover an explicit destination under Number.
+
+2. **Medium (decision still open, and the implementation picked a side): the rule protects images
+   that have no settings to lose.** The plan (line 382) and ADR 064 §6 say the narrowing question
+   is "settled by the architect before D3". No decision is recorded. The code documents the wide
+   rule as a known widening. In practice the rule is even wider than the documented
+   `IMG.JPG.xmp` case: it also fires when the same-stem image has no sidecar at all, so nothing
+   would be detached. That is why `test_Cli.cpp` had to move two existing tests into a second
+   folder. A common workflow, exporting the same shots as JPEG and as PNG/TIFF into one delivery
+   folder, now fails per file in the CLI (Refuse) and is silently numbered in the app (`_2`
+   names). A RAW folder that already holds an older `IMG.tif` export now gets `IMG_2.jpg` for a
+   plain JPEG export, although "a JPEG beside its RAW is not in the way". Suggested narrowing,
+   which follows `sidecarPath` exactly: a destination is in the way only if the image's *current*
+   `sidecarPath(image)` exists and would change, or if the new file is a RAW and an orphaned or
+   other image's `<stem>.xmp` exists for it to adopt. This also settles the architect's
+   `IMG.JPG.xmp` note. It needs the architect or user to choose; ask before changing it.
+
+3. **Low: the folder cache folds letter case on case-sensitive file systems.**
+   `SidecarMoves::imagesIn` keys `folders_` by `nameKey(pathKey(folder))`, which lower-cases the
+   whole path. On Linux, `/out/A` and `/out/a` are different folders but share one listing, so a
+   batch with explicit destinations in both gets the wrong verdict for the second (a false
+   `MovesSidecar`, or a missed one). Key by `pathKey(folder)` (already canonical) without
+   lower-casing.
+
+4. **Low (tests): the DNG export is tested only with metadata off.** The step's goal includes
+   "exportPhoto passes the photograph's EXIF source and baselineExposure 0". `dngSpec` sets
+   `spec.metadata = std::nullopt`, so `dngCameraOf` returns an empty camera, and no test checks
+   that a batch DNG carries the source's Make/Model/UniqueCameraModel, its EXIF, or
+   `BaselineExposure` 0 in the file. The settings test checks only `options.baselineExposure`.
+   Add one batch case with the default metadata selection that reads these back.
+
+5. **Low (tests): the sidecar assertions are weak.**
+   - "A DNG beside a RAW of the same stem…": `IMG_1.CR2` has no sidecar, so
+     `sidecarPath(beside) == before` would also hold for a few wrong implementations. The test
+     also doesn't check the half of the rule that matters most for DNG, that the new RAW does not
+     adopt `IMG_1.xmp`. Write `IMG_1.xmp` by hand, then assert it is still the CR2's sidecar and
+     that `sidecarPath(IMG_1_2.dng)` is not it.
+   - "A TIFF export of a JPEG beside it is numbered" checks the name but not the JPEG's sidecar
+     (give it a rating, as the DNG/JPEG case does).
+   - Nothing covers an explicit destination (see 1), or two RAWs (a `.dng` export beside an
+     existing `.dng` of another case, `img_1.DNG`).
+
+6. **Nit: the extension list is duplicated.** `otherImageExtensions` in `ExportNaming.cpp` copies
+   `otherExtensions` in `Sidecar.cpp` "as `sidecarPath` knows them". If one changes without the
+   other, the rule silently diverges from `sidecarPath`. Move the list to one private header (for
+   example next to `rawimport::openedRawExtensions`) and use it in both places.
+
+7. **Nit (style): Doxygen briefs.** `class SidecarMoves` has a verb brief ("Finds the images…").
+   CLAUDE.md asks for a noun form for classes, for example "/// @brief The images of a destination's
+   folder whose sidecar name a new file would change.". `imagesIn` and `folders_` have no brief.
+   The `canonical` comment in `ExportSettings.h` now breaks its last sentence as "…have one" / "///
+   canonical form."; reflow it.
+
+8. **Nit: files outside the step's list.** `src/cli/ExportCommand.cpp` (the new
+   `DestinationMovesSidecar` wording, needed for `-Wswitch`) and `tests/test_Cli.cpp` (two tests
+   moved to a second folder because of finding 2) are not in D3's file list. Both are justified,
+   but the `test_Cli.cpp` edits change behaviour users can see and belong in the decision for
+   finding 2. The new CLI wording has no test.
+
+Not findings: case-insensitive stem matching is wider than `sidecarPath` (which probes exact lower
+and upper case only). The plan asks for this, and it is harmless. `Exists` takes precedence over
+`MovesSidecar`, which is right: an existing same-stem file has already moved the name. There are no
+threading or lifetime concerns: `SidecarMoves` is local to one preflight call. `ExportPresetsJson.cpp`
+needed no change, because `"dng"` goes through `parseImageFileFormat`.
+
+Verdict: not ready. Fix 1, or at least document it and add a test. Get a decision on 2 before
+L5/L6 build on it. 3 to 5 are small.
+
+## D3 — DNG as an ordinary export; destinations that move a sidecar (round 1)
+
+Second pass over the same uncommitted diff, after the fixes for the section above. Checked against
+linear-dng-plan.md (Decisions, D3 as settled on 2026-12-21, Review resolution 4), ADR 064 §6,
+ADR 062 and plan-steps-2.json. Earlier findings: 1 is fixed by `suggestedExportPath` and
+`sidecarMovedBy` plus the dialog loop, and the header now says that explicit destinations are not
+numbered. 2 was decided by the user (wide rule, ADR 064 §6). 3 is fixed (`pathKey`, case kept).
+4 is fixed by the Make/Model/FNumber/BaselineExposure test. 5 is fixed (a rating on the CR2's
+sidecar, the TIFF/JPEG rating, an explicit destination, a case-only RAW). 6 is fixed
+(`rawimport::otherImageExtensions`, shared with `sidecarPath`). 7 is fixed. 8 has a CLI test now.
+Settings, token, preset fixture and `NeedsRaw` match the plan.
+
+1. **Medium: the single-photo dialog refuses to replace an existing file, which the core
+   allows.** `MainWindow.cpp:3521` calls `sidecarMovedBy(path)` whether or not `path` exists.
+   `preflightExports` checks `Exists` first and reports `MovesSidecar` only for a file that is not
+   there (an existing same-stem file has already moved the name, so replacing it moves nothing).
+   Example: `out/IMG_1.jpg` and `out/IMG_1.tif` both exist. The user exports the photo again as
+   TIFF to `out/IMG_1.tif`. Qt's dialog asks to replace it, the user agrees, and the new warning
+   then allows only "Choose Another Name" or Cancel. Before D3 this worked. The batch of one it
+   would queue (explicit destination, `CollisionPolicy::Overwrite`) would also succeed. Fix:
+   return nothing from `sidecarMovedBy` when the destination exists (as `symlink_status` sees it),
+   and document that. Alternatively, skip the call in the dialog when the file exists. Add a case
+   to "The helpers over the sidecar rule answer for one name".
+
+2. **Low: after the warning, the re-suggested name drops the name the user typed.**
+   `MainWindow.cpp:3537` suggests `suggestedExportPath(path.parent_path() / photo.path().filename())`.
+   Someone who typed `Holiday.tif` (blocked by `Holiday.jpg`) is offered `IMG_1.tif`/`IMG_1_2.tif`
+   instead of `Holiday_2.tif`. `suggestedExportPath(path, settings.format)` keeps their stem and
+   folder, and it skips `path` itself.
+
+3. **Low: the last-folder suggestion skips a name that only looks like the photograph.**
+   `suggestedExportPath(lastFolder / photo.path().filename(), …)` treats
+   `lastFolder/<photo name>` as the photograph itself. Re-exporting `IMG_1.jpg` as JPEG into a
+   folder that already holds an earlier export `IMG_1.jpg` therefore suggests `IMG_1_2.jpg`. Before,
+   it suggested replacing `IMG_1.jpg`, and Qt's replace prompt applied. This is harmless but a
+   behaviour change. Options: take the "own" path as a separate argument, or compare with
+   `isSameFile` against the real photograph.
+
+4. **Low (tests): the new dialog loop is untested and has no test seam.** `exportPhotoImpl` calls
+   `QFileDialog::getSaveFileName` and a modal `QMessageBox` directly. `ExportPrompts` covers only
+   `exportShots`. Findings 1 to 3 live in that loop. A small `saveName` prompt (path in, path or
+   cancel out) would make it testable. The core helpers are tested.
+
+5. **Low (plan gap, not this step's promise): an orphaned `<stem>.xmp` is adopted.** The rule
+   looks only at images. A new file whose stem matches a sidecar with no image (for example, the
+   RAW was deleted in another tool and its `IMG_1.xmp` kept) opens with that sidecar's edits, on
+   top of the edits already baked into a DNG or TIFF. ADR 064 §6 mentions adoption only as a
+   consequence of an image's sidecar moving. Either document the gap or treat an existing
+   `<stem>.xmp`/`.XMP` as in the way too. Ask before widening the rule again.
+
+6. **Low: the rule ignores files written earlier in the same batch.** `SidecarMoves` lists each
+   folder once, at preflight. Two explicit destinations `out/IMG_1.jpg` and `out/IMG_1.tif` in one
+   batch both pass, and the second moves the first's (future) sidecar name. Numbered names of one
+   format never collide by stem, so today only explicit-destination batches (later the hook's
+   results, L6) can do this. Fix: feed accepted destinations back into `SidecarMoves` (add them to
+   the folder's list), or document the limit.
+
+7. **Nit (efficiency): `SidecarMoves::find` scans the whole folder for each candidate.** Numbering
+   calls it once per candidate name, so the cost is items × images × tries. That is fine for
+   normal folders. An index from stem key to images (for example a `std::multimap`) would make it
+   O(log n) if large folders show up.
+
+8. **Nit: placement of `otherImageExtensions`.** A list of non-RAW formats in `RawImport.h` under
+   `rawimport::` is a slightly odd home. The brief explains why, so leaving it is fine.
+
+Not findings: `Exists` before `MovesSidecar` in preflight and in `runExportBatch` is right.
+`MovesSidecar` fails whatever `CollisionPolicy` says, which is right. The app batch numbers past
+moved names, so it never sees `MovesSidecar`, and needs no new case. `optionsOf`'s extra
+`format == Tiff` guard is redundant after `canonical`, but cheap. No threading or lifetime issues.
+Include groups and quoting follow CLAUDE.md.
+
+Verdict: ready once 1 is fixed. 2 and 3 are small and sit in the same loop. 5 and 6 are for the
+plan.
+
+## D3 — DNG as an ordinary export; destinations that move a sidecar (round 2)
+
+Third pass over the same uncommitted diff (the section above is the second pass, although its
+heading also says "round 1"). Checked against linear-dng-plan.md (Decisions, D3 as settled on
+2026-12-21), ADR 064 §6, ADR 062 and plan-steps-2.json. Earlier findings: 1 is fixed.
+`sidecarMovedBy` returns nothing for a destination that `symlink_status` finds, which is documented
+in `ExportNaming.h` and tested ("An existing destination is replaced…"). 2 is fixed: the dialog
+suggests `suggestedExportPath(path, …)`, so a typed `Holiday.tif` becomes `Holiday_2.tif`. 3, 4, 5
+and 6 are still open (see below). Settings, token, preset fixture, `NeedsRaw`, EXIF/Make/Model and
+`BaselineExposure` 0 match the step and are tested.
+
+1. **Low: numbering and `suggestedExportPath` skip an existing name that preflight would let
+   through as `Exists`.** The `avoid` callback in `preflightExports` (`ExportNaming.cpp:276`) and
+   the loop in `suggestedExportPath` (`ExportNaming.cpp:388`) call `SidecarMoves::find` without the
+   existence check that `sidecarMovedBy` and the explicit-destination path have. Example: a delivery
+   folder written before D3 holds `IMG_1.jpg` and `IMG_1.tif`. A TIFF batch into it under Number
+   with "Replace all" does not replace `IMG_1.tif`; it writes a new `IMG_1_2.tif`. The single-photo
+   dialog likewise suggests `IMG_1_2.tif`, although `sidecarMovedBy(IMG_1.tif)` accepts that name.
+   This loses no edits, and later runs are stable (`IMG_1_2.tif` is then `Exists`). It does make the
+   two halves of the rule disagree, and the `suggestedExportPath` brief ("past a name that
+   `sidecarMovedBy` answers for") is not quite what the code does. Fix: put the `not_found` check
+   inside `SidecarMoves::find`, or in one private helper used by all three callers.
+
+2. **Low (carried over from round 1 of this pass, finding 3): the last-folder suggestion still
+   treats `lastFolder/<photo name>` as the photograph.** `MainWindow.cpp:3509` passes
+   `lastFolder / photo.path().filename()` as the source, so `suggestedExportPath` skips that name as
+   "own". Re-exporting `IMG_1.jpg` as JPEG into a folder holding an earlier `IMG_1.jpg` export
+   suggests `IMG_1_2.jpg`. Before D3 it suggested replacing the earlier export. This is harmless.
+   Fix: pass the folder and the photograph separately, or compare with `isSameFile` against
+   `photo.path()`.
+
+3. **Low (tests, carried over): the single-photo dialog loop has no test seam.**
+   `exportPhotoImpl` still calls `QFileDialog::getSaveFileName` and a modal `QMessageBox` directly.
+   The warn-and-resuggest loop, and findings 1 and 2, are reachable only by hand. A `saveName`
+   prompt in `ExportPrompts`, like `existing`, would make it testable.
+
+4. **Low (plan, carried over, not documented yet): an orphaned `<stem>.xmp` is adopted, and the
+   rule ignores files written earlier in the same batch.** Neither gap appears in ADR 064 §6 or in
+   the D3 note. Either record them as known limits there or fix them. Only explicit-destination
+   batches (L6, the hook's results) can hit the second one. Ask before widening the rule.
+
+5. **Nit: the helper test is in the wrong file.** "The helpers over the sidecar rule answer for one
+   name" is tagged `[export][naming]` and tests `ExportNaming.h` functions, but it lives in
+   `test_ExportBatch.cpp`. `tests/test_ExportNaming.cpp` exists. Move it there, together with
+   `writeJpeg`/`touch`, or a shared fixture.
+
+6. **Nit: same-batch cost, carried over.** `SidecarMoves::find` still scans the whole folder for
+   each numbering candidate. This is fine at today's sizes.
+
+Not findings: `Exists` > `MovesSidecar` in preflight and in `runExportBatch`, and `MovesSidecar`
+failing whatever `CollisionPolicy` says, are both right. The app batch numbers past moved names, so
+its preflight switch needs no new case. The CLI always uses Refuse, so "export to another folder" is
+the right advice, and `--overwrite` still replaces an existing same-stem file (`Exists` wins). The
+`otherImageExtensions` move keeps `sidecarPath` and the rule on one list. `numberedTargets`'s
+`std::function` parameter is a small addition, not over-engineering. Includes, Doxygen briefs
+(noun for `SidecarMoves`, verbs for functions) and the `arraw` namespace follow CLAUDE.md. There are
+no threading or lifetime issues: `SidecarMoves` lives inside one call, and the dialog runs on the
+GUI thread before the batch is queued.
+
+Verdict: ready to commit. Finding 1 is a small fix worth doing now. 2 and 3 can wait for L6, which
+reuses this loop. 4 is a docs line.
+
+## D3 — DNG as an ordinary export; destinations that move a sidecar (round 3)
+
+Fourth pass over the same uncommitted diff. Checked against linear-dng-plan.md (Decisions, D3 as
+settled on 2026-12-21, "Known limits", Review resolution 4), ADR 064 §6, ADR 062 and
+plan-steps-2.json. Earlier findings from round 2: 1 is fixed. `SidecarMoves::find` now does the
+`symlink_status` check itself, so numbering, `suggestedExportPath` and `sidecarMovedBy` agree with
+preflight's `Exists`. 4 is fixed, because the orphan `<stem>.xmp`, the same-batch limit and the
+existing-destination case are now listed under "Known limits" in D3 and referenced from ADR 064
+§6. 2, 3 and 5 are still open (see below). The settings (`canonical`, `validate`, `optionsOf`), the
+`dng` token, the frozen `dng.json` fixture and its `[versions]` check, `NeedsRaw`, EXIF and
+Make/Model, and `BaselineExposure` 0 all match the step, and all eight test names from the plan
+exist. Moving `otherImageExtensions` into `RawImport.h` is a pure refactor of `sidecarPath`
+(`replace_extension` adds the dot).
+
+1. **Low (portability, tests): "A DNG beside a RAW whose extension differs only in case is
+   numbered" only holds on case-sensitive file systems.** On Windows and on a default macOS volume,
+   `IMG_1.dng` and the planted `IMG_1.Dng` are the same file. `SidecarMoves::find` sees that the
+   destination exists and returns nothing. Numbering then picks `IMG_1.dng`, and the batch (default
+   collision policy) reports it as an existing file instead of writing `IMG_1_2.dng`. The test will
+   fail there. Windows is a stated target. Fix: guard the case with a case-sensitivity probe of the
+   temp dir (or tag it `[linux]`), or assert the `Exists` outcome where the file system folds case.
+   The code is right; only the expectation is platform-specific.
+
+2. **Low (carried over from round 2, finding 2): the last-folder suggestion still treats
+   `lastFolder/<photo name>` as the photograph.** `MainWindow.cpp:3509` passes
+   `lastFolder / photo.path().filename()` as the source. Re-exporting `IMG_1.jpg` as JPEG into a
+   folder that holds an earlier `IMG_1.jpg` export therefore suggests `IMG_1_2.jpg` instead of
+   offering to replace it, as it did before D3. This is harmless. Fix: give `suggestedExportPath`
+   the folder and the photograph as separate arguments, or compare with `isSameFile` against
+   `photo.path()`.
+
+3. **Low (timing-dependent outcome across queued app jobs).** The app names a batch on the GUI
+   thread (`MainWindow.cpp:3713`, `DuplicateNames::Number`) and queues the items with explicit
+   destinations. The worker preflights them again when the job runs. Example: queue a JPEG batch
+   and then, before it finishes, a TIFF batch into the same folder. The TIFF job was named
+   `IMG_1.tif` while `IMG_1.jpg` did not exist yet. When it runs, `IMG_1.jpg` is there, so every file
+   fails with `DestinationMovesSidecar`. Had the user waited, the same action would have produced
+   `IMG_1_2.tif`. No edits are lost, which is the rule's purpose, but the result depends on timing.
+   Options: (a) document it next to the same-batch limit in "Known limits"; (b) let the worker
+   renumber an item whose explicit destination was app-named (needs a flag on `ExportItem`, so
+   probably not worth it now); (c) leave it.
+
+4. **Low (tests, carried over): the single-photo dialog loop has no test seam.** `exportPhotoImpl`
+   still calls `QFileDialog::getSaveFileName` and a modal `QMessageBox` directly. A `saveName`
+   prompt in `ExportPrompts` would cover the warn-and-resuggest loop and finding 2. L6 reuses this
+   loop, so it is a natural place to add one.
+
+5. **Nit (carried over): the helper test is in the wrong file.** "The helpers over the sidecar rule
+   answer for one name" and "An existing same-stem file is a collision, not a numbered name" test
+   `ExportNaming.h` functions and are tagged `[export][naming]`, but they live in
+   `test_ExportBatch.cpp`, not `tests/test_ExportNaming.cpp`.
+
+6. **Nit: a directory listing on the GUI thread.** `preflightExports` and `suggestedExportPath` now
+   list the destination folder once (cached per call) on the GUI thread. Before D3 they ran only
+   per-item `symlink_status`. This is fine for local folders, but it may cause a short stall on a
+   large network share. No action is needed unless it shows up.
+
+Not findings: `Exists` > `MovesSidecar` in preflight and in `runExportBatch` is right, and
+`MovesSidecar` failing whatever `CollisionPolicy` says is right. An error from `symlink_status`
+counts as existing, as preflight already does. `dngCameraOf` falls back to a non-empty
+`UniqueCameraModel` when capture metadata is off. `BaselineExposure` is read back as `float`, which
+matches libtiff 4.7's field type (D1's −1.5/2.25 cases prove it). The CLI wording matches the
+pattern of the other conflict messages. Include groups and quoting, Doxygen briefs and the `arraw`
+namespace follow CLAUDE.md. There are no threading or lifetime issues: `SidecarMoves` lives inside
+one call. The `std::function` parameter on `numberedTargets` is proportionate.
+
+Verdict: ready to commit. Fix 1 before Windows/macOS CI runs the suite. 2 to 4 can go with L6. 5 and
+6 are optional.

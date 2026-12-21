@@ -58,11 +58,13 @@ struct ExportItem {
 
 /// @brief What stands in the way of writing a destination.
 enum class PreflightState {
-    Ready,     ///< Nothing; the file can be written.
-    Exists,    ///< A file is there already; a dangling link, or a path that cannot be
-               ///< checked, counts as existing.
-    IsInput,   ///< The destination is an input or a companion of the batch.
-    Duplicate, ///< An earlier item of the batch has the same destination.
+    Ready,        ///< Nothing; the file can be written.
+    Exists,       ///< A file is there already; a dangling link, or a path that cannot be
+                  ///< checked, counts as existing.
+    IsInput,      ///< The destination is an input or a companion of the batch.
+    Duplicate,    ///< An earlier item of the batch has the same destination.
+    MovesSidecar, ///< Nothing is there, but an image of the same stem is: the new file would
+                  ///< change that image's sidecar name, and with it the settings it is read with.
 };
 
 /// @brief What preflight found for one item.
@@ -74,11 +76,11 @@ struct PreflightEntry {
     std::filesystem::path destination;
 
     /// @brief What stands in the way, which of the states first applies in the order
-    ///        IsInput, Duplicate, Exists.
+    ///        IsInput, Duplicate, Exists, MovesSidecar.
     PreflightState state = PreflightState::Ready;
 
     /// @brief The file in the way: the input or companion for IsInput, the earlier item's input
-    ///        for Duplicate; empty otherwise.
+    ///        for Duplicate, the image whose sidecar would move for MovesSidecar; empty otherwise.
     std::filesystem::path conflict;
 };
 
@@ -90,7 +92,19 @@ struct PreflightEntry {
 /// of the batch, by ASCII letter case on a case-insensitive file system, against the earlier
 /// destinations, and against the file system. Earlier destinations are compared normalised and
 /// by ASCII letter case, on every OS, as numbering does: preflight cannot ask the file system
-/// about a file that has not been written yet. Writes nothing.
+/// about a file that has not been written yet.
+///
+/// A destination also stands in the way, for every format, when it would change the sidecar name
+/// (::arraw::sidecarPath) of an image in its folder: a file of the same stem (ASCII letter case
+/// ignored) and another name changes the sidecar of an image that is not a RAW, and of a RAW when
+/// the new file is a RAW (a DNG) too. That image then loses its settings, and a new RAW adopts the
+/// image's `<stem>.xmp`. A JPEG beside its RAW is not in the way, but any other same-stem image
+/// is, whether or not it has a sidecar. Under DuplicateNames::Number the name of an item without
+/// a destination is numbered past such stems; the numbering does not apply to an item with an
+/// explicit destination, which keeps its name, gets the state MovesSidecar, and fails in the
+/// batch (a caller that asks for one name checks it with ::arraw::sidecarMovedBy). The rule is
+/// wider than `sidecarPath` on purpose: it is simple and never loses edits, and it ignores that
+/// the image may already be named `<name>.<ext>.xmp`. Writes nothing.
 /// @param items Photographs to export.
 /// @param naming How to name the items that have no destination.
 /// @return One entry per item, in order.
@@ -166,6 +180,8 @@ enum class ExportProblem {
     SnapshotMissing,           ///< The snapshot asked for is not in the sidecar.
     MetadataUnwritable,        ///< The metadata could not be written into the file.
     NeedsRaw,                  ///< A linear export of a photograph that is not a RAW.
+    DestinationMovesSidecar,   ///< The destination would change the sidecar name of an image of
+                               ///< the same stem, which would lose its settings.
     Other,                     ///< Anything else; see ::arraw::ExportFileResult::error.
 };
 

@@ -37,17 +37,18 @@ struct ExportSettings {
 /// @brief Drops what the format and size do not use.
 ///
 /// Width, height and enlarging are 0/false when not resizing, and 16 bits is off for JPEG, which
-/// has only 8. Linear applies to TIFF only (for JPEG and PNG it is dropped, and the file is a
-/// developed one); a linear export has no sharpening, the placeholder sRGB encoding, and 16 bits
-/// unless float, which only a linear TIFF keeps. Two settings that export alike have one
-/// canonical form.
+/// has only 8. Linear applies to TIFF and DNG (for JPEG and PNG it is dropped, and the file is a
+/// developed one); a DNG is always linear, without float samples. A linear export has no
+/// sharpening, the placeholder sRGB encoding, and 16 bits unless float, which only a linear TIFF
+/// keeps. Two settings that export alike have one canonical form.
 /// @param settings What the user chose.
 [[nodiscard]] ExportSettings canonical(ExportSettings settings);
 
 /// @brief Checks that settings can be exported.
 ///
 /// Quality and sharpening are 0 to 100; the encoding is an output one; a box, when resizing, is 1
-/// to 99999 on each side; linear needs TIFF, and float needs linear.
+/// to 99999 on each side; linear needs TIFF or DNG, a DNG needs linear and no float, and float
+/// needs linear.
 /// @param settings What the user chose.
 /// @throws std::invalid_argument naming the field that is out of range.
 void validate(const ExportSettings& settings);

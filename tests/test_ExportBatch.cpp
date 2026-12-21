@@ -10,6 +10,7 @@
 #include <Diagnostics.h>
 #include <EditSession.h>
 #include <ExportBatch.h>
+#include <ExportNaming.h>
 #include <ImageExport.h>
 #include <ImageImport.h>
 #include <LensResolution.h>
@@ -25,6 +26,7 @@
 #include <QString>
 
 #include <catch2/catch_test_macros.hpp>
+#include <exiv2/exiv2.hpp>
 
 #include <algorithm>
 #include <filesystem>
@@ -1017,4 +1019,298 @@ TEST_CASE("A batch exports a RAW as a float linear TIFF", "[export][batch][linea
     REQUIRE(TIFFGetField(tiff.get(), TIFFTAG_SAMPLEFORMAT, &format) == 1);
     CHECK(bits == 32);
     CHECK(format == SAMPLEFORMAT_IEEEFP);
+}
+
+namespace {
+
+/// @brief A spec writing linear DNGs into a folder.
+ExportSpec dngSpec(const fs::path& folder, DuplicateNames duplicates = DuplicateNames::Number) {
+    ExportSpec spec = exportSpecOf(canonical({.format = ImageFileFormat::Dng}));
+    spec.metadata = std::nullopt;
+    spec.naming.folder = folder;
+    spec.naming.duplicates = duplicates;
+    return spec;
+}
+
+/// @brief Writes a small JPEG.
+void writeJpeg(const fs::path& path) {
+    REQUIRE(QImage(8, 8, QImage::Format_RGB888).save(QString::fromStdString(path.string())));
+}
+
+/// @brief Writes a file with nothing of interest in it.
+void touch(const fs::path& path) {
+    std::ofstream(path, std::ios::binary) << "x";
+}
+
+} // namespace
+
+TEST_CASE("A RAW exports as a linear DNG that arraw opens", "[export][batch][linear][dng]") {
+    const Shoot shoot;
+    const test::TempDir out;
+    const fs::path raw = shoot.photo("IMG_1.dng");
+    const ExportSpec spec = dngSpec(out.path());
+    CHECK(spec.options.format == ImageFileFormat::Dng);
+    CHECK(spec.options.bitDepth == 16);
+    CHECK(spec.request.rendering == Rendering::LinearCamera);
+
+    Renderer renderer = cpuRenderer();
+    const ExportBatchResult batch =
+        runExportBatch(std::vector<ExportItem>{Shoot::item(raw)}, spec, renderer);
+    REQUIRE(batch.files.size() == 1);
+    REQUIRE(batch.files[0].status == ExportStatus::Written);
+    CHECK(batch.files[0].destination == out.path() / "IMG_1.dng");
+
+    const ImageBuffer opened = loadImage(batch.files[0].destination);
+    CHECK(std::holds_alternative<CameraNative>(opened.encoding()));
+    CHECK(opened.size().width == 32);
+    CHECK(opened.size().height == 24);
+}
+
+TEST_CASE("A DNG beside a RAW of the same stem is numbered, and the RAW's sidecar name stays",
+          "[export][batch][dng]") {
+    const Shoot shoot;
+    const test::TempDir out;
+    const fs::path raw = shoot.photo("IMG_1.dng");
+    const fs::path beside = out.file("IMG_1.CR2");
+    fs::copy_file(test::fixture("linear-32x24-neutral.dng"), beside);
+    {
+        EditSession session(openDocument(beside));
+        session.setMarks({.rating = 3});
+    }
+    const fs::path before = sidecarPath(beside);
+    REQUIRE(before == out.file("IMG_1.xmp"));
+    REQUIRE(fs::exists(before));
+
+    Renderer renderer = cpuRenderer();
+    const ExportBatchResult batch =
+        runExportBatch(std::vector<ExportItem>{Shoot::item(raw)}, dngSpec(out.path()), renderer);
+    REQUIRE(batch.files.size() == 1);
+    CHECK(batch.files[0].status == ExportStatus::Written);
+    CHECK(batch.files[0].destination == out.path() / "IMG_1_2.dng");
+    CHECK(sidecarPath(beside) == before);
+    CHECK(openDocument(beside).photo.marks().rating == 3);
+    // The new DNG does not adopt the RAW's sidecar: it has its own name.
+    CHECK(sidecarPath(batch.files[0].destination) != before);
+    CHECK(openDocument(batch.files[0].destination).photo.marks().rating == 0);
+    CHECK_FALSE(fs::exists(out.path() / "IMG_1.dng"));
+}
+
+TEST_CASE("A DNG beside a JPEG of the same stem is numbered, and the JPEG keeps its settings",
+          "[export][batch][dng]") {
+    const Shoot shoot;
+    const test::TempDir out;
+    const fs::path raw = shoot.photo("IMG_1.dng");
+    const fs::path jpeg = out.file("IMG_1.jpg");
+    writeJpeg(jpeg);
+    {
+        EditSession session(openDocument(jpeg));
+        session.setMarks({.rating = 4});
+    }
+    const fs::path before = sidecarPath(jpeg);
+    REQUIRE(fs::exists(before));
+
+    Renderer renderer = cpuRenderer();
+    const ExportBatchResult batch =
+        runExportBatch(std::vector<ExportItem>{Shoot::item(raw)}, dngSpec(out.path()), renderer);
+    REQUIRE(batch.files.size() == 1);
+    CHECK(batch.files[0].status == ExportStatus::Written);
+    CHECK(batch.files[0].destination == out.path() / "IMG_1_2.dng");
+    CHECK(sidecarPath(jpeg) == before);
+    const auto contents = readSidecar(jpeg);
+    REQUIRE(contents);
+    CHECK(openDocument(jpeg).photo.marks().rating == 4);
+}
+
+TEST_CASE("A TIFF export of a JPEG beside it is numbered", "[export][batch][dng]") {
+    const Shoot shoot;
+    const fs::path jpeg = shoot.directory.file("IMG_1.jpg");
+    writeJpeg(jpeg);
+    {
+        EditSession session(openDocument(jpeg));
+        session.setMarks({.rating = 2});
+    }
+    const fs::path before = sidecarPath(jpeg);
+    ExportSpec spec = exportSpecOf(canonical({.format = ImageFileFormat::Tiff}));
+    spec.metadata = std::nullopt;
+
+    Renderer renderer = cpuRenderer();
+    const ExportBatchResult batch =
+        runExportBatch(std::vector<ExportItem>{Shoot::item(jpeg)}, spec, renderer);
+    REQUIRE(batch.files.size() == 1);
+    CHECK(batch.files[0].status == ExportStatus::Written);
+    CHECK(batch.files[0].destination == shoot.directory.path() / "IMG_1_2.tif");
+    CHECK(fs::exists(batch.files[0].destination));
+    CHECK(sidecarPath(jpeg) == before);
+    CHECK(openDocument(jpeg).photo.marks().rating == 2);
+}
+
+TEST_CASE("A JPEG export beside its RAW keeps the plain name", "[export][batch][dng]") {
+    const Shoot shoot;
+    const fs::path raw = shoot.photo("IMG_1.dng");
+    ExportSpec spec = exportSpecOf(canonical({.format = ImageFileFormat::Jpeg}));
+    spec.metadata = std::nullopt;
+
+    Renderer renderer = cpuRenderer();
+    const ExportBatchResult batch =
+        runExportBatch(std::vector<ExportItem>{Shoot::item(raw)}, spec, renderer);
+    REQUIRE(batch.files.size() == 1);
+    CHECK(batch.files[0].status == ExportStatus::Written);
+    CHECK(batch.files[0].destination == shoot.directory.path() / "IMG_1.jpg");
+}
+
+TEST_CASE("Under Refuse, a destination that moves a sidecar fails with DestinationMovesSidecar",
+          "[export][batch][dng]") {
+    const Shoot shoot;
+    const test::TempDir out;
+    const fs::path raw = shoot.photo("IMG_1.dng");
+    const fs::path jpeg = out.file("img_1.JPG");
+    writeJpeg(jpeg);
+    const ExportSpec spec = dngSpec(out.path(), DuplicateNames::Refuse);
+
+    const std::vector<ExportItem> items{Shoot::item(raw)};
+    const auto preflight = preflightExports(items, spec.naming);
+    REQUIRE(preflight.size() == 1);
+    CHECK(preflight[0].state == PreflightState::MovesSidecar);
+    CHECK(preflight[0].conflict.filename() == "img_1.JPG");
+
+    Renderer renderer = cpuRenderer();
+    const ExportBatchResult batch = runExportBatch(items, spec, renderer);
+    REQUIRE(batch.files.size() == 1);
+    CHECK(batch.files[0].status == ExportStatus::Failed);
+    CHECK(batch.files[0].problem == ExportProblem::DestinationMovesSidecar);
+    CHECK(batch.files[0].conflict == preflight[0].conflict);
+    CHECK_FALSE(fs::exists(out.path() / "IMG_1.dng"));
+}
+
+TEST_CASE("A JPEG source fails a DNG export with NeedsRaw", "[export][batch][dng]") {
+    const Shoot shoot;
+    const test::TempDir out;
+    const fs::path jpeg = shoot.directory.file("plain.jpg");
+    writeJpeg(jpeg);
+
+    Renderer renderer = cpuRenderer();
+    const ExportBatchResult batch =
+        runExportBatch(std::vector<ExportItem>{Shoot::item(jpeg)}, dngSpec(out.path()), renderer);
+    REQUIRE(batch.files.size() == 1);
+    CHECK(batch.files[0].status == ExportStatus::Failed);
+    CHECK(batch.files[0].problem == ExportProblem::NeedsRaw);
+    CHECK(filesIn(out.path()) == 0);
+}
+
+TEST_CASE("An explicit destination that moves a sidecar fails and is never renumbered",
+          "[export][batch][dng]") {
+    const Shoot shoot;
+    const test::TempDir out;
+    const fs::path jpeg = out.file("IMG_1.jpg");
+    writeJpeg(jpeg);
+    const fs::path destination = out.file("IMG_1.tif");
+    ExportSpec spec = exportSpecOf(canonical({.format = ImageFileFormat::Tiff}));
+    spec.metadata = std::nullopt;
+    spec.collisions = CollisionPolicy::Overwrite;
+    const fs::path raw = shoot.photo("IMG_1.dng");
+    ExportItem item = Shoot::item(raw);
+    item.destination = destination;
+
+    const std::vector<ExportItem> items{item};
+    const auto preflight = preflightExports(items, spec.naming);
+    REQUIRE(preflight.size() == 1);
+    CHECK(preflight[0].destination == destination);
+    CHECK(preflight[0].state == PreflightState::MovesSidecar);
+    CHECK(preflight[0].conflict == jpeg);
+
+    Renderer renderer = cpuRenderer();
+    const ExportBatchResult batch = runExportBatch(items, spec, renderer);
+    REQUIRE(batch.files.size() == 1);
+    CHECK(batch.files[0].status == ExportStatus::Failed);
+    CHECK(batch.files[0].problem == ExportProblem::DestinationMovesSidecar);
+    CHECK_FALSE(fs::exists(destination));
+    CHECK_FALSE(fs::exists(out.file("IMG_1_2.tif")));
+}
+
+TEST_CASE("The helpers over the sidecar rule answer for one name", "[export][naming]") {
+    const test::TempDir folder;
+    const fs::path jpeg = folder.file("IMG_1.jpg");
+    writeJpeg(jpeg);
+    CHECK(sidecarMovedBy(folder.file("IMG_1.tif")) == jpeg);
+    CHECK_FALSE(sidecarMovedBy(folder.file("IMG_1.jpg")));
+    CHECK_FALSE(sidecarMovedBy(folder.file("IMG_2.tif")));
+    CHECK(suggestedExportPath(jpeg, ImageFileFormat::Tiff) == folder.file("IMG_1_2.tif"));
+    CHECK(suggestedExportPath(jpeg, ImageFileFormat::Jpeg) == folder.file("IMG_1_2.jpg"));
+    CHECK(suggestedExportPath(folder.file("IMG_5.jpg"), ImageFileFormat::Png) ==
+          folder.file("IMG_5.png"));
+
+    // An existing destination is replaced, which moves no sidecar name.
+    touch(folder.file("IMG_1.tif"));
+    CHECK_FALSE(sidecarMovedBy(folder.file("IMG_1.tif")));
+    CHECK(suggestedExportPath(jpeg, ImageFileFormat::Tiff) == folder.file("IMG_1.tif"));
+}
+
+TEST_CASE("An existing same-stem file is a collision, not a numbered name", "[export][naming]") {
+    const Shoot shoot;
+    const test::TempDir out;
+    writeJpeg(out.file("IMG_1.jpg"));
+    touch(out.file("IMG_1.tif"));
+    const fs::path raw = shoot.photo("IMG_1.dng");
+    const ExportSpec spec = exportSpecOf(canonical({.format = ImageFileFormat::Tiff}));
+    ExportNaming naming = spec.naming;
+    naming.folder = out.path();
+
+    const std::vector<ExportItem> items{Shoot::item(raw)};
+    const auto preflight = preflightExports(items, naming);
+    REQUIRE(preflight.size() == 1);
+    CHECK(preflight[0].destination == out.file("IMG_1.tif"));
+    CHECK(preflight[0].state == PreflightState::Exists);
+}
+
+TEST_CASE("A DNG beside a RAW whose extension differs only in case is numbered",
+          "[export][batch][dng]") {
+    const Shoot shoot;
+    const test::TempDir out;
+    const fs::path raw = shoot.photo("IMG_1.dng");
+    touch(out.file("IMG_1.Dng"));
+
+    Renderer renderer = cpuRenderer();
+    const ExportBatchResult batch =
+        runExportBatch(std::vector<ExportItem>{Shoot::item(raw)}, dngSpec(out.path()), renderer);
+    REQUIRE(batch.files.size() == 1);
+    CHECK(batch.files[0].status == ExportStatus::Written);
+    CHECK(batch.files[0].destination == out.path() / "IMG_1_2.dng");
+}
+
+TEST_CASE("A DNG export carries the source's make, model and exif, and BaselineExposure 0",
+          "[export][batch][dng][metadata]") {
+    const Shoot shoot;
+    const test::TempDir out;
+    const fs::path raw = shoot.photo("IMG_1.dng");
+    {
+        auto file = Exiv2::ImageFactory::open(raw.string());
+        file->readMetadata();
+        file->exifData()["Exif.Image.Make"] = "Arraw";
+        file->exifData()["Exif.Image.Model"] = "Test One";
+        file->exifData()["Exif.Photo.FNumber"] = Exiv2::Rational(28, 10);
+        file->writeMetadata();
+    }
+    ExportSpec spec = dngSpec(out.path());
+    spec.metadata = MetadataSelection{};
+
+    Renderer renderer = cpuRenderer();
+    const ExportBatchResult batch =
+        runExportBatch(std::vector<ExportItem>{Shoot::item(raw)}, spec, renderer);
+    REQUIRE(batch.files.size() == 1);
+    REQUIRE(batch.files[0].status == ExportStatus::Written);
+
+    auto written = Exiv2::ImageFactory::open(batch.files[0].destination.string());
+    written->readMetadata();
+    const auto& exif = written->exifData();
+    REQUIRE(exif.findKey(Exiv2::ExifKey("Exif.Image.Make")) != exif.end());
+    CHECK(exif.findKey(Exiv2::ExifKey("Exif.Image.Make"))->toString() == "Arraw");
+    CHECK(exif.findKey(Exiv2::ExifKey("Exif.Image.Model"))->toString() == "Test One");
+    REQUIRE(exif.findKey(Exiv2::ExifKey("Exif.Photo.FNumber")) != exif.end());
+    CHECK(exif.findKey(Exiv2::ExifKey("Exif.Photo.FNumber"))->toRational() ==
+          Exiv2::Rational(28, 10));
+
+    const auto tiff = tiffsupport::TiffHandle::readFile(batch.files[0].destination);
+    float baseline = 99.0F;
+    REQUIRE(TIFFGetField(tiff.get(), TIFFTAG_BASELINEEXPOSURE, &baseline) != 0);
+    CHECK(baseline == 0.0F);
 }

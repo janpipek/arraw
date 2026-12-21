@@ -37,7 +37,10 @@ ExportSettings canonical(ExportSettings settings) {
         settings.height = 0;
         settings.allowEnlarging = false;
     }
-    if (settings.format != ImageFileFormat::Tiff) {
+    if (settings.format == ImageFileFormat::Dng) {
+        settings.linear = true;
+        settings.floatSamples = false;
+    } else if (settings.format != ImageFileFormat::Tiff) {
         settings.linear = false;
     }
     if (settings.linear) {
@@ -59,8 +62,17 @@ void validate(const ExportSettings& settings) {
     requireRange("quality", settings.quality, 0, 100);
     requireRange("sharpening", settings.sharpening, 0, 100);
     (void)tokenOf(settings.encoding);
-    if (settings.linear && settings.format != ImageFileFormat::Tiff) {
-        throw std::invalid_argument("a linear export must be a TIFF");
+    if (settings.linear && settings.format != ImageFileFormat::Tiff &&
+        settings.format != ImageFileFormat::Dng) {
+        throw std::invalid_argument("a linear export must be a TIFF or a DNG");
+    }
+    if (settings.format == ImageFileFormat::Dng) {
+        if (!settings.linear) {
+            throw std::invalid_argument("a DNG export must be linear");
+        }
+        if (settings.floatSamples) {
+            throw std::invalid_argument("a DNG export cannot have float samples");
+        }
     }
     if (settings.floatSamples && !settings.linear) {
         throw std::invalid_argument("float samples need a linear export");
@@ -88,7 +100,8 @@ ExportOptions optionsOf(const ExportSettings& settings) {
     options.format = settings.format;
     options.encoding = settings.encoding;
     if (settings.linear) {
-        options.bitDepth = settings.floatSamples ? 32 : 16;
+        options.bitDepth =
+            settings.floatSamples && settings.format == ImageFileFormat::Tiff ? 32 : 16;
     } else {
         options.bitDepth = settings.sixteenBit && settings.format != ImageFileFormat::Jpeg ? 16 : 8;
     }

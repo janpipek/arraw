@@ -1107,6 +1107,9 @@ std::string wordFailure(const ExportFileResult& result) {
         return result.error + "; pass --metadata none to export without it";
     case ExportProblem::NeedsRaw:
         return result.error + "; only a RAW has a camera space to export linearly";
+    case ExportProblem::DestinationMovesSidecar:
+        return destination + " would change the sidecar name of " + result.conflict.string() +
+               ", which would lose its settings; export to another folder";
     case ExportProblem::None:
     case ExportProblem::Other:
         break;

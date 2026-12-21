@@ -213,3 +213,32 @@ TEST_CASE("Float is kept only for a linear TIFF", "[export][linear]") {
     CHECK(canonical({.format = ImageFileFormat::Tiff, .linear = true, .floatSamples = true})
               .floatSamples);
 }
+
+TEST_CASE("A DNG is always linear and 16-bit", "[export][linear][dng]") {
+    ExportSettings settings{.format = ImageFileFormat::Dng,
+                            .encoding = NamedEncoding::AdobeRgb,
+                            .floatSamples = true,
+                            .sharpening = 30};
+    const ExportSettings canon = canonical(settings);
+    CHECK(canon.linear);
+    CHECK_FALSE(canon.floatSamples);
+    CHECK(canon.sixteenBit);
+    CHECK(canon.sharpening == 0);
+    CHECK(canon.encoding == NamedEncoding::Srgb);
+    CHECK_NOTHROW(validate(canon));
+
+    CHECK(requestOf(canon).rendering == Rendering::LinearCamera);
+    const ExportOptions options = optionsOf(canon);
+    CHECK(options.format == ImageFileFormat::Dng);
+    CHECK(options.bitDepth == 16);
+    CHECK(options.baselineExposure == 0.0);
+    CHECK(encodingTokenOf(canon) == "camera-linear");
+    CHECK(tokenOf(ImageFileFormat::Dng) == "dng");
+    CHECK(parseImageFileFormat("dng") == ImageFileFormat::Dng);
+
+    // Not canonical: a DNG that is not linear, or is float.
+    CHECK_THROWS_AS(validate({.format = ImageFileFormat::Dng}), std::invalid_argument);
+    CHECK_THROWS_AS(
+        validate({.format = ImageFileFormat::Dng, .linear = true, .floatSamples = true}),
+        std::invalid_argument);
+}
