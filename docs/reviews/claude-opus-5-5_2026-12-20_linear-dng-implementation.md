@@ -459,3 +459,159 @@ lifetime issues, and no blocking issues.
 
 Verdict: ready to commit. 4 is a two-minute fix and worth taking now. 1 is cheap and worth taking
 before B7b depends on the reader. 2 and 3 are optional.
+
+## L4 — Linear export settings and the batch (round 1)
+
+Scope: the uncommitted diff (`include/ExportSettings.h`, `src/core/ExportSettings.cpp`,
+`src/core/ExportPresetsJson.cpp`, `include/ExportBatch.h`, `src/core/ExportBatch.cpp`,
+`src/cli/ExportCommand.cpp`, three test files, the new fixture `v1/linear.json`) against L4 of
+`docs/ideas/linear-dng-plan.md`. The core of the step matches the plan. `canonical` is idempotent
+and drops linear for JPEG/PNG. `parseOutputEncoding` and `tokenOf(NamedEncoding)` are unchanged.
+`camera-linear` and 32 are new values of existing keys, so an older arraw lists such presets as
+unusable and the version stays 1. Older files read as before.
+
+1. **Medium: in the CLI, flags given with a linear preset are not canonicalised.**
+   `buildArguments` (`src/cli/ExportCommand.cpp:886-889`) takes `optionsOf`/`requestOf` of the
+   preset and then writes each flag into `ExportOptions`. It never goes back through
+   `ExportSettings` and `canonical`. Before L4 that was harmless. With a linear preset (the
+   fixture's "Linear float", or a hand-written one):
+   - `--format jpeg` or `--format png` keeps `Rendering::LinearCamera` and bit depth 32 (or 16).
+     Each file is decoded and rendered, and then fails in `exportImage` with "A camera-native
+     image can only be exported as TIFF" (`ExportProblem::Other`). The CLI's stated rule
+     (line 933: "a 16-bit preset's format changed to JPEG is not an error") and the plan's
+     "camera-linear with JPEG ... becomes a developed JPEG" both say this export should succeed
+     as a developed JPEG.
+   - `--encoding display-p3` is silently ignored: the export stays linear.
+   - `--sharpen 20` or `--bit-depth 8` fails every file late, not as a usage error.
+
+   Options:
+   (a) Rebuild the CLI arguments as an `ExportSettings` (preset, then flags), then
+   `canonical` + `validate`, then `optionsOf`/`requestOf`. This is the cleanest fix. It is
+   about L5-sized and L5 needs it anyway for `--encoding camera-linear`.
+   (b) In L4, have an explicit `--format`, `--encoding` or `--bit-depth` reset
+   `render.rendering` to `Developed` and fix the depth, plus a test.
+   (c) Defer to L5 and record it in L5's step text. Take (c) only if L5 lands before anyone
+   uses linear presets.
+2. **Low-medium: the app drops linear when a preset is applied.** `ExportDialog::apply`
+   (`src/app/ui/ExportDialog.cpp:442`) and `settings()` do not know `linear` or `floatSamples`.
+   Picking a linear preset shows, and exports, a developed sRGB 16-bit TIFF with no notice. The
+   plan puts the dialog in L6, so this is a known gap and not a defect of L4. Until L6, the dialog
+   could disable or mark presets it cannot represent. Otherwise note in L6 that the gap exists.
+   `AppSettings` and Python's `BindExport` field list also omit the new fields (L6 and L7).
+3. **Low: the batch test does not show that the file is linear.** "A batch exports a RAW as
+   linear TIFF..." only checks `Written` and that the file exists. A developed TIFF would also
+   pass. Suggestions:
+   - Read the file back with `readLinearTiff`, or check `SamplesPerPixel`/`BitsPerSample` and the
+     missing ICC profile, and compare with `renderer.develop` under `LinearCamera`.
+   - Add a float case (`bitDepth == 32` in the file).
+
+   The rig's sidecar pushes Exposure, so a 16-bit export may clip. Compare against the same
+   render, not against the decode.
+4. **Low: a non-RAW input is fully decoded before it is refused with NeedsRaw.** The check sits
+   after `loadImage` (`ExportBatch.cpp:205`), so a large TIFF/JPEG is decoded only to be
+   refused. It also duplicates the renderer's own `invalid_argument` rule, where the plan said
+   "set when the plan refuses". Checking the encoding is more robust than matching an exception
+   text, so keep it. The check could move before the decode when `photo` already knows the input
+   is not a RAW. Optional.
+5. **Low: presets are read inconsistently for linear values on a non-TIFF format.**
+   - `{"format": "jpeg", "encoding": "camera-linear", "bitDepth": 16}` loads as a developed sRGB
+     JPEG with no diagnostic.
+   - The same entry with `"bitDepth": 32` is listed as unusable.
+
+   Either both should load (32 dropped by `canonical` like 16), or both should be refused with a
+   reason. The plan's rule (canonicalise) favours loading both. A `SettingMalformed`-style
+   warning when camera-linear is dropped would tell the user. Also untested: `"format": "tiff",
+   "bitDepth": 32` without camera-linear is unusable. Only PNG is covered.
+6. **Nit (CLAUDE.md, Doxygen):** `encodingTokenOf` and `isCameraLinearToken` lack `@param`, and
+   their neighbours have one.
+7. **Nit:** `canonical` tests `settings.linear` in two separate `if` blocks. The 16-bit rule for
+   linear could go into the first block, after the JPEG rule. This works because linear implies
+   TIFF.
+8. **Nit (API):** inserting `linear`/`floatSamples` between `encoding` and `sixteenBit` changes
+   the aggregate's member order. Designated initialisers that list `.sixteenBit` before `.linear`
+   no longer compile, and positional initialisation shifts. Everything in the repository builds.
+   This only matters if the public order is treated as stable. Appending the new fields at the end
+   would avoid it.
+
+Not found: threading or lifetime problems (the change is value types and one check in the
+per-file path), namespace or include problems, over-engineering. The `ExportProblem::NeedsRaw`
+CLI message is fine.
+
+Verdict: the step itself can be committed. Settle 1 now (option b) or schedule it explicitly in
+L5 (options a and c). Take 3 and 5 now; they are cheap.
+
+## L4 — Linear export settings and the batch (round 2)
+
+Scope: the same uncommitted diff after the round 1 fixes, against L4 of
+`docs/ideas/linear-dng-plan.md` (and its Review resolution), ADR 062/064, and the L4 entry of the
+workflow's step list. How round 1 was resolved:
+- 1 is deferred to L5. The plan now says `buildArguments` must go through `ExportSettings`,
+  `canonical` and `validate`, and it adds the three CLI tests. That is option (c), and it is fine
+  as long as L5 lands before anyone relies on linear presets in the CLI.
+- 3 is fixed: the batch tests check 16/32 bits, the IEEE float sample format and the missing ICC
+  profile.
+- 5 is half fixed: TIFF at 32 bits without camera-linear is now tested. See finding 2.
+- 6 is fixed.
+- 2, 4, 7 and 8 are unchanged.
+
+`canonical` is idempotent and `validate(canonical(x))` holds for every linear or float
+combination. `tokenOf(NamedEncoding)` and `parseOutputEncoding` are unchanged. The switch in the
+CLI covers `NeedsRaw`. Python does not bind `ExportProblem`.
+
+1. **Low-medium: the dialog can overwrite a linear preset with a developed one.** This makes round
+   1 finding 2 more concrete. Before L4, a hand-written `camera-linear` entry was listed as
+   unusable and kept untouched. Now it loads as a user preset. `ExportDialog::apply` and
+   `settings()` do not know `linear`/`floatSamples`, so `modified()`
+   (`src/app/ui/ExportDialog.cpp:371`, `canonical(chosen_->settings) != canonical(settings())`) is
+   true as soon as the preset is picked. The preset shows as modified, and Update is enabled
+   (line 412). One click replaces "Linear float" with a developed sRGB 16-bit TIFF. Export from
+   the dialog is also silently developed. Options:
+   (a) Until L6, have the dialog treat a preset it cannot show (`linear`) as read-only: Update
+   disabled, plus a tooltip, or the entry disabled.
+   (b) Move L6's representation of `linear`/`floatSamples` (not the UI polish) ahead.
+   (c) Accept it. Only hand-written presets are affected until L5/L6, so record it in L6's step
+   text.
+2. **Low: presets with `camera-linear` on a non-TIFF format are still read inconsistently, and
+   now a test pins the inconsistency.** `{"format":"jpeg","encoding":"camera-linear",
+   "bitDepth":16}` loads as a developed JPEG with no diagnostic. With `"bitDepth":32` the same
+   entry is unusable. The new test ("Likewise a JPEG with camera-linear and 32 bits") asserts this
+   as intended. The plan's rule is "camera-linear with JPEG ... becomes a developed JPEG", which
+   favours loading both. The 32 check in `EntryReader::read` (`ExportPresetsJson.cpp:72`) depends
+   on format and encoding, which `canonical` decides anyway. Options:
+   (a) Accept 32 whenever `camera-linear` is given (`floatSamples = true`) and let `canonical`
+   drop it with linear. Keep 32 without camera-linear unusable.
+   (b) Refuse camera-linear on a non-TIFF format with a reason.
+   Either way, a `SettingMalformed`-style warning when canonicalising drops camera-linear would
+   tell the user why their preset changed. Also untested: a linear TIFF preset with
+   `"bitDepth": 8` or `"sharpening": 40` loads silently as 16-bit with no sharpening. That is
+   correct by `canonical`, but nothing tests it.
+3. **Low (test gap): the batch never exports linear with metadata on, which is the default path.**
+   Both new batch tests set `spec.metadata = std::nullopt`. The app and the CLI export with
+   `selectionOf(settings)`, so `embedMetadata` rewrites the libtiff-written linear TIFF. L2 covers
+   that in `exportImage` ("Capture metadata is carried into a linear TIFF"), but not through
+   `exportPhoto` with the rig's sidecar marks (descriptive metadata). Run one of the two tests with
+   the default selection and check the file is still 16-bit and has no ICC profile.
+4. **Low (test gap): the linear batch output is not compared with the linear render.** Bits, sample
+   format and the missing ICC profile tell it apart from a developed TIFF. Nothing shows that the
+   sidecar's state reached the render, or that the size request applies. The fixture's
+   "Linear float" preset has a 6000×4000 box, and no batch or render test runs `LinearCamera` with
+   `FitInside`. Cheap fix: read the file back with `readLinearTiff` and compare it with
+   `develop(..., requestOf(settings))` on the rig's photo, as the PNG reference does.
+5. **Nit: `NeedsRaw` is checked after the full decode** (round 1, finding 4). Optional, unchanged.
+   Once D3 has non-RAW inputs refused for DNG, a check before `loadImage` will matter more: a
+   100 MP TIFF dropped onto a DNG export is decoded only to be refused.
+6. **Nit (Doxygen):** `encodingTokenOf` puts `@return` before `@param`. Its neighbours put
+   `@param` first.
+7. **Nit:** "camera-linear with JPEG is not canonical" passes `.sixteenBit = true` but never checks
+   that PNG keeps 16 bits after linear is dropped, or that JPEG loses them. Two `CHECK`s would make
+   the test say what canonical keeps.
+8. **Nit (unchanged from round 1, 7 and 8):** two separate `if (settings.linear)` blocks in
+   `canonical`. The new fields sit in the middle of a public aggregate.
+
+Not found: correctness bugs in the settings, JSON or batch code; behaviour changes to older files
+(the fixtures of `[versions]` still read and write identically); threading or lifetime problems
+(value types and one check in the per-file path); include, namespace or style violations;
+over-engineering.
+
+Verdict: ready to commit. Decide 1 now: (a) is about 20 lines; (c) costs only a line in L6.
+Take 3 and 4 if cheap. 2 is a choice of rule, so it needs one decision, not more code.

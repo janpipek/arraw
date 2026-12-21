@@ -202,6 +202,12 @@ ExportFileResult exportPhoto(const ExportItem& item, const ExportSpec& spec, Ren
             }
         }
 
+        // A JPEG, PNG or TIFF has no camera space to be linear in.
+        if (spec.request.rendering == Rendering::LinearCamera &&
+            !std::holds_alternative<CameraNative>(source->encoding())) {
+            throw Stop(ExportProblem::NeedsRaw, "a linear export needs a RAW");
+        }
+
         const RenderOutcome developed =
             renderer.develop(*source, photo.state(), lens, spec.request, progress, item.input);
         result.onGpu = developed.onGpu;

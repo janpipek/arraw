@@ -170,3 +170,46 @@ TEST_CASE("Format aliases read, and the canonical token is written", "[export]")
     CHECK_FALSE(parseOutputEncoding("sRGB"));
     CHECK_FALSE(parseOutputEncoding("rec2020"));
 }
+
+TEST_CASE("A linear TIFF asks for a linear rendering at 16 bits, or 32 as float",
+          "[export][linear]") {
+    ExportSettings settings{.format = ImageFileFormat::Tiff, .linear = true, .sharpening = 40};
+    settings = canonical(settings);
+    CHECK(settings.sharpening == 0);
+    CHECK(settings.encoding == NamedEncoding::Srgb);
+    CHECK(requestOf(settings).rendering == Rendering::LinearCamera);
+    CHECK(optionsOf(settings).bitDepth == 16);
+    CHECK(encodingTokenOf(settings) == "camera-linear");
+    CHECK_NOTHROW(validate(settings));
+
+    settings.floatSamples = true;
+    settings = canonical(settings);
+    CHECK(settings.floatSamples);
+    CHECK(optionsOf(settings).bitDepth == 32);
+    CHECK(requestOf(ExportSettings{}).rendering == Rendering::Developed);
+}
+
+TEST_CASE("camera-linear with JPEG is not canonical: it becomes a developed JPEG",
+          "[export][linear]") {
+    for (const auto format : {ImageFileFormat::Jpeg, ImageFileFormat::Png}) {
+        const ExportSettings settings = canonical({.format = format,
+                                                   .linear = true,
+                                                   .floatSamples = true,
+                                                   .sixteenBit = true,
+                                                   .sharpening = 40});
+        CHECK_FALSE(settings.linear);
+        CHECK_FALSE(settings.floatSamples);
+        CHECK(requestOf(settings).rendering == Rendering::Developed);
+        CHECK(encodingTokenOf(settings) == "srgb");
+    }
+    CHECK_THROWS_AS(validate({.format = ImageFileFormat::Jpeg, .linear = true}),
+                    std::invalid_argument);
+}
+
+TEST_CASE("Float is kept only for a linear TIFF", "[export][linear]") {
+    CHECK_FALSE(canonical({.format = ImageFileFormat::Tiff, .floatSamples = true}).floatSamples);
+    CHECK_THROWS_AS(validate({.format = ImageFileFormat::Tiff, .floatSamples = true}),
+                    std::invalid_argument);
+    CHECK(canonical({.format = ImageFileFormat::Tiff, .linear = true, .floatSamples = true})
+              .floatSamples);
+}

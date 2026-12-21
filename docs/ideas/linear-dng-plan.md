@@ -408,7 +408,15 @@ its RAW that is already named `IMG.JPG.xmp`, where a new TIFF moves nothing (`do
 - `src/cli/ExportCommand.cpp`: `--format dng` (and the `.dng` extension), `--encoding
   camera-linear`, `--bit-depth 32`; help text. `src/cli/ExportPresetCommand.cpp` shows the new
   values.
+- `buildArguments` in `src/cli/ExportCommand.cpp` must merge the preset and the given flags into
+  an `ExportSettings`, run `canonical` then `validate`, and only then take `optionsOf`/`requestOf`.
+  Flags must no longer be written straight into `ExportOptions`. (Review
+  `docs/reviews/claude-opus-5-5_2026-12-20_linear-dng-implementation.md`, L4 round 1, finding 1.)
 - **Tests** (`test_Cli.cpp`, `[cli][export][linear]`):
+  - "A linear preset with --format jpeg writes a developed JPEG";
+  - "A linear preset with --encoding display-p3 writes a developed Display P3 file";
+  - "--bit-depth 8 or --sharpen N with a linear TIFF is a usage error, or is canonicalised; L5
+    decides which and documents it";
   - "export --format dng writes a DNG that arraw opens";
   - "export --encoding camera-linear --bit-depth 32 writes a float TIFF";
   - "--bit-depth 32 without camera-linear is a usage error";

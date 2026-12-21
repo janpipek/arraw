@@ -1105,6 +1105,8 @@ std::string wordFailure(const ExportFileResult& result) {
                     : std::string());
     case ExportProblem::MetadataUnwritable:
         return result.error + "; pass --metadata none to export without it";
+    case ExportProblem::NeedsRaw:
+        return result.error + "; only a RAW has a camera space to export linearly";
     case ExportProblem::None:
     case ExportProblem::Other:
         break;

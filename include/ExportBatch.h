@@ -165,6 +165,7 @@ enum class ExportProblem {
     SidecarUnreadable,         ///< The photograph's sidecar could not be read.
     SnapshotMissing,           ///< The snapshot asked for is not in the sidecar.
     MetadataUnwritable,        ///< The metadata could not be written into the file.
+    NeedsRaw,                  ///< A linear export of a photograph that is not a RAW.
     Other,                     ///< Anything else; see ::arraw::ExportFileResult::error.
 };
 

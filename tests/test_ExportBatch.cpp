@@ -1,3 +1,4 @@
+#include "TiffSupport.h"
 #include "support/FakeRenderDevice.h"
 #include "support/Fixtures.h"
 #include "support/LensFixtures.h"
@@ -962,4 +963,58 @@ TEST_CASE("A result's index is the position of its first occurrence among the it
     CHECK(batch.files[2].index == 4);
     CHECK(batch.files[2].input == c);
     CHECK(progressed.back() == 2);
+}
+
+TEST_CASE("A batch exports a RAW as linear TIFF and fails a JPEG with NeedsRaw",
+          "[export][batch][linear]") {
+    const Rig rig;
+    const fs::path jpeg = rig.directory.file("plain.jpg");
+    REQUIRE(QImage(8, 8, QImage::Format_RGB888).save(QString::fromStdString(jpeg.string())));
+
+    ExportSettings settings{.format = ImageFileFormat::Tiff, .linear = true};
+    ExportSpec spec = exportSpecOf(canonical(settings));
+    spec.metadata = std::nullopt;
+    CHECK(spec.request.rendering == Rendering::LinearCamera);
+    CHECK(spec.options.bitDepth == 16);
+
+    const std::vector<ExportItem> items{
+        rig.item("raw.tif"), {.input = jpeg, .destination = rig.directory.file("j.tif")}};
+    Renderer renderer = cpuRenderer();
+    const ExportBatchResult batch = runExportBatch(items, spec, renderer);
+    REQUIRE(batch.files.size() == 2);
+    CHECK(batch.files[0].status == ExportStatus::Written);
+    CHECK(fs::exists(rig.directory.file("raw.tif")));
+    CHECK(batch.files[1].status == ExportStatus::Failed);
+    CHECK(batch.files[1].problem == ExportProblem::NeedsRaw);
+    CHECK_FALSE(fs::exists(rig.directory.file("j.tif")));
+
+    const auto tiff = tiffsupport::TiffHandle::readFile(rig.directory.file("raw.tif"));
+    std::uint16_t bits = 0;
+    REQUIRE(TIFFGetField(tiff.get(), TIFFTAG_BITSPERSAMPLE, &bits) == 1);
+    CHECK(bits == 16);
+    std::uint32_t profileSize = 0;
+    void* profile = nullptr;
+    CHECK(TIFFGetField(tiff.get(), TIFFTAG_ICCPROFILE, &profileSize, &profile) == 0);
+}
+
+TEST_CASE("A batch exports a RAW as a float linear TIFF", "[export][batch][linear]") {
+    const Rig rig;
+    ExportSettings settings{.format = ImageFileFormat::Tiff, .linear = true, .floatSamples = true};
+    ExportSpec spec = exportSpecOf(canonical(settings));
+    spec.metadata = std::nullopt;
+    CHECK(spec.options.bitDepth == 32);
+
+    Renderer renderer = cpuRenderer();
+    const ExportBatchResult batch =
+        runExportBatch(std::vector<ExportItem>{rig.item("raw.tif")}, spec, renderer);
+    REQUIRE(batch.files.size() == 1);
+    REQUIRE(batch.files[0].status == ExportStatus::Written);
+
+    const auto tiff = tiffsupport::TiffHandle::readFile(rig.directory.file("raw.tif"));
+    std::uint16_t bits = 0;
+    std::uint16_t format = 0;
+    REQUIRE(TIFFGetField(tiff.get(), TIFFTAG_BITSPERSAMPLE, &bits) == 1);
+    REQUIRE(TIFFGetField(tiff.get(), TIFFTAG_SAMPLEFORMAT, &format) == 1);
+    CHECK(bits == 32);
+    CHECK(format == SAMPLEFORMAT_IEEEFP);
 }
