@@ -697,6 +697,16 @@ void configure(QCommandLineParser& parser) {
         "four built-in ones come with arraw): its format, colour, size, quality, sharpening and\n"
         "metadata. Any of --format, --encoding, --bit-depth, --quality, --sharpen, --resize,\n"
         "--allow-upscale, --no-allow-upscale and --metadata given too replaces that one value.\n"
+        "--encoding camera-linear writes a RAW's camera RGB, linear, with white balance and\n"
+        "exposure applied and no colour matrix or tone, as a TIFF (16 bits, or 32-bit float with\n"
+        "--bit-depth 32, which keeps values above 1) for tools that merge or stack frames.\n"
+        "--format dng writes a 16-bit linear DNG that stores the camera values with the as-shot\n"
+        "neutral, so a RAW reader develops it again. Neither is sharpened or colour-managed,\n"
+        "and a JPEG or other non-RAW input fails its file. A preset that is linear and a\n"
+        "--format jpeg or png, or an --encoding other than camera-linear, writes a developed\n"
+        "image instead. --bit-depth 8 or --sharpen with a linear export is a usage error.\n"
+        "With a DNG preset or --format dng, an --encoding other than camera-linear is a usage\n"
+        "error; a DNG preset with --format tiff writes a camera-linear 16-bit TIFF.\n"
         "Camera orientation is honoured. Rotation, flips and cropping are applied\n"
         "after colour and tone; crops always stay inside valid image content.\n"
         "Geometry flags set the rotation, straighten and flips as the Develop panel does:\n"
@@ -723,13 +733,21 @@ void configure(QCommandLineParser& parser) {
                       "its values. See `arraw-cli export-preset list`.",
                       "name"});
     cli::addConfigDirOption(parser);
-    parser.addOption({"format", "png, jpeg, or tiff. Default: the preset's, or jpeg.", "name"});
+    parser.addOption(
+        {"format",
+         "png, jpeg, tiff, or dng (always camera-linear). Default: the preset's, or jpeg.",
+         "name"});
     parser.addOption({"quality", "JPEG quality, 0-100. Default: the preset's, or 90.", "value"});
     parser.addOption(
         {"sharpen", "Output sharpening, 0-100. Default: the preset's, or 0 (off).", "amount"});
-    parser.addOption({"bit-depth", "8 or 16. Default: the preset's, or 8.", "value"});
+    parser.addOption({"bit-depth",
+                      "8 or 16; 32 (float) for a camera-linear TIFF. Default: the preset's, or 8.",
+                      "value"});
     parser.addOption(
-        {"encoding", "srgb, display-p3, or adobe-rgb. Default: the preset's, or srgb.", "name"});
+        {"encoding",
+         "srgb, display-p3, adobe-rgb, or camera-linear (camera RGB, linear: TIFF or DNG "
+         "of a RAW). Default: the preset's, or srgb.",
+         "name"});
     for (const FieldDescriptor& descriptor : developSettingDescriptors) {
         if (!isNumericOption(descriptor)) {
             continue;
@@ -871,7 +889,9 @@ std::optional<ExportArguments> buildArguments(const QCommandLineParser& parser, 
     arguments.logFormat = *logFormat;
     arguments.quiet = parser.isSet("quiet");
 
-    // The order is: defaults, then the preset, then each flag that was given.
+    // The order is: defaults, then the preset, then each flag that was given; the settings are
+    // made canonical and checked as a whole before anything is taken from them.
+    ExportSettings settings;
     if (parser.isSet("export-preset")) {
         const auto store = cli::openExportPresets(parser, "export", err, code);
         if (!store) {
@@ -883,58 +903,106 @@ std::optional<ExportArguments> buildArguments(const QCommandLineParser& parser, 
         if (!preset) {
             return std::nullopt;
         }
-        arguments.format = preset->settings.format;
-        arguments.options = optionsOf(preset->settings);
-        arguments.render = requestOf(preset->settings);
-        arguments.metadata = selectionOf(preset->settings);
+        settings = preset->settings;
     }
 
     if (parser.isSet("format")) {
-        const auto name = parser.value("format").toLower();
-        if (name == "png") {
-            arguments.format = ImageFileFormat::Png;
-        } else if (name == "jpeg" || name == "jpg") {
-            arguments.format = ImageFileFormat::Jpeg;
-        } else if (name == "tiff" || name == "tif") {
-            arguments.format = ImageFileFormat::Tiff;
-        } else {
-            code = usageError(err, "unknown format '" + name.toStdString() +
-                                       "'; expected png, jpeg, or tiff");
+        const auto name = parser.value("format").toLower().toStdString();
+        const auto format = parseImageFileFormat(name);
+        if (!format) {
+            code =
+                usageError(err, "unknown format '" + name + "'; expected png, jpeg, tiff, or dng");
             return std::nullopt;
         }
+        settings.format = *format;
     }
-    arguments.options.format = arguments.format;
 
     if (parser.isSet("encoding")) {
-        const auto name = parser.value("encoding").toLower();
-        if (name == "srgb") {
-            arguments.options.encoding = NamedEncoding::Srgb;
-        } else if (name == "display-p3") {
-            arguments.options.encoding = NamedEncoding::DisplayP3;
-        } else if (name == "adobe-rgb") {
-            arguments.options.encoding = NamedEncoding::AdobeRgb;
+        const auto name = parser.value("encoding").toLower().toStdString();
+        if (isCameraLinearToken(name)) {
+            settings.linear = true;
+        } else if (const auto encoding = parseOutputEncoding(name)) {
+            settings.linear = false;
+            settings.encoding = *encoding;
         } else {
-            code = usageError(err, "unknown encoding '" + name.toStdString() +
-                                       "'; expected srgb, display-p3, or adobe-rgb");
+            code = usageError(err, "unknown encoding '" + name +
+                                       "'; expected srgb, display-p3, adobe-rgb, or camera-linear");
             return std::nullopt;
         }
     }
 
-    if (!readInteger(parser, "quality", arguments.options.quality) ||
-        !readInteger(parser, "bit-depth", arguments.options.bitDepth) ||
-        !readInteger(parser, "sharpen", arguments.options.sharpening)) {
+    int bitDepth = 0;
+    if (!readInteger(parser, "quality", settings.quality) ||
+        !readInteger(parser, "bit-depth", bitDepth) ||
+        !readInteger(parser, "sharpen", settings.sharpening)) {
         code = usageError(err, "--quality, --bit-depth and --sharpen take whole numbers");
         return std::nullopt;
     }
-    if (arguments.options.sharpening < 0 || arguments.options.sharpening > 100) {
+    if (parser.isSet("quality") && (settings.quality < 0 || settings.quality > 100)) {
+        code = usageError(err, "--quality must be between 0 and 100");
+        return std::nullopt;
+    }
+    if (settings.sharpening < 0 || settings.sharpening > 100) {
         code = usageError(err, "--sharpen must be between 0 and 100");
         return std::nullopt;
     }
-    // JPEG has 8 bits only: a preset's 16 (or a 16-bit preset's format changed to JPEG) is not an
-    // error, while --bit-depth 16 with JPEG still is.
-    if (arguments.format == ImageFileFormat::Jpeg && !parser.isSet("bit-depth")) {
-        arguments.options.bitDepth = 8;
+
+    // What the flags and the preset ask for together must make sense before it is made canonical,
+    // which would quietly drop what a flag named: a preset's own leftovers (16 bits under
+    // --format jpeg, a linear TIFF under --format png) are dropped, a flag's are an error.
+    const bool tiff = settings.format == ImageFileFormat::Tiff;
+    const bool dng = settings.format == ImageFileFormat::Dng;
+    if (parser.isSet("encoding")) {
+        if (settings.linear && !tiff && !dng) {
+            code = usageError(err, "--encoding camera-linear needs --format tiff or dng");
+            return std::nullopt;
+        }
+        if (!settings.linear && dng) {
+            code = usageError(err, "a DNG is always camera-linear; --encoding takes "
+                                   "camera-linear (or none) with --format dng");
+            return std::nullopt;
+        }
     }
+    const bool linear = dng || (settings.linear && tiff);
+    if (parser.isSet("bit-depth")) {
+        if (bitDepth != 8 && bitDepth != 16 && bitDepth != 32) {
+            code = usageError(err, "--bit-depth takes 8, 16, or 32");
+            return std::nullopt;
+        }
+        if (bitDepth == 32 && (!linear || dng)) {
+            code = usageError(err, "--bit-depth 32 (float) needs --encoding camera-linear and "
+                                   "--format tiff");
+            return std::nullopt;
+        }
+        if (bitDepth == 16 && settings.format == ImageFileFormat::Jpeg) {
+            code = usageError(err, "--bit-depth 16 is not possible with --format jpeg, which "
+                                   "has 8 bits");
+            return std::nullopt;
+        }
+        if (bitDepth == 8 && linear) {
+            code = usageError(err, "a camera-linear export has 16 bits, or 32 as a TIFF; "
+                                   "--bit-depth 8 does not apply");
+            return std::nullopt;
+        }
+        settings.sixteenBit = bitDepth != 8;
+        settings.floatSamples = bitDepth == 32;
+    }
+    if (parser.isSet("sharpen") && settings.sharpening > 0 && linear) {
+        code = usageError(err, "a camera-linear export is not sharpened; --sharpen does not "
+                               "apply");
+        return std::nullopt;
+    }
+    try {
+        settings = canonical(settings);
+        validate(settings);
+    } catch (const std::invalid_argument& problem) {
+        code = usageError(err, problem.what());
+        return std::nullopt;
+    }
+    arguments.format = settings.format;
+    arguments.options = optionsOf(settings);
+    arguments.render = requestOf(settings);
+    arguments.metadata = selectionOf(settings);
 
     if (!readEdits(parser, arguments.edits, err, code)) {
         return std::nullopt;

@@ -1063,3 +1063,141 @@ one call. The `std::function` parameter on `numberedTargets` is proportionate.
 
 Verdict: ready to commit. Fix 1 before Windows/macOS CI runs the suite. 2 to 4 can go with L6. 5 and
 6 are optional.
+
+## L5 — CLI: linear formats (round 1)
+
+Reviewed the uncommitted diff (`src/cli/ExportCommand.cpp`, `tests/test_Cli.cpp`,
+`tests/CMakeLists.txt`) against linear-dng-plan.md (L5, Review resolution), ADR 064, ADR 062,
+ADR 006 and the L5 entry in plan-steps-2.json. The L4 round 1, finding 1 requirement is met.
+`buildArguments` now merges the preset and the flags into an `ExportSettings`, runs `canonical`
+and `validate`, and only then takes `optionsOf`/`requestOf`/`selectionOf`. Flags no longer go
+into `ExportOptions` (only `embedProfile` and the resize fields of the request do, as before).
+All seven test names from the plan are there. The usage-error case is in `tests/CMakeLists.txt`
+through the existing `ExpectExit.cmake` script. `ExportPresetCommand.cpp` needs no change because
+`show` prints the preset JSON, which L4 already writes as `"encoding": "camera-linear"` and
+`"bitDepth": 32`.
+
+1. **Medium (docs, user-facing): the help text says the linear TIFF holds values "before white
+   balance", which is wrong.** `ExportCommand.cpp:700`: "--encoding camera-linear writes a RAW's
+   own linear values, before white balance, as a TIFF … --format dng writes them as a linear DNG".
+   ADR 064 ("What linear means", "What a linear render applies") defines the linear buffer, and so
+   the TIFF, as camera RGB times the white-balance multipliers, with the shot's white balance and
+   Exposure applied. Only the DNG stores values before white balance, and it records
+   `AsShotNeutral` so that a reader balances them again. A user who feeds the TIFF to a stacking
+   tool and balances it again gets a double white balance. Fix: say "camera RGB, linear, white
+   balanced, no colour matrix or tone". If the DNG needs a mention, say that a RAW reader develops
+   it again with the same white balance.
+
+2. **Low (behaviour/docs): the help text does not cover a DNG preset, and how a DNG preset meets
+   flags is undecided.** The help says that a linear preset with "an --encoding other than
+   camera-linear writes a developed image instead". With a DNG preset (or `--format dng`),
+   `--encoding srgb` is a usage error ("a DNG is always camera-linear"). That is reasonable, but
+   the sentence says the opposite. Also, a DNG preset with `--format tiff` gives a camera-linear
+   16-bit TIFF, because `canonical` stored `linear = true` and the flag changes only the format.
+   A user might expect a developed TIFF. This is untested and undocumented, and L6's dialog must
+   behave the same way. Options: (a) keep it, document it in the help ("a DNG preset under
+   --format tiff stays camera-linear") and add a test; (b) clear `linear` when `--format`
+   replaces a DNG preset's format, so that linear goes with DNG only and a TIFF has to ask for it.
+   (a) matches what `canonical` already does and is the smaller change.
+
+3. **Low (behaviour change): some value errors move from a failed file (exit 1) to a usage error
+   (exit 2), and one message does not name its flag.** `--bit-depth 16 --format jpeg` (the
+   existing test was edited from `Failed` to `UsageError`), `--bit-depth 12`, and now
+   `--quality 150` through `validate` are usage errors. This agrees with ADR 006 ("refused as a
+   usage error, never clamped") and is an improvement. But it is a visible change that the step
+   does not mention, and `--quality 150` reports "quality must be from 0 to 100", not
+   `--quality`. No test covers the quality case. Fix: check `--quality` range next to `--sharpen`
+   with a flag-worded message and add a test case; list the exit-code change for L7's ADR 006
+   edit.
+
+4. **Low (tests): some assertions are weak.**
+   - "A linear preset with --encoding display-p3 writes a developed Display P3 file" checks only
+     that the encoding is *some* `NamedEncoding`, so an sRGB file passes too. Check the embedded
+     profile instead, for example with `QImage(...).colorSpace() == QColorSpace::DisplayP3` or by
+     reading `TIFFTAG_ICCPROFILE`.
+   - "export-preset show prints a linear preset" checks `ContainsSubstring("32")`, which any 32 in
+     the JSON satisfies. Check `"bitDepth": 32` (and `"format": "tiff"`).
+   - The help promises that a float TIFF "keeps values above 1", but nothing tests it. Export with
+     `--exposure 1` (the neutral fixture is mid-grey or brighter) and assert that one sample is
+     > 1.0f in the float TIFF and clips at 65535 in the 16-bit one.
+   - No test covers the rule in the comment at `ExportCommand.cpp:940`, that a preset's leftovers
+     are dropped while a flag's are an error. For example, a non-linear TIFF preset with
+     sharpening 30 plus `--encoding camera-linear` should succeed and write an unsharpened linear
+     TIFF.
+
+5. **Nit (CLAUDE.md, Doxygen): `linearRaw()` has a noun brief.** "The RAW the linear export tests
+   read." The function needs a verb brief, such as "Gives the path of the RAW the linear export
+   tests read."
+
+Not findings: the pre-`canonical` checks are not duplicates of `validate`. `canonical` would
+silently force DNG to linear and drop a flag's 8 bits or sharpening, so the checks are needed
+to make those flag errors. A preset's leftovers being dropped silently matches the existing
+"16 bits under --format jpeg" rule. Defaults without a preset are unchanged:
+`optionsOf`/`selectionOf` of a default `ExportSettings` equal the old `ExportOptions` and
+`MetadataSelection` defaults. Exporting a DNG into its own folder cannot overwrite the source,
+because preflight's `IsInput` catches it. A JPEG input fails its file with `NeedsRaw`
+(`ExportBatch.cpp:206`), exits 1, and the RAW in the same batch is still written (tested). The
+includes (`"TiffSupport.h"` quoted, in the repo-private group) follow CLAUDE.md. There are no
+threading or lifetime issues, because everything is argument parsing on one thread.
+
+Verdict: ready to commit after the help text is fixed (1). Do 2 to 4 now if cheap; otherwise 2 can
+go with L6 and 3 with L7's ADR 006 edit.
+
+## L5 — CLI: linear formats (round 2)
+
+Re-reviewed the uncommitted diff (`src/cli/ExportCommand.cpp`, `tests/test_Cli.cpp`,
+`tests/CMakeLists.txt`) against linear-dng-plan.md (L5, Review resolution), ADR 064, ADR 062 and
+the L5 entry in plan-steps-2.json. Round 1 status: 1 fixed (the help now says white balance and
+Exposure are applied, and that a RAW reader develops the DNG again). 2 fixed by option (a):
+documented in the help and tested ("A DNG preset with --format tiff writes a camera-linear 16-bit
+TIFF", which also checks that there is no ICC profile). 3 fixed: `--quality` is range-checked with
+a flag-worded message and tested. 4 mostly fixed: the Display P3 test reads the ICC profile, the
+`show` test checks `"bitDepth": 32`, and a float TIFF with `--exposure 1` is checked for a value
+above 1. 5 fixed.
+
+1. **Low (behaviour, undocumented): a float linear preset that leaves linear becomes 8 bits, while
+   a 16-bit linear preset becomes 16 bits.** `canonical` stores `sixteenBit = !floatSamples` for a
+   linear export, so a float preset is saved with `sixteenBit == false`. Under `--format png`, or
+   `--encoding srgb` with its TIFF, `canonical` drops `linear` and `floatSamples`, and
+   `optionsOf` writes an 8-bit file. The same preset at 16 bits writes a 16-bit file. This
+   matters more now that the built-in hook presets use float frames by default, so the most
+   common linear preset is the one that falls to 8 bits. Nothing tests or documents it. Options:
+   (a) in `canonical`, set `sixteenBit = true` for every linear export (`optionsOf` ignores
+   `sixteenBit` when linear, so only the "leaves linear" path changes; check that preset JSON
+   still writes `bitDepth` 32 for float); (b) in `buildArguments`, when a preset was linear and
+   the result is not, and `--bit-depth` was not given, keep 16 bits unless the format is JPEG;
+   (c) keep it and say so in the help. (a) is a core change that L6 gets for free.
+
+2. **Low (tests): two items from round 1, finding 4 are still open.**
+   - The rule in the comment before the pre-`canonical` checks, that a preset's leftovers are
+     dropped and a flag's are an error, is tested only for "16 bits under --format jpeg". There is
+     no linear case. Add, for example, a non-linear 8-bit TIFF preset with sharpening 30 plus
+     `--encoding camera-linear`. It should succeed and write a 16-bit TIFF with no profile.
+   - Only the float half of the clipping claim is tested. The help says only float "keeps values
+     above 1", and the plan's risk section says 16 bits clips. Exporting the same
+     `--exposure 1` at 16 bits and checking that some sample is 65535 (or 1.0 after load) would
+     pin the contrast. This is optional.
+
+3. **Nit (tests): the success check in "--bit-depth 8 and --sharpen are usage errors with a linear
+   export" runs once per `GENERATE` value.** It exports the same accepted command four times.
+   Move it into its own `SECTION` or test case, or out of the generated part. In the same test,
+   the `if (arguments.front() == "--format") command.clear();` switch is harder to read than
+   generating the full argument lists, as the next test case does.
+
+4. **Nit (help text): the new paragraph is dense.** It has ten lines of rules in the middle of the
+   preset paragraph. Consider a separate "Linear exports:" paragraph. This is cosmetic.
+
+Not findings: the merge order (defaults, preset, flags, then the flag checks, `canonical` and
+`validate`) is correct, and no flag reaches `ExportOptions` directly. `embedProfile` and the resize
+fields of the request are set afterwards as before, and they do not conflict with linear.
+`--bit-depth 32` with `--format dng`, `--encoding camera-linear` without TIFF or DNG, and
+`--encoding srgb` with DNG all fail before any file is written, and are tested. The
+`ExpectExit` case checks exit 2 and the `camera-linear` wording. Includes follow CLAUDE.md:
+`"TiffSupport.h"` is in the repo-private group and `<QColorSpace>` is in the Qt group. All new
+helpers have verb briefs. There are no threading or lifetime issues, because this is parsing on
+one thread. The help's "a JPEG or other non-RAW input fails its file" is accurate: `loadImage`
+does not produce `CameraNative` for a TIFF, and `readLinearTiff` is only a hook API. The size is
+about 370 lines including tests, in line with the plan's "about 300".
+
+Verdict: ready to commit. 1 should be decided before L6, because the dialog shows the same
+preset-to-format transition. 2 to 4 are cheap follow-ups.

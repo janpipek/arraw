@@ -338,6 +338,12 @@ add_test(NAME arraw-cli.unknown-export-preset-is-a-usage-error
         -- $<TARGET_FILE:arraw-cli> export -o ${CMAKE_CURRENT_BINARY_DIR}
         --config-dir ${CMAKE_CURRENT_BINARY_DIR} --export-preset no-such-preset
         ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/testcard-61x41-srgb8.png)
+# A float export that is not camera-linear is a usage error, not a failed input.
+add_test(NAME arraw-cli.float-without-linear-is-a-usage-error
+        COMMAND ${CMAKE_COMMAND} -DEXPECTED_EXIT=2 -DEXPECTED_ERR=camera-linear -P ${arraw_expect_exit}
+        -- $<TARGET_FILE:arraw-cli> export -o ${CMAKE_CURRENT_BINARY_DIR}
+        --format tiff --bit-depth 32
+        ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/linear-32x24-neutral.dng)
 
 # An export never aborts for a platform it does not need: a platform Qt cannot
 # start (xcb without a display) is bypassed for arraw's headless one, so the

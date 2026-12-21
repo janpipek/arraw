@@ -5,6 +5,7 @@
 #include "GrainModels.h"
 #include "StreamDiagnostics.h"
 #include "TerminalStyle.h"
+#include "TiffSupport.h"
 #include "support/Fixtures.h"
 #include "support/LensFixtures.h"
 #include "support/Lensfun.h"
@@ -34,6 +35,7 @@
 #include <Sidecar.h>
 
 #include <QByteArray>
+#include <QColorSpace>
 #include <QCommandLineParser>
 #include <QImage>
 #include <QJsonArray>
@@ -4392,7 +4394,7 @@ TEST_CASE("A preset's 16 bits become 8 under --format jpeg; --bit-depth 16 with 
 
     const auto explicitDepth =
         exportWithPreset(config, jpegOutput, "Deep", {"--format", "jpeg", "--bit-depth", "16"});
-    REQUIRE(explicitDepth.code == cli::Failed);
+    REQUIRE(explicitDepth.code == cli::UsageError);
 }
 
 TEST_CASE("An unknown preset is a usage error that points at export-preset list",
@@ -4545,4 +4547,233 @@ TEST_CASE("The top-level help lists export-preset", "[cli][presets]") {
     REQUIRE_THAT(invoke({"--help"}).out, ContainsSubstring("export-preset"));
     REQUIRE_THAT(invoke({"export-preset", "--help"}).out, ContainsSubstring("--config-dir"));
     REQUIRE_THAT(invoke({"export", "--help"}).out, ContainsSubstring("--export-preset"));
+}
+
+namespace {
+
+/// @brief Gives the path of the RAW used by the linear export tests.
+std::string linearRaw() {
+    return test::fixture("linear-32x24-neutral.dng").string();
+}
+
+/// @brief Exports the RAW with flags, and the preset of a configuration directory when named.
+Invocation exportRaw(const test::TempDir& output, std::vector<std::string> more,
+                     const test::TempDir* config = nullptr, const std::string& preset = {}) {
+    std::vector<std::string> command{"export", linearRaw(), "-o", output.path().string()};
+    if (config != nullptr) {
+        command.insert(command.end(),
+                       {"--config-dir", config->path().string(), "--export-preset", preset});
+    }
+    command.insert(command.end(), more.begin(), more.end());
+    return invoke(command);
+}
+
+/// @brief Reads the bits per sample and the sample format of a TIFF.
+std::pair<int, int> tiffSamples(const std::filesystem::path& path) {
+    const auto tiff = tiffsupport::TiffHandle::readFile(path);
+    std::uint16_t bits = 0;
+    std::uint16_t format = SAMPLEFORMAT_UINT;
+    REQUIRE(TIFFGetField(tiff.get(), TIFFTAG_BITSPERSAMPLE, &bits) == 1);
+    (void)TIFFGetField(tiff.get(), TIFFTAG_SAMPLEFORMAT, &format);
+    return {bits, format};
+}
+
+} // namespace
+
+TEST_CASE("A linear preset with --format jpeg writes a developed JPEG", "[cli][export][linear]") {
+    const test::TempDir config;
+    const test::TempDir output;
+    savePresets(config, {{.name = "Frames",
+                          .settings = {.format = ImageFileFormat::Tiff, .linear = true}}});
+
+    const auto result = exportRaw(output, {"--format", "jpeg"}, &config, "Frames");
+
+    REQUIRE(result.code == cli::Success);
+    const QImage image(QString::fromStdString(output.file("linear-32x24-neutral.jpg").string()));
+    REQUIRE_FALSE(image.isNull());
+    REQUIRE(image.width() == 32);
+}
+
+TEST_CASE("A linear preset with --encoding display-p3 writes a developed Display P3 file",
+          "[cli][export][linear]") {
+    const test::TempDir config;
+    const test::TempDir output;
+    savePresets(config, {{.name = "Frames",
+                          .settings = {.format = ImageFileFormat::Tiff, .linear = true}}});
+
+    const auto result = exportRaw(output, {"--encoding", "display-p3"}, &config, "Frames");
+
+    REQUIRE(result.code == cli::Success);
+    const auto file = output.file("linear-32x24-neutral.tif");
+    CHECK(tiffSamples(file).first == 16);
+    const auto tiff = tiffsupport::TiffHandle::readFile(file);
+    std::uint32_t profileSize = 0;
+    void* profile = nullptr;
+    REQUIRE(TIFFGetField(tiff.get(), TIFFTAG_ICCPROFILE, &profileSize, &profile) == 1);
+    const QColorSpace space = QColorSpace::fromIccProfile(
+        QByteArray(static_cast<const char*>(profile), static_cast<qsizetype>(profileSize)));
+    CHECK(space.primaries() == QColorSpace::Primaries::DciP3D65);
+    CHECK(space.transferFunction() == QColorSpace::TransferFunction::SRgb);
+}
+
+TEST_CASE("--bit-depth 8 and --sharpen are usage errors with a linear export",
+          "[cli][export][linear]") {
+    const test::TempDir output;
+    const auto arguments = GENERATE(std::vector<std::string>{"--bit-depth", "8"},
+                                    std::vector<std::string>{"--sharpen", "20"},
+                                    std::vector<std::string>{"--format", "dng", "--bit-depth", "8"},
+                                    std::vector<std::string>{"--format", "dng", "--sharpen", "5"});
+    CAPTURE(arguments);
+    std::vector<std::string> command{"--format", "tiff", "--encoding", "camera-linear"};
+    if (arguments.front() == "--format") {
+        command.clear();
+    }
+    command.insert(command.end(), arguments.begin(), arguments.end());
+
+    const auto result = exportRaw(output, command);
+
+    REQUIRE(result.code == cli::UsageError);
+    REQUIRE_THAT(result.err, ContainsSubstring("camera-linear"));
+    REQUIRE(std::filesystem::is_empty(output.path()));
+
+    // A sharpening of 0 asks for nothing, and 16 bits is what a linear TIFF has.
+    REQUIRE(exportRaw(output, {"--format", "tiff", "--encoding", "camera-linear", "--bit-depth",
+                               "16", "--sharpen", "0"})
+                .code == cli::Success);
+}
+
+TEST_CASE("export --format dng writes a DNG that arraw opens", "[cli][export][linear]") {
+    const test::TempDir output;
+
+    const auto result = exportRaw(output, {"--format", "dng"});
+
+    REQUIRE(result.code == cli::Success);
+    const auto file = output.file("linear-32x24-neutral.dng");
+    REQUIRE(std::filesystem::exists(file));
+    const ImageBuffer opened = loadImage(file);
+    CHECK(std::holds_alternative<CameraNative>(opened.encoding()));
+    CHECK(opened.size().width == 32);
+    CHECK(opened.size().height == 24);
+
+    // The encoding may be named, so long as it is the camera's.
+    const test::TempDir again;
+    REQUIRE(
+        exportRaw(again, {"--format", "dng", "--encoding", "camera-linear", "--bit-depth", "16"})
+            .code == cli::Success);
+    const test::TempDir developed;
+    const auto wrong = exportRaw(developed, {"--format", "dng", "--encoding", "srgb"});
+    REQUIRE(wrong.code == cli::UsageError);
+    REQUIRE_THAT(wrong.err, ContainsSubstring("DNG"));
+}
+
+TEST_CASE("export --encoding camera-linear --bit-depth 32 writes a float TIFF",
+          "[cli][export][linear]") {
+    const test::TempDir output;
+
+    const auto result =
+        exportRaw(output, {"--format", "tiff", "--encoding", "camera-linear", "--bit-depth", "32"});
+
+    REQUIRE(result.code == cli::Success);
+    const auto [bits, format] = tiffSamples(output.file("linear-32x24-neutral.tif"));
+    CHECK(bits == 32);
+    CHECK(format == SAMPLEFORMAT_IEEEFP);
+
+    const test::TempDir sixteen;
+    REQUIRE(exportRaw(sixteen, {"--format", "tiff", "--encoding", "camera-linear"}).code ==
+            cli::Success);
+    CHECK(tiffSamples(sixteen.file("linear-32x24-neutral.tif")).first == 16);
+
+    // Exposure pushes values past 1, which a float TIFF keeps.
+    const test::TempDir bright;
+    REQUIRE(exportRaw(bright, {"--format", "tiff", "--encoding", "camera-linear", "--bit-depth",
+                               "32", "--exposure", "1"})
+                .code == cli::Success);
+    const ImageBuffer loaded = loadImage(bright.file("linear-32x24-neutral.tif"));
+    const auto values = loaded.samples<float>();
+    CHECK(std::ranges::any_of(values, [](float value) { return value > 1.0F; }));
+}
+
+TEST_CASE("A DNG preset with --format tiff writes a camera-linear 16-bit TIFF",
+          "[cli][export][linear]") {
+    const test::TempDir config;
+    const test::TempDir output;
+    savePresets(config, {{.name = "Raw", .settings = canonical({.format = ImageFileFormat::Dng})}});
+
+    const auto result = exportRaw(output, {"--format", "tiff"}, &config, "Raw");
+
+    REQUIRE(result.code == cli::Success);
+    const auto file = output.file("linear-32x24-neutral.tif");
+    CHECK(tiffSamples(file) == std::pair<int, int>{16, SAMPLEFORMAT_UINT});
+    // A camera-linear TIFF carries no profile.
+    const auto tiff = tiffsupport::TiffHandle::readFile(file);
+    std::uint32_t profileSize = 0;
+    void* profile = nullptr;
+    CHECK(TIFFGetField(tiff.get(), TIFFTAG_ICCPROFILE, &profileSize, &profile) == 0);
+}
+
+TEST_CASE("--quality outside 0 to 100 is a usage error that names the flag", "[cli][export]") {
+    const test::TempDir output;
+
+    const auto result = exportRaw(output, {"--format", "jpeg", "--quality", "150"});
+
+    REQUIRE(result.code == cli::UsageError);
+    REQUIRE_THAT(result.err, ContainsSubstring("--quality must be between 0 and 100"));
+    REQUIRE(std::filesystem::is_empty(output.path()));
+}
+
+TEST_CASE("--bit-depth 32 without camera-linear is a usage error", "[cli][export][linear]") {
+    const test::TempDir output;
+    const auto arguments =
+        GENERATE(std::vector<std::string>{"--format", "tiff", "--bit-depth", "32"},
+                 std::vector<std::string>{"--bit-depth", "32"},
+                 std::vector<std::string>{"--format", "dng", "--bit-depth", "32"},
+                 std::vector<std::string>{"--format", "tiff", "--encoding", "camera-linear",
+                                          "--bit-depth", "12"},
+                 std::vector<std::string>{"--encoding", "camera-linear"});
+    CAPTURE(arguments);
+
+    const auto result = exportRaw(output, arguments);
+
+    REQUIRE(result.code == cli::UsageError);
+    REQUIRE_FALSE(result.err.empty());
+    REQUIRE(std::filesystem::is_empty(output.path()));
+}
+
+TEST_CASE("A JPEG input to a DNG export fails that file and exits 1", "[cli][export][linear]") {
+    const test::TempDir input;
+    const test::TempDir output;
+    const auto jpeg = input.file("plain.jpg");
+    REQUIRE(QImage(8, 8, QImage::Format_RGB888).save(QString::fromStdString(jpeg.string())));
+
+    const auto result = invoke(
+        {"export", jpeg.string(), linearRaw(), "-o", output.path().string(), "--format", "dng"});
+
+    REQUIRE(result.code == cli::Failed);
+    REQUIRE_THAT(result.err, ContainsSubstring("plain.jpg"));
+    REQUIRE_FALSE(std::filesystem::exists(output.file("plain.dng")));
+    REQUIRE(std::filesystem::exists(output.file("linear-32x24-neutral.dng")));
+}
+
+TEST_CASE("export-preset show prints a linear preset", "[cli][export][linear]") {
+    const test::TempDir config;
+    savePresets(
+        config,
+        {{.name = "Frames",
+          .settings = {.format = ImageFileFormat::Tiff, .linear = true, .floatSamples = true}},
+         {.name = "Raw", .settings = canonical({.format = ImageFileFormat::Dng})}});
+
+    const auto frames =
+        invoke({"export-preset", "show", "Frames", "--config-dir", config.path().string()});
+    REQUIRE(frames.code == cli::Success);
+    REQUIRE_THAT(frames.out, ContainsSubstring("camera-linear"));
+    REQUIRE_THAT(frames.out, ContainsSubstring("\"bitDepth\": 32"));
+
+    const auto raw =
+        invoke({"export-preset", "show", "Raw", "--config-dir", config.path().string()});
+    REQUIRE_THAT(raw.out, ContainsSubstring("\"dng\""));
+    REQUIRE_THAT(raw.out, ContainsSubstring("camera-linear"));
+
+    const auto help = invoke({"export", "--help"});
+    REQUIRE_THAT(help.out, ContainsSubstring("camera-linear"));
+    REQUIRE_THAT(help.out, ContainsSubstring("dng"));
 }
