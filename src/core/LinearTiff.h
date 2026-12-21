@@ -4,6 +4,8 @@
 
 #include <QByteArray>
 
+#include <filesystem>
+
 namespace arraw {
 
 /// @brief Encodes an image's samples as a TIFF, without any colour conversion.
@@ -20,5 +22,24 @@ namespace arraw {
 /// @throws std::invalid_argument if @p bitDepth is neither 16 nor 32.
 /// @throws std::runtime_error with libtiff's messages if encoding fails.
 [[nodiscard]] QByteArray writeLinearTiff(const ImageBuffer& image, int bitDepth, bool withAlpha);
+
+/// @brief Reads a TIFF that a tool wrote, without any colour conversion.
+///
+/// Takes 8 or 16-bit unsigned or 32-bit float samples, three or four of them (an extra sample is
+/// alpha), contiguous or separate planes, strips or tiles, and any compression libtiff decodes.
+/// An ICC profile and the orientation tag are ignored: the numbers are taken as they are. The
+/// alpha comes back straight: associated (premultiplied) alpha is divided out where it is above
+/// 0, unassociated and unspecified alpha is kept, and three samples give alpha 1. Integer samples
+/// become fractions of full scale; float samples are kept, above 1 included.
+/// Only the first directory is read; XPosition and YPosition are ignored.
+/// @param path File to read.
+/// @param encoding What the file's numbers mean, which the caller knows and the file does not say.
+/// @return RGBA float samples tagged with @p encoding.
+/// @throws std::runtime_error naming the file, with libtiff's messages if it cannot be read, or
+/// with the reason if its layout is not supported (palette, 1-bit, CMYK, YCbCr, signed or half
+/// float samples, fewer than three or more than four samples). A header with absurd dimensions
+/// may also throw std::bad_alloc.
+[[nodiscard]] ImageBuffer readLinearTiff(const std::filesystem::path& path,
+                                         const ColorEncoding& encoding);
 
 } // namespace arraw

@@ -347,3 +347,115 @@ messages.
 Verdict: ready. Round 1's blocking findings are resolved and the step's file list, tests and size
 match the plan. Before L3, I would take 2 (ADR wording) and 4a and 4b (one test each). 1, 3, 5 and
 6 are optional.
+
+## L3 — Linear TIFF reading (round 1)
+
+Scope: uncommitted `src/core/LinearTiff.{h,cpp}` (`readLinearTiff`, `Layout`, `layoutOf`,
+`placeBlock`), `tests/test_LinearTiff.cpp` (new), `tests/CMakeLists.txt`. Checked against
+linear-dng-plan "Reading a tool's TIFF" and L3, ADR 064 §5, and plan-steps-2 L3. The file list,
+the seven planned test cases and the size (about 180 + 370 lines) match the plan. Probe: enblend
+and enfuse 4.2, given two float RGBA TIFFs with unassociated alpha, write LZW, contiguous, one
+strip (RowsPerStrip 4096 > height), `ExtraSamples` = 2 and float alpha in 0..1. That is the path
+the tests cover, so the reader's assumptions hold for the tools' real output. I found no
+blocking issues.
+
+1. **The decoded byte count is not checked (low, robustness).** `LinearTiff.cpp:252`–`:257`
+   only rejects `got < 0`. `block` is reused across strips and tiles, so if a codec returns fewer
+   bytes than `placeBlock` reads (rows × columns × channels × sample size), the missing part
+   holds the previous block's samples and nothing reports it. If `TIFFStripSize`/`TIFFTileSize`
+   returns 0 (libtiff's overflow result), `block` is empty and `placeBlock` reads past it. In
+   practice libtiff reports short or corrupt strips as errors, so this is hardening. Fix: compute
+   the bytes the block needs and `fail("decode the image data")` when `got` is smaller. That one
+   check covers both cases. Also hoist `capacity` out of the loops, since it does not change.
+
+2. **First directory, position tags and orientation are silently ignored (low, contract).** Only
+   directory 0 is read, so a multi-page TIFF (for example nona's `TIFF_multilayer`) comes back
+   as its first layer. `XPosition`/`YPosition` are ignored (enblend writes them as 0 here; nona's
+   cropped `TIFF_m` output does not), so a cropped layer comes back at its cropped size with no
+   offset. The header documents the orientation case but not the other two. Options: (a) state
+   both in the `readLinearTiff` brief and have the hook (B*) check the result's size against the
+   reference frame; (b) refuse `TIFFNumberOfDirectories > 1` and a non-zero position, with the
+   reason. I prefer (a) plus the size check in the hook, because the hook already knows the
+   expected size.
+
+3. **Test gaps (low, tests).** (a) The associated-alpha division is only tested with float
+   samples. The integer path (16-bit premultiplied, where the division amplifies quantisation)
+   has no test. (b) "An extra sample is read as alpha" checks alpha only in row 0 (`:286`–`:288`),
+   so a separate-plane bug in a later strip or plane would go unnoticed. Check all pixels as
+   `requirePattern` does for colour. (c) The header promises refusals for YCbCr, half float and
+   untyped samples, but only palette, CMYK, 1-bit and signed are tested. One YCbCr or 16-bit
+   float case would pin the switch's other branches. (d) No case uses a predictor. LZW or deflate
+   with `PREDICTOR_HORIZONTAL`, and `PREDICTOR_FLOATINGPOINT` for float, are common in tools'
+   output. libtiff handles them transparently, but one generated case is cheap and covers what
+   "any compression" claims. (e) The round trip does not cover `writeLinearTiff(..., true)`
+   (with alpha).
+
+4. **Allocation before validation (nit).** `readLinearTiff` allocates `width × height × 16`
+   bytes from the header before it decodes anything. A corrupt header with huge dimensions then
+   throws `std::bad_alloc`, not the `std::runtime_error` naming the file that the header
+   promises. Either catch it and `handle.fail("allocate the image")`, or loosen the `@throws`
+   text.
+
+5. **Style (nit, CLAUDE.md).** `Layout` (`LinearTiff.cpp:83`) has briefs for only 2 of its 10
+   fields. Add `///<` to `width`, `height`, `bits`, `format`, `samples`, `separate`, `tiled` and
+   `alpha` (for example "ExtraSamples meaning of the fourth sample"). In the test, `<type_traits>`
+   is missing for `std::is_same_v`, and `<cstring>` is included but unused. Includes,
+   quotes/angles, grouping and the `arraw` namespace are otherwise correct. Briefs use the right
+   noun and verb forms.
+
+6. **Design (no change).** `Layout` plus one `placeBlock` template over three sample types is
+   proportionate: `TIFFReadRGBA*` would lose 16-bit and float, and `TIFFReadScanline` cannot read
+   tiles. Reading per handle keeps the libtiff state per call, so there is no threading concern.
+
+Verdict: ready to commit after 1 (one check) and 5. Take 2(a) into the hook step that calls the
+reader. 3 and 4 are optional but cheap.
+
+## L3 — Linear TIFF reading (round 2)
+
+Scope: the same uncommitted diff after round 1's fixes (`src/core/LinearTiff.{h,cpp}`,
+`tests/test_LinearTiff.cpp`, `tests/CMakeLists.txt`), against linear-dng-plan "Reading a tool's
+TIFF" and L3, ADR 064 §5 and plan-steps-2 L3. `just format-check` is clean. The size (about 170 +
+380 lines) and the seven planned test names match the plan.
+
+Round 1 status: 1 (decoded byte count, zero capacity, `capacity` hoisted) is fixed. The check
+`got >= rows × blockWidth × channels × sampleSize` bounds every read `placeBlock` makes, and
+`TIFFStripSize` is per plane for separate planes, so it holds for every layout. 2(a) (first
+directory and position tags) is documented in the header. Taking the size check into B7b is
+still open for the hook. 3(a) (16-bit associated alpha) and 3(b) (alpha checked on every pixel)
+are fixed. 4 is resolved by documenting `std::bad_alloc`. 5 (`Layout` briefs, `<type_traits>`
+in the test, and `<cstring>` now used for `memcpy`) is fixed. I found no correctness, threading or
+lifetime issues, and no blocking issues.
+
+1. **Remaining test gaps (low, tests).** These are still uncovered from round 1: 3(c) refusal of
+   YCbCr and 16-bit float, so the switch's YCbCr branch and the "half float" promise in
+   `@throws` are unpinned; 3(d) a predictor (`PREDICTOR_HORIZONTAL` with LZW, and
+   `PREDICTOR_FLOATINGPOINT` for float, which is common in tools' output); 3(e) the round trip of
+   `writeLinearTiff(..., true)`. New: no big-endian file. Every test file is written in native
+   byte order, so the swab path for 16-bit and float is untested. Hugin on macOS or an older
+   tool could write `MM` files. One case with mode `"wb"` through `TIFFClientOpenExt` would
+   cover it, if `TiffSupport` can pass the mode. Each of these is a few lines on top of
+   `writeFile`, using one more `Spec` field.
+
+2. **Unchecked arithmetic on tile geometry (nit, robustness).** `across = (width + blockWidth -
+   1) / blockWidth` and `x0 = bx * blockWidth` are `uint32_t`. A corrupt header with a tile width
+   near 2^32 wraps `across` to 0. Today that cannot return a silent all-zero image, because
+   `TIFFTileSize` then gives an absurd capacity or 0, which throws (`bad_alloc` or "decode the
+   image data"). Computing in `std::uint64_t`, or refusing `blockWidth > width` for tiles
+   (rounded up to 16), would make that explicit. Optional.
+
+3. **Header contract wording (nit).** `@throws` lists "half float". The code also refuses 64-bit
+   float (double) samples and untyped (`SAMPLEFORMAT_VOID`) ones. Writing "float samples other
+   than 32-bit" would cover both. The message for untyped samples says "signed or untyped
+   samples", which is fine.
+
+4. **Style (nit, CLAUDE.md).** In the test, `Spec` has a brief for only one of its nine fields
+   (`extra`). The others (`bits`, `isFloat`, `samples`, `compression`, `tiled`, `separate`,
+   `photometric`, `icc`) need `///<` like `Layout` now has. In "A palette, CMYK or 1-bit file is
+   refused", the immediately invoked lambda repeats `readFailure`. Use
+   `readFailure(writeFile(dir, spec))`. Includes, their grouping and the namespace are correct.
+
+5. **Design (no change).** It stays proportionate: one `Layout`, one `placeBlock` template over
+   three sample types, and per-call handles. `memcpy` for the unaligned sample reads is right.
+
+Verdict: ready to commit. 4 is a two-minute fix and worth taking now. 1 is cheap and worth taking
+before B7b depends on the reader. 2 and 3 are optional.

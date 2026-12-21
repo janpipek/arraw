@@ -76,6 +76,7 @@ add_executable(arraw-tests
         test_ExportMetadata.cpp
         test_ExportQueue.cpp
         test_ConfigDirectory.cpp
+        test_LinearTiff.cpp
         test_TiffSupport.cpp
         test_ExportBatch.cpp
         test_ExportNaming.cpp
