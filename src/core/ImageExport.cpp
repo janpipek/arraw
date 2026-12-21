@@ -1,6 +1,7 @@
 #include "ImageExport.h"
 
 #include "EncodedForOutput.h"
+#include "LinearTiff.h"
 #include "MetadataEmbedding.h"
 #include "RowBands.h"
 #include "TimingTrace.h"
@@ -24,6 +25,7 @@
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <variant>
 #include <vector>
 
 using namespace arraw;
@@ -76,16 +78,21 @@ QByteArray fileFormatToString(ImageFileFormat format) {
 }
 
 /// @brief Validates the options applicable to the destination format.
+/// For an image in the working or an output encoding; a camera-native image has
+/// validateLinearExportOptions().
 void validateExportOptions(ImageFileFormat format, const ExportOptions& options) {
+    if (options.sharpening < 0 || options.sharpening > 100) {
+        throw std::invalid_argument("Export sharpening must be between 0 and 100");
+    }
+    if (options.bitDepth == 32) {
+        throw std::invalid_argument("32-bit export is for camera-native images only");
+    }
     if (options.encoding == workingEncoding || options.encoding == perceptualEncoding) {
         throw std::invalid_argument("The working and perceptual encodings are internal, not "
                                     "output ones");
     }
     if (options.bitDepth != 8 && options.bitDepth != 16) {
         throw std::invalid_argument("Export bit depth must be 8 or 16");
-    }
-    if (options.sharpening < 0 || options.sharpening > 100) {
-        throw std::invalid_argument("Export sharpening must be between 0 and 100");
     }
     if (format == ImageFileFormat::Jpeg) {
         if (options.bitDepth != 8) {
@@ -94,6 +101,19 @@ void validateExportOptions(ImageFileFormat format, const ExportOptions& options)
         if (options.quality < 0 || options.quality > 100) {
             throw std::invalid_argument("JPEG quality must be between 0 and 100");
         }
+    }
+}
+
+/// @brief Validates the options for a camera-native image, which is written as it is.
+void validateLinearExportOptions(ImageFileFormat format, const ExportOptions& options) {
+    if (format != ImageFileFormat::Tiff) {
+        throw std::invalid_argument("A camera-native image can only be exported as TIFF");
+    }
+    if (options.bitDepth != 16 && options.bitDepth != 32) {
+        throw std::invalid_argument("A camera-native image is exported with 16 or 32 bits");
+    }
+    if (options.sharpening != 0) {
+        throw std::invalid_argument("A camera-native image cannot be sharpened");
     }
 }
 
@@ -305,8 +325,20 @@ void arraw::exportImage(const ImageBuffer& image, const std::filesystem::path& p
                         DiagnosticLog& log) {
     const detail::TimingSpan timing("export.write");
     const auto format = extractImageFileFormat(path, options);
-    validateExportOptions(format, options);
-    const QImage qImage = prepareExportImage(image, format, options);
+    const bool linear = std::holds_alternative<CameraNative>(image.encoding());
+    if (linear) {
+        validateLinearExportOptions(format, options);
+    } else {
+        validateExportOptions(format, options);
+    }
+    // A camera-native image is encoded here, as it is; any other is converted for output.
+    QImage qImage;
+    QByteArray linearBytes;
+    if (linear) {
+        linearBytes = writeLinearTiff(image, options.bitDepth, !isOpaque(image));
+    } else {
+        qImage = prepareExportImage(image, format, options);
+    }
 
     /// Use QFile for path conversion on Qt 6.10; QSaveFile's std::filesystem::path
     /// constructor is available from Qt 6.11.
@@ -320,16 +352,24 @@ void arraw::exportImage(const ImageBuffer& image, const std::filesystem::path& p
     if (metadata && carriesAnything(metadata->selection)) {
         // Encoded in memory and given its metadata there, so that a failure of
         // either leaves the destination as it was, and the file is committed once.
-        QByteArray encoded;
-        QBuffer buffer(&encoded);
-        buffer.open(QIODevice::WriteOnly);
-        encode(buffer, qImage, format, options);
-        buffer.close();
+        QByteArray encoded = linearBytes;
+        if (!linear) {
+            QBuffer buffer(&encoded);
+            buffer.open(QIODevice::WriteOnly);
+            encode(buffer, qImage, format, options);
+            buffer.close();
+        }
         const QByteArray embedded = embedMetadata(
             encoded, *metadata,
-            {qImage.width(), qImage.height(), options.encoding == NamedEncoding::Srgb}, log);
+            {static_cast<int>(image.size().width), static_cast<int>(image.size().height),
+             !linear && options.encoding == NamedEncoding::Srgb},
+            log);
         const QByteArray& bytes = embedded.isNull() ? encoded : embedded;
         if (output.write(bytes) != bytes.size()) {
+            throw std::runtime_error("Cannot write export: " + output.errorString().toStdString());
+        }
+    } else if (linear) {
+        if (output.write(linearBytes) != linearBytes.size()) {
             throw std::runtime_error("Cannot write export: " + output.errorString().toStdString());
         }
     } else {

@@ -197,3 +197,153 @@ issues.
    `TIFF*`. The tests need `TIFF::TIFF` for `TIFFSetField` anyway.
 
 Verdict: ready. 1 can be carried into L2's tests. 2 to 4 are cheap and optional.
+
+## L2 — Linear TIFF writing (round 1)
+
+Scope: `git diff HEAD` plus the new `src/core/LinearTiff.{h,cpp}`, about 340 lines. This matches
+the step's size and file list. Checked against linear-dng-plan.md (Decisions row "Linear TIFF",
+L2), ADR 064 §"Linear TIFF", and the hook plan's run (free-space estimate). The structure is sound:
+it encodes before `QSaveFile` opens, so a failure leaves the destination as it was. Metadata goes
+through `embedMetadata` with `srgb = false`. It validates separately for camera-native images, and
+libtiff is reached only through `TiffSupport`. I found no threading or lifetime problems: the
+handle is per call and its handlers are per handle.
+
+1. **Deflate compression contradicts the plan and ADR 064 (medium, spec deviation).**
+   `LinearTiff.cpp:87`–`:88` sets `COMPRESSION_ADOBE_DEFLATE` and a horizontal or floating-point
+   predictor. The plan (Decisions, "Linear TIFF") and ADR 064's table both say **uncompressed**.
+   Consequences: (a) single-threaded zlib on every hook frame and every large export. Noisy linear
+   16-bit/float data compresses poorly, so the run is much slower for little gain. (b)
+   `PREDICTOR_FLOATINGPOINT` (3) is less widely supported by readers than plain float (some
+   non-libtiff readers refuse it). (c) It does not match what the step promised. Options:
+   (a) drop both tags, which is the cheapest and follows the spec (recommended); (b) keep deflate
+   and amend the plan and ADR 064 with the reason and a test that a reader such as `tiffinfo`, or
+   the L3 reader, accepts it.
+
+2. **Alpha is written whenever the buffer has 4 channels, not "only when the pixels have
+   transparency" (medium, spec deviation).** `LinearTiff.cpp:81` uses
+   `channelCount(image.format()) == 4`. The linear render always returns `RgbaF32`
+   (`Develop.cpp` `take()`), so **every** real linear TIFF gets an alpha channel, even a fully
+   opaque frame. The plan's Decisions row says "alpha only when the pixels have transparency", and
+   the hook plan's free-space estimate counts "plus 2 or 4 when the source has transparency".
+   Extra cost: 33 % more bytes per frame, and enblend/enfuse/nona treat the channel as a mask.
+   Opaque alpha is harmless there, but it is not what was specified. `ImageExport.cpp` already has
+   `isOpaque(image)`, so the fix is to pass `hasAlpha = !isOpaque(image)` into `writeLinearTiff`,
+   or compute it there, and write 3 samples otherwise. Add a test for both cases (see 3).
+
+3. **The real layout, RGBA, is untested, and so are the integer inputs (medium, test coverage).**
+   Every test uses `RgbF32`. The renderer's actual output, `RgbaF32` with straight alpha, never
+   reaches `writeLinearTiff` in a test, so `ExtraSamples` = 2, the 4-sample row stride and the
+   alpha values go unchecked. The `RgbU8`/`RgbU16` branches of `fraction()` are not covered
+   either. The `cameraImage(PixelFormat)` helper takes a format, but it fills only `RgbF32` and
+   returns zeros for the rest, so it looks like coverage it does not give. Suggested tests:
+   "An opaque RGBA camera-native image is written with three samples" (after 2), "A transparent
+   one keeps unassociated alpha" (checks `TIFFTAG_EXTRASAMPLES` and the 4th sample), and one
+   `RgbaU16` input to check the integer path round-trips exactly at 16 bits.
+
+4. **`TIFFSetField` results are ignored (low, correctness).** `LinearTiff.cpp:79`–`:94`. If one
+   fails (for example, a predictor or compression the linked libtiff was built without), libtiff
+   reports to the handle and returns 0. Writing then goes on with a default value, and `finish()`
+   still succeeds, as D0 round 2 #2 notes: "acceptable as long as callers check return values".
+   The result is a silently wrong file. Wrap the calls with a small lambda,
+   `set(tag, args...) -> if (!TIFFSetField(...)) handle.fail("set tag N")`. Fixing 1 removes the
+   likeliest failures.
+
+5. **Peak memory is doubled by copying `vector<std::byte>` into `QByteArray` (low, efficiency).**
+   `LinearTiff.cpp:104`–`:105`. For a 100 MP RGBA float panorama (1.6 GB), the vector and the
+   copy coexist, and with metadata `embedMetadata` makes a third buffer. Options: return
+   `std::vector<std::byte>` and wrap it with `QByteArray::fromRawData` at the call site, which is
+   zero-copy while the vector lives; or let `TiffSupport` grow a `QByteArray` directly. Not
+   blocking at current frame sizes.
+
+6. **The `exportImage` documentation is now partly stale (nit, docs).** `ImageExport.h`: the
+   `@param image` line still says "encoded as sRGB, Display P3, or Adobe RGB". It should add "or
+   camera-native (see above)". The `bitDepth` brief is fine.
+
+7. **Style nits in the tests (nit, CLAUDE.md).** In `test_ImageExport.cpp`, the brief of
+   `struct ReadBack` is a verb form ("Reads a written TIFF back…"). Classes need a noun form, for
+   example "Fields and samples of a written TIFF, read back". `ReadBack::samples()` and
+   `readBack()` have no brief. The production code's includes, briefs and namespace are fine.
+   `validateExportOptions` now checks sharpening first and gives a new message for 32 bits. That
+   only reorders refusals of invalid input, so it is not a behaviour change.
+
+8. **Things I checked that need no change.** `exiv2` rewrites the TIFF and keeps the float
+   samples: the metadata test reads back 2.5. The encoding and `embedProfile` options are ignored
+   for camera-native images, as documented. `y * perRow` is computed in `size_t`. Validation runs
+   before encoding, and the refused cases leave no file (tested). D0 round 2 #1 (a refused write
+   tested end to end) is still not covered. It cannot be reached through `exportImage` without a
+   failure hook, so I would accept it as is.
+
+Verdict: not ready yet. Fix 1 and 2, or amend the plan and ADR 064 if the deviation is wanted
+(ask the user, since both contradict ADR 064's table). Add the tests in 3. 4 is cheap, 5 to 7 are
+optional.
+
+## L2 — Linear TIFF writing (round 2)
+
+Scope: `git diff HEAD` plus the new `src/core/LinearTiff.{h,cpp}`. Checked against the plan's L2
+step and "Linear TIFF" Decisions row, ADR 064's table, ADR 062 (one export layer), and round 1.
+
+Round 1 status: #1 (deflate) fixed, the file is uncompressed and tested. #2 (alpha) fixed:
+`exportImage` passes `!isOpaque(image)` and writes three samples otherwise. Both cases are tested.
+#3 (RGBA and integer inputs) fixed for `RgbaF32`, `RgbaU16` and `RgbU16`. #4 (`TIFFSetField`
+results) fixed with the `set` lambda. #6 (stale `@param image`) fixed. #7 fixed, except as noted in
+5 below. #5 (peak memory) is still open and is repeated as 3 below.
+
+I also linked a probe against the container-debug `libarraw.a` (built after these sources were
+last changed). It wrote a transparent `RgbaF32` camera-native image with metadata from
+`exif-32x24.dng`, at 16 and 32 bits. `exiftool` confirms that the exiv2 rewrite keeps
+`SamplesPerPixel` 4, `ExtraSamples` = unassociated alpha, `SampleFormat` (float or unsigned),
+uncompressed, `ColorSpace` uncalibrated, and no ICC profile. The pixels read back unchanged. No
+test covers alpha together with metadata; see 4.
+
+I found no correctness bugs, no threading or lifetime problems (the handle is per call, and
+encoding happens before `QSaveFile` opens), and no behaviour change for developed images. The
+only change there is that 32 bits and out-of-range sharpening are refused earlier, with new
+messages.
+
+1. **A NaN sample in a 16-bit file goes through `std::lround(NaN)` (low, correctness).**
+   `LinearTiff.cpp:41`. `std::clamp` passes NaN through, and `lround(NaN)` gives an unspecified
+   value (FE_INVALID). On x86 that is `LONG_MIN`, which casts to 0; the probe showed NaN → 0.
+   Float keeps NaN and negative values, as the documentation says ("keeps every value"). The
+   renderer should not produce NaN, so this only matters if it ever does. Options: (a) map
+   non-finite values to 0 explicitly in `convertRow`, for example `value >= 0.0F ? min(value, 1)
+   : 0`, which also handles NaN; (b) leave it and note it. Negative float values (resampling
+   overshoot) are kept in float files. That is consistent with "numbers as they are", but L3 and
+   B11 should expect them.
+
+2. **ADR 064's table says "RGB" and does not mention alpha (nit, docs).** ADR 064 line 25 says
+   "RGB, 16-bit integer or 32-bit float, uncompressed, …". The plan's Decisions row and the code
+   say "alpha only when the pixels have transparency". The plan wins, but the ADR should say the
+   same thing, because L3 and the hook read it. Add "alpha (unassociated) only when some pixel is
+   transparent" to the row.
+
+3. **The extra full copy in `writeLinearTiff` is still there (low, efficiency; round 1 #5).**
+   `LinearTiff.cpp:118`–`:119`. The `vector<std::byte>` from `finish()` is copied into a
+   `QByteArray`, so the file exists twice at peak, and three times with metadata. That is about
+   3.6 GB at peak for a 100 MP float RGB frame with metadata (1.2 GB per copy). Options as before: let
+   `TiffSupport` write into a `QByteArray`, or return the vector and wrap it with
+   `QByteArray::fromRawData` while the vector lives. Not blocking at current frame sizes, but the
+   hook writes such frames on every run.
+
+4. **Test gaps (low, tests).** (a) No test writes a transparent image *with* metadata. The probe
+   shows it works, but the exiv2 rewrite of `ExtraSamples` is exactly the kind of thing a future
+   exiv2 update could change, and the hook's frames carry metadata. (b) `cameraImage` fills
+   `RgbU8`/`RgbaU8` (`test_ImageExport.cpp:617`–`:628`), but no test uses them, so the 8-bit
+   `fraction()` path is uncovered and that helper code is dead. Either add one 8-bit to 16-bit
+   case (v × 257) or drop the branch. (c) `readBack` collects `photometric` (`:664`), but nothing
+   asserts `PHOTOMETRIC_RGB`. No test asserts `SAMPLEFORMAT_UINT` for 16 bits either. (d)
+   `readBack` ignores the results of `TIFFReadScanline` and `TIFFGetField`. A failed read leaves
+   zeros, which some assertions (for example `samples[4] == 0`) would accept.
+
+5. **Style nits (nit, CLAUDE.md).** `writeAll` (`LinearTiff.cpp:64`) has no Doxygen brief; every
+   other function in the file has one. The `ReadBack` brief says "first-strip samples", but
+   `readBack` reads every scanline. Say "The fields and samples of a written TIFF, read back".
+   Includes, the `arraw` namespace and the other briefs are fine.
+
+6. **Small simplification (nit).** `exportImage` now has three write branches, and two of them
+   repeat the same `output.write`/error code (`ImageExport.cpp:355`–`:375`). Because the linear
+   bytes already exist, the linear case could join the metadata branch with one `bytes` variable
+   (encoded in memory either way), which leaves two branches. Optional.
+
+Verdict: ready. Round 1's blocking findings are resolved and the step's file list, tests and size
+match the plan. Before L3, I would take 2 (ADR wording) and 4a and 4b (one test each). 1, 3, 5 and
+6 are optional.

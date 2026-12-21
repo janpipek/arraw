@@ -16,8 +16,9 @@ struct ExportOptions {
     std::optional<ImageFileFormat> format =
         std::nullopt;                             ///< Derived from the extension when absent.
     NamedEncoding encoding = NamedEncoding::Srgb; ///< sRGB, Display P3, or Adobe RGB.
-    int bitDepth = 8;                             ///< Bits per channel: 8 or 16; JPEG requires 8.
-    int quality = 90;                             ///< JPEG quality, 0–100; ignored for PNG/TIFF.
+    int bitDepth = 8;         ///< Bits per channel: 8 or 16; JPEG requires 8; 32 (float) only for a
+                              ///< camera-native image.
+    int quality = 90;         ///< JPEG quality, 0–100; ignored for PNG/TIFF.
     bool embedProfile = true; ///< Embedded output ICC profile; conversion always applies.
     int sharpening = 0;       ///< Output sharpening amount, 0–100; 0 is off (ADR 026).
 };
@@ -54,8 +55,15 @@ struct ExportMetadata {
 };
 
 /// @brief Converts and atomically writes an image to the destination.
+///
+/// A camera-native image (::arraw::CameraNative) is written as it is, with no output conversion:
+/// as TIFF only, with 16 bits (values clipped to 0 to 1) or 32 bits (float, values above 1 kept),
+/// sharpening 0, and @ref ExportOptions::encoding and @ref ExportOptions::embedProfile ignored.
+/// The file has no colour description: no ICC profile, and an uncalibrated EXIF ColorSpace when
+/// metadata is carried.
 /// @param image Source in RgbU8, RgbaU8, RgbaU16, or RgbaF32 layout, encoded
-/// as sRGB, Display P3, or Adobe RGB. JPEG requires fully opaque pixels.
+/// as sRGB, Display P3, Adobe RGB, or camera-native (any layout). JPEG requires fully opaque
+/// pixels.
 /// @param path Destination to create or replace after successful encoding.
 /// @param options Output settings; the working encoding is not a valid output, and
 /// sharpening must be between 0 and 100.
