@@ -31,11 +31,32 @@ namespace {
 
 /// Formats in the order the format box lists them.
 constexpr ImageFileFormat formats[]{ImageFileFormat::Jpeg, ImageFileFormat::Png,
-                                    ImageFileFormat::Tiff};
+                                    ImageFileFormat::Tiff, ImageFileFormat::Dng};
 
 /// Encodings in the order the profile box lists them.
 constexpr NamedEncoding encodings[]{NamedEncoding::Srgb, NamedEncoding::DisplayP3,
                                     NamedEncoding::AdobeRgb};
+
+/// Position of the camera-linear item in the profile box, after the encodings.
+constexpr int linearProfile = static_cast<int>(std::size(encodings));
+
+/// Position of the 8-bit item in the depth box.
+constexpr int depth8 = 0;
+/// Position of the 16-bit item in the depth box.
+constexpr int depth16 = 1;
+/// Position of the 32-bit float item in the depth box.
+constexpr int depthFloat = 2;
+
+/// @brief Enables or disables an item of a combo box, with a tooltip that says why when disabled.
+/// @param box The box.
+/// @param index Position of the item.
+/// @param enabled Whether the item can be chosen.
+/// @param reason What to say when it cannot; ignored otherwise.
+void setItemEnabled(QComboBox* box, int index, bool enabled, const QString& reason) {
+    auto* model = qobject_cast<QStandardItemModel*>(box->model());
+    model->item(index)->setEnabled(enabled);
+    box->setItemData(index, enabled ? QVariant() : QVariant(reason), Qt::ToolTipRole);
+}
 
 /// @brief Gives the position of a value in a list, or 0.
 template <typename T, std::size_t N> int indexOf(const T (&list)[N], T value) {
@@ -93,6 +114,14 @@ constexpr int shadowedRole = Qt::UserRole + 2;
 /// Item data of the picker: the item's text without any "(modified)" mark.
 constexpr int labelRole = Qt::UserRole + 3;
 
+/// @brief Gives the item of the depth box that stands for the depth in settings.
+int depthOf(const ExportSettings& settings) {
+    if (settings.floatSamples) {
+        return depthFloat;
+    }
+    return settings.sixteenBit || settings.format == ImageFileFormat::Dng ? depth16 : depth8;
+}
+
 /// @brief Makes a path a string for display.
 QString shown(const std::filesystem::path& path) {
     return QString::fromStdU16String(path.u16string());
@@ -116,18 +145,20 @@ ExportDialog::ExportDialog(const ExportSettings& initial, ImageSize frame, Expor
 
     auto* form = new QFormLayout;
     formatBox_ = new QComboBox;
-    formatBox_->addItems({tr("JPEG"), tr("PNG"), tr("TIFF")});
+    formatBox_->addItems({tr("JPEG"), tr("PNG"), tr("TIFF"), tr("DNG (linear)")});
     formatBox_->setCurrentIndex(indexOf(formats, initial.format));
     form->addRow(tr("Format:"), formatBox_);
 
     profileBox_ = new QComboBox;
-    profileBox_->addItems({tr("sRGB"), tr("Display P3"), tr("Adobe RGB")});
-    profileBox_->setCurrentIndex(indexOf(encodings, initial.encoding));
+    profileBox_->addItems({tr("sRGB"), tr("Display P3"), tr("Adobe RGB"), tr("Camera (linear)")});
+    profileBox_->setCurrentIndex(initial.linear ? linearProfile
+                                                : indexOf(encodings, initial.encoding));
     form->addRow(tr("Colour profile:"), profileBox_);
 
-    sixteenBitCheck_ = new QCheckBox(tr("16-bit per channel"));
-    sixteenBitCheck_->setChecked(initial.sixteenBit);
-    form->addRow(QString(), sixteenBitCheck_);
+    depthBox_ = new QComboBox;
+    depthBox_->addItems({tr("8-bit"), tr("16-bit"), tr("32-bit float")});
+    depthBox_->setCurrentIndex(depthOf(initial));
+    form->addRow(tr("Bit depth:"), depthBox_);
     root->addLayout(form);
 
     auto* sizeGroup = new QGroupBox(tr("Output Size"));
@@ -163,11 +194,11 @@ ExportDialog::ExportDialog(const ExportSettings& initial, ImageSize frame, Expor
     qualityGroup_->setLayout(linkedRow(qualitySlider_, qualitySpin_, 0, 100, initial.quality));
     root->addWidget(qualityGroup_);
 
-    auto* sharpenGroup = new QGroupBox(tr("Output Sharpening"));
+    sharpenGroup_ = new QGroupBox(tr("Output Sharpening"));
     sharpenSlider_ = new QSlider;
     sharpenSpin_ = new QSpinBox;
-    sharpenGroup->setLayout(linkedRow(sharpenSlider_, sharpenSpin_, 0, 100, initial.sharpening));
-    root->addWidget(sharpenGroup);
+    sharpenGroup_->setLayout(linkedRow(sharpenSlider_, sharpenSpin_, 0, 100, initial.sharpening));
+    root->addWidget(sharpenGroup_);
 
     auto* metadataGroup = new QGroupBox(tr("Metadata"));
     auto* metadataLayout = new QVBoxLayout(metadataGroup);
@@ -194,6 +225,7 @@ ExportDialog::ExportDialog(const ExportSettings& initial, ImageSize frame, Expor
 
     connect(formatBox_, &QComboBox::currentIndexChanged, this, [this] { updateEnabled(); });
     connect(sizeBox_, &QComboBox::currentIndexChanged, this, [this] { updateEnabled(); });
+    connect(profileBox_, &QComboBox::currentIndexChanged, this, [this] { updateEnabled(); });
     updateEnabled();
 
     // Any change of a control may make the chosen preset modified, or not.
@@ -201,7 +233,7 @@ ExportDialog::ExportDialog(const ExportSettings& initial, ImageSize frame, Expor
     connect(formatBox_, &QComboBox::currentIndexChanged, this, changed);
     connect(profileBox_, &QComboBox::currentIndexChanged, this, changed);
     connect(sizeBox_, &QComboBox::currentIndexChanged, this, changed);
-    connect(sixteenBitCheck_, &QCheckBox::toggled, this, changed);
+    connect(depthBox_, &QComboBox::currentIndexChanged, this, changed);
     connect(enlargeCheck_, &QCheckBox::toggled, this, changed);
     connect(captureCheck_, &QCheckBox::toggled, this, changed);
     connect(locationCheck_, &QCheckBox::toggled, this, changed);
@@ -441,21 +473,22 @@ std::optional<std::string> ExportDialog::chosenPreset() const {
 }
 
 void ExportDialog::apply(const ExportSettings& settings) {
-    formatBox_->setCurrentIndex(indexOf(formats, settings.format));
-    profileBox_->setCurrentIndex(indexOf(encodings, settings.encoding));
+    const ExportSettings s = canonical(settings);
+    formatBox_->setCurrentIndex(indexOf(formats, s.format));
+    profileBox_->setCurrentIndex(s.linear ? linearProfile : indexOf(encodings, s.encoding));
     updateEnabled();
-    sixteenBitCheck_->setChecked(settings.sixteenBit && settings.format != ImageFileFormat::Jpeg);
-    if (settings.resize) {
-        widthSpin_->setValue(spinValue(settings.width));
-        heightSpin_->setValue(spinValue(settings.height));
+    depthBox_->setCurrentIndex(depthOf(s));
+    if (s.resize) {
+        widthSpin_->setValue(spinValue(s.width));
+        heightSpin_->setValue(spinValue(s.height));
     }
-    sizeBox_->setCurrentIndex(sizeChoiceOf(settings));
-    enlargeCheck_->setChecked(settings.resize && settings.allowEnlarging);
-    qualitySpin_->setValue(settings.quality);
-    sharpenSpin_->setValue(settings.sharpening);
-    captureCheck_->setChecked(settings.captureInfo);
-    locationCheck_->setChecked(settings.location);
-    descriptiveCheck_->setChecked(settings.descriptive);
+    sizeBox_->setCurrentIndex(sizeChoiceOf(s));
+    enlargeCheck_->setChecked(s.resize && s.allowEnlarging);
+    qualitySpin_->setValue(s.quality);
+    sharpenSpin_->setValue(s.sharpening);
+    captureCheck_->setChecked(s.captureInfo);
+    locationCheck_->setChecked(s.location);
+    descriptiveCheck_->setChecked(s.descriptive);
     updateEnabled();
 }
 
@@ -595,12 +628,54 @@ void ExportDialog::setAsidePresets() {
 void ExportDialog::updateEnabled() {
     const ImageFileFormat format = formats[formatBox_->currentIndex()];
     const bool jpeg = format == ImageFileFormat::Jpeg;
-    // JPEG has 8 bits only: shown unchecked, and disabled.
-    if (jpeg) {
-        sixteenBitCheck_->setChecked(false);
+    const bool dng = format == ImageFileFormat::Dng;
+    const bool tiff = format == ImageFileFormat::Tiff;
+    // Choices that fall away when the format cannot have them are set back, so that the box
+    // shows what is written. The boxes are set with their signals blocked; the caller's later
+    // refreshPresetState sees the result.
+    const QSignalBlocker profileBlocker(profileBox_);
+    const QSignalBlocker depthBlocker(depthBox_);
+
+    // A DNG is the camera's linear values; only a TIFF may choose them; JPEG and PNG cannot.
+    if (dng) {
+        profileBox_->setCurrentIndex(linearProfile);
+    } else if (!tiff && profileBox_->currentIndex() == linearProfile) {
+        profileBox_->setCurrentIndex(0);
     }
-    sixteenBitCheck_->setEnabled(!jpeg);
+    setItemEnabled(profileBox_, linearProfile, tiff || dng,
+                   tr("The camera's own values are written by TIFF and DNG only."));
+    profileBox_->setEnabled(!dng);
+    profileBox_->setToolTip(dng ? tr("A DNG always holds the camera's own linear values.")
+                                : QString());
+    const bool linear = profileBox_->currentIndex() == linearProfile;
+
+    // Depth: JPEG has 8 bits; a DNG has 16; float only for a linear TIFF.
+    if (jpeg) {
+        depthBox_->setCurrentIndex(depth8);
+    } else if (dng || (linear && depthBox_->currentIndex() == depth8)) {
+        depthBox_->setCurrentIndex(depth16);
+    } else if (!(tiff && linear) && depthBox_->currentIndex() == depthFloat) {
+        depthBox_->setCurrentIndex(depth16);
+    }
+    setItemEnabled(depthBox_, depth8, !dng && !linear,
+                   dng ? tr("A DNG is always 16-bit.")
+                       : tr("Linear values need 16 bits or float."));
+    setItemEnabled(depthBox_, depth16, !jpeg, tr("JPEG has 8 bits only."));
+    setItemEnabled(
+        depthBox_, depthFloat, tiff && linear,
+        dng ? tr("A DNG is always 16-bit.")
+            : tr("32-bit float is for a linear TIFF: choose Camera (linear) with TIFF."));
+    depthBox_->setEnabled(!jpeg && !dng);
+    depthBox_->setToolTip(jpeg  ? tr("JPEG has 8 bits only.")
+                          : dng ? tr("A DNG is always 16-bit.")
+                                : QString());
+
     qualityGroup_->setEnabled(jpeg);
+    qualityGroup_->setToolTip(jpeg ? QString() : tr("Quality applies to JPEG only."));
+    sharpenGroup_->setEnabled(!linear);
+    sharpenGroup_->setToolTip(linear ? tr("Linear values are written as the camera saw them, "
+                                          "without output sharpening.")
+                                     : QString());
     const int choice = sizeBox_->currentIndex();
     const bool custom = choice == sizeBox_->count() - 1;
     sizeForm_->setRowVisible(widthSpin_, custom);
@@ -618,18 +693,23 @@ ExportSettings ExportDialog::settings() const {
     const std::uint32_t edge = preset ? edges[static_cast<std::size_t>(choice - 1)] : 0;
     const std::uint32_t width = custom ? static_cast<std::uint32_t>(widthSpin_->value()) : edge;
     const std::uint32_t height = custom ? static_cast<std::uint32_t>(heightSpin_->value()) : edge;
-    return {.format = formats[formatBox_->currentIndex()],
-            .encoding = encodings[profileBox_->currentIndex()],
-            .sixteenBit = sixteenBitCheck_->isChecked(),
-            .resize = choice != 0,
-            .width = width,
-            .height = height,
-            .allowEnlarging = enlargeCheck_->isChecked(),
-            .quality = qualitySpin_->value(),
-            .sharpening = sharpenSpin_->value(),
-            .captureInfo = captureCheck_->isChecked(),
-            .location = locationCheck_->isChecked(),
-            .descriptive = descriptiveCheck_->isChecked()};
+    const bool linear = profileBox_->currentIndex() == linearProfile;
+    const int depth = depthBox_->currentIndex();
+    return canonical(
+        {.format = formats[formatBox_->currentIndex()],
+         .encoding = linear ? NamedEncoding::Srgb : encodings[profileBox_->currentIndex()],
+         .linear = linear,
+         .floatSamples = depth == depthFloat,
+         .sixteenBit = depth == depth16,
+         .resize = choice != 0,
+         .width = width,
+         .height = height,
+         .allowEnlarging = enlargeCheck_->isChecked(),
+         .quality = qualitySpin_->value(),
+         .sharpening = sharpenSpin_->value(),
+         .captureInfo = captureCheck_->isChecked(),
+         .location = locationCheck_->isChecked(),
+         .descriptive = descriptiveCheck_->isChecked()});
 }
 
 } // namespace arraw::app

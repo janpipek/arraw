@@ -195,6 +195,8 @@ void saveExportSettings(const ExportSettings& settings, QSettings& store) {
     store.setValue(exportGroup + "format", static_cast<int>(settings.format));
     store.setValue(exportGroup + "encoding", static_cast<int>(settings.encoding));
     store.setValue(exportGroup + "sixteenBit", settings.sixteenBit);
+    store.setValue(exportGroup + "linear", settings.linear);
+    store.setValue(exportGroup + "floatSamples", settings.floatSamples);
     store.setValue(exportGroup + "resize", settings.resize);
     if (settings.resize) {
         store.setValue(exportGroup + "width", settings.width);
@@ -210,12 +212,15 @@ void saveExportSettings(const ExportSettings& settings, QSettings& store) {
 
 ExportSettings restoreExportSettings(QSettings& store) {
     ExportSettings settings;
-    switch (storedExportInt(store, "format", static_cast<int>(settings.format), 0, 2)) {
+    switch (storedExportInt(store, "format", static_cast<int>(settings.format), 0, 3)) {
     case static_cast<int>(ImageFileFormat::Png):
         settings.format = ImageFileFormat::Png;
         break;
     case static_cast<int>(ImageFileFormat::Tiff):
         settings.format = ImageFileFormat::Tiff;
+        break;
+    case static_cast<int>(ImageFileFormat::Dng):
+        settings.format = ImageFileFormat::Dng;
         break;
     default:
         break;
@@ -225,6 +230,9 @@ ExportSettings restoreExportSettings(QSettings& store) {
                                          static_cast<int>(NamedEncoding::AdobeRgb));
     settings.encoding = static_cast<NamedEncoding>(encoding);
     settings.sixteenBit = store.value(exportGroup + "sixteenBit", settings.sixteenBit).toBool();
+    settings.linear = store.value(exportGroup + "linear", settings.linear).toBool();
+    settings.floatSamples =
+        store.value(exportGroup + "floatSamples", settings.floatSamples).toBool();
     const int width = storedExportInt(store, "width", 0, 1, 99999);
     const int height = storedExportInt(store, "height", 0, 1, 99999);
     if (store.value(exportGroup + "resize", false).toBool() && width > 0 && height > 0) {
@@ -239,7 +247,8 @@ ExportSettings restoreExportSettings(QSettings& store) {
     settings.captureInfo = store.value(exportGroup + "captureInfo", settings.captureInfo).toBool();
     settings.location = store.value(exportGroup + "location", settings.location).toBool();
     settings.descriptive = store.value(exportGroup + "descriptive", settings.descriptive).toBool();
-    return settings;
+    // A combination no format allows (an older file, a hand edit) comes out as one that is valid.
+    return canonical(settings);
 }
 
 } // namespace arraw::app

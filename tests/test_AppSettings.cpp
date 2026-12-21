@@ -353,6 +353,31 @@ TEST_CASE("Settings are remembered, the custom size included", "[app][export][se
     REQUIRE(restored.height == 456);
 }
 
+TEST_CASE("The linear and float choices are stored", "[app][export][settings]") {
+    const test::TempDir dir;
+    const QString file = QString::fromStdU16String(dir.file("settings.ini").u16string());
+    QSettings store(file, QSettings::IniFormat);
+    const ExportSettings frames{
+        .format = ImageFileFormat::Tiff, .linear = true, .floatSamples = true};
+    app::saveExportSettings(frames, store);
+    CHECK(canonical(app::restoreExportSettings(store)) == canonical(frames));
+
+    const ExportSettings dng{.format = ImageFileFormat::Dng, .linear = true};
+    app::saveExportSettings(dng, store);
+    const ExportSettings restored = app::restoreExportSettings(store);
+    CHECK(restored.format == ImageFileFormat::Dng);
+    CHECK(restored.linear);
+    CHECK(restored.sixteenBit);
+
+    // A float JPEG stored by hand comes out as a valid, developed JPEG.
+    store.setValue("export/format", 0);
+    store.setValue("export/linear", true);
+    store.setValue("export/floatSamples", true);
+    const ExportSettings odd = app::restoreExportSettings(store);
+    CHECK_FALSE(odd.linear);
+    CHECK_FALSE(odd.floatSamples);
+}
+
 TEST_CASE("The original size is stored as no resizing, and is the default",
           "[app][export][settings]") {
     const test::TempDir dir;

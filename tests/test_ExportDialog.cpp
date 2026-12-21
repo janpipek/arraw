@@ -53,6 +53,22 @@ QCheckBox* enlargeOf(ExportDialog& dialog) {
     return nullptr;
 }
 
+/// @brief Finds a combo box by one of its item texts.
+QComboBox* boxWith(ExportDialog& dialog, const QString& text) {
+    for (auto* box : dialog.findChildren<QComboBox*>()) {
+        if (box->findText(text) >= 0) {
+            return box;
+        }
+    }
+    return nullptr;
+}
+
+/// @brief Tells whether an item of a combo box can be chosen.
+bool itemEnabled(const QComboBox* box, const QString& text) {
+    const auto* model = qobject_cast<const QStandardItemModel*>(box->model());
+    return model->item(box->findText(text))->isEnabled();
+}
+
 } // namespace
 
 TEST_CASE("The export dialog offers the original size and the long edges",
@@ -593,4 +609,151 @@ TEST_CASE("The dialog reports what it finds in the presets file to the debug log
     dialog.setDiagnostics(&log);
     REQUIRE(QTest::qWaitFor([&] { return debugLog.diagnostics.rowCount() > 1; }, 5000));
     CHECK(notice(1) == "ExportPresetsUnreadable");
+}
+
+TEST_CASE("DNG forces camera-linear and 16 bits", "[app][dialog][export]") {
+    ExportDialog dialog(ExportSettings{.format = ImageFileFormat::Tiff, .sixteenBit = true}, frame);
+    auto* format = boxWith(dialog, QObject::tr("DNG (linear)"));
+    auto* profile = boxWith(dialog, QObject::tr("Camera (linear)"));
+    auto* depth = boxWith(dialog, QObject::tr("32-bit float"));
+    REQUIRE((format != nullptr && profile != nullptr && depth != nullptr));
+    CHECK_FALSE(dialog.settings().linear);
+
+    format->setCurrentIndex(format->findText(QObject::tr("DNG (linear)")));
+    ExportSettings settings = dialog.settings();
+    CHECK(settings.format == ImageFileFormat::Dng);
+    CHECK(settings.linear);
+    CHECK(settings.sixteenBit);
+    CHECK_FALSE(settings.floatSamples);
+    CHECK_FALSE(profile->isEnabled());
+    CHECK_FALSE(depth->isEnabled());
+    CHECK_FALSE(profile->toolTip().isEmpty());
+    CHECK_FALSE(depth->toolTip().isEmpty());
+    CHECK_NOTHROW(validate(settings));
+
+    // Back to a TIFF: the colour is free again, and still linear until changed.
+    format->setCurrentIndex(format->findText(QObject::tr("TIFF")));
+    CHECK(profile->isEnabled());
+    CHECK(depth->isEnabled());
+    // JPEG cannot hold the camera's values.
+    format->setCurrentIndex(format->findText(QObject::tr("JPEG")));
+    settings = dialog.settings();
+    CHECK_FALSE(settings.linear);
+    CHECK_FALSE(settings.sixteenBit);
+    CHECK_FALSE(itemEnabled(profile, QObject::tr("Camera (linear)")));
+    CHECK_FALSE(
+        profile->itemData(profile->findText(QObject::tr("Camera (linear)")), Qt::ToolTipRole)
+            .toString()
+            .isEmpty());
+}
+
+TEST_CASE("32-bit float is offered only for a linear TIFF", "[app][dialog][export]") {
+    ExportDialog dialog(ExportSettings{.format = ImageFileFormat::Tiff}, frame);
+    auto* format = boxWith(dialog, QObject::tr("DNG (linear)"));
+    auto* profile = boxWith(dialog, QObject::tr("Camera (linear)"));
+    auto* depth = boxWith(dialog, QObject::tr("32-bit float"));
+    REQUIRE((format != nullptr && profile != nullptr && depth != nullptr));
+    const QString floatText = QObject::tr("32-bit float");
+
+    CHECK_FALSE(itemEnabled(depth, floatText));
+    CHECK_FALSE(depth->itemData(depth->findText(floatText), Qt::ToolTipRole).toString().isEmpty());
+
+    profile->setCurrentIndex(profile->findText(QObject::tr("Camera (linear)")));
+    CHECK(itemEnabled(depth, floatText));
+    // Linear values are not 8-bit: the box moved to 16.
+    CHECK_FALSE(itemEnabled(depth, QObject::tr("8-bit")));
+    CHECK(dialog.settings().sixteenBit);
+    depth->setCurrentIndex(depth->findText(floatText));
+    ExportSettings settings = dialog.settings();
+    CHECK(settings.floatSamples);
+    CHECK(settings.linear);
+    CHECK(optionsOf(settings).bitDepth == 32);
+
+    // Back to a developed colour: float falls away.
+    profile->setCurrentIndex(0);
+    CHECK_FALSE(dialog.settings().floatSamples);
+    CHECK_FALSE(dialog.settings().linear);
+    CHECK_FALSE(itemEnabled(depth, floatText));
+
+    // PNG and DNG never offer it.
+    profile->setCurrentIndex(profile->findText(QObject::tr("Camera (linear)")));
+    depth->setCurrentIndex(depth->findText(floatText));
+    format->setCurrentIndex(format->findText(QObject::tr("PNG")));
+    CHECK_FALSE(itemEnabled(depth, floatText));
+    CHECK_FALSE(dialog.settings().floatSamples);
+    CHECK_FALSE(dialog.settings().linear);
+}
+
+TEST_CASE("A linear preset applied to the dialog shows its choices", "[app][dialog][export]") {
+    Presets p;
+    const ExportSettings linearFloat{.format = ImageFileFormat::Tiff,
+                                     .linear = true,
+                                     .floatSamples = true,
+                                     .resize = true,
+                                     .width = 1600,
+                                     .height = 1600};
+    const ExportSettings dng{.format = ImageFileFormat::Dng, .linear = true, .sixteenBit = true};
+    p.save("Frames", linearFloat);
+    p.save("Raw copy", dng);
+    ExportDialog dialog(ExportSettings{}, frame, &p.store);
+
+    auto* depthBox = boxWith(dialog, QObject::tr("32-bit float"));
+    auto* profileBox = boxWith(dialog, QObject::tr("Camera (linear)"));
+    REQUIRE((depthBox != nullptr && profileBox != nullptr));
+    choose(presetBoxOf(dialog), "Frames");
+    CHECK(dialog.settings() == linearFloat);
+    CHECK(depthBox->currentText() == QObject::tr("32-bit float"));
+    CHECK(profileBox->currentText() == QObject::tr("Camera (linear)"));
+    CHECK(presetBoxOf(dialog)->currentText() == "Frames");
+
+    choose(presetBoxOf(dialog), "Raw copy");
+    CHECK(canonical(dialog.settings()) == canonical(dng));
+    CHECK(dialog.settings().format == ImageFileFormat::Dng);
+    CHECK(presetBoxOf(dialog)->currentText() == "Raw copy");
+
+    // Then a developed preset takes the colour and the depth back.
+    choose(presetBoxOf(dialog), "Full size JPEG");
+    CHECK_FALSE(dialog.settings().linear);
+    CHECK(profileBox->currentText() == QObject::tr("sRGB"));
+}
+
+TEST_CASE("A linear or DNG choice drops the sharpening, so the settings validate",
+          "[app][dialog][export]") {
+    ExportDialog dialog(
+        ExportSettings{
+            .format = ImageFileFormat::Tiff, .sixteenBit = true, .quality = 85, .sharpening = 30},
+        frame);
+    auto* format = boxWith(dialog, QObject::tr("DNG (linear)"));
+    auto* profile = boxWith(dialog, QObject::tr("Camera (linear)"));
+    REQUIRE((format != nullptr && profile != nullptr));
+    CHECK(dialog.settings().sharpening == 30);
+
+    format->setCurrentIndex(format->findText(QObject::tr("DNG (linear)")));
+    CHECK(dialog.settings().sharpening == 0);
+    CHECK_NOTHROW(validate(dialog.settings()));
+    CHECK(optionsOf(dialog.settings()).sharpening == 0);
+
+    format->setCurrentIndex(format->findText(QObject::tr("TIFF")));
+    profile->setCurrentIndex(profile->findText(QObject::tr("Camera (linear)")));
+    CHECK(dialog.settings().sharpening == 0);
+    CHECK_NOTHROW(validate(dialog.settings()));
+    CHECK(optionsOf(dialog.settings()).sharpening == 0);
+}
+
+TEST_CASE("Changing the colour profile does not mark a matching preset modified",
+          "[app][dialog][export][presets]") {
+    Presets p;
+    p.save("Tiff16", ExportSettings{.format = ImageFileFormat::Tiff, .sixteenBit = true});
+    ExportDialog dialog(ExportSettings{}, frame, &p.store);
+    auto* profile = boxWith(dialog, QObject::tr("Camera (linear)"));
+    auto* depth = boxWith(dialog, QObject::tr("32-bit float"));
+    REQUIRE((profile != nullptr && depth != nullptr));
+    choose(presetBoxOf(dialog), "Tiff16");
+    REQUIRE(presetBoxOf(dialog)->currentText() == "Tiff16");
+
+    profile->setCurrentIndex(profile->findText(QObject::tr("Camera (linear)")));
+    depth->setCurrentIndex(depth->findText(QObject::tr("32-bit float")));
+    profile->setCurrentIndex(profile->findText(QObject::tr("sRGB")));
+    CHECK(presetBoxOf(dialog)->currentText() == "Tiff16");
+    CHECK_FALSE(actionOf(dialog, "presetUpdate")->isEnabled());
 }

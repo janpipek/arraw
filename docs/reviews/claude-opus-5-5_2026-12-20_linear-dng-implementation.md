@@ -1201,3 +1201,183 @@ about 370 lines including tests, in line with the plan's "about 300".
 
 Verdict: ready to commit. 1 should be decided before L6, because the dialog shows the same
 preset-to-format transition. 2 to 4 are cheap follow-ups.
+
+## L6 — App: linear formats in the export dialog (round 1)
+
+Reviewed the uncommitted diff (`src/app/ui/ExportDialog.{h,cpp}`, `src/app/AppSettings.cpp`,
+`tests/test_ExportDialog.cpp`, `tests/test_AppSettings.cpp`) against linear-dng-plan.md (L6, D3,
+Review resolution), ADR 064 (section 6), ADR 062 and the L6 entry in plan-steps-2.json.
+
+1. **High (correctness): a linear export from the dialog fails every file when the sharpening
+   spin is not 0.** `updateEnabled` only disables `sharpenGroup_`. `settings()` still returns
+   `.sharpening = sharpenSpin_->value()` with `linear == true`. Neither `MainWindow` (single,
+   `exportSpecOf(settings)` at MainWindow.cpp:3559, or batch at :3772) nor `exportSpecOf` runs
+   `canonical`, so `optionsOf` passes the sharpening on. `validateLinearExportOptions`
+   (ImageExport.cpp:133) then throws "A camera-native image cannot be sharpened". Scenario: choose
+   the built-in "Web 2048 px" preset (sharpening 30), switch Format to "DNG (linear)" (or the
+   colour to "Camera (linear)" with TIFF), press OK. Every file fails. The tooltip says no
+   sharpening is applied. The new tests pass only because they all start with sharpening 0, and
+   the one `validate(settings)` check does not catch it because `validate` allows sharpening with
+   linear. Options:
+   (a) `settings()` returns `canonical(...)`. This is the simplest fix, and `modified()` and the
+   presets already compare canonical forms. The cost is that the stored sharpening becomes 0 after
+   one linear export. `restoreExportSettings` already does this, so nothing changes there.
+   (b) Zero the field only when linear in `settings()`, and keep the spin's value for a later
+   developed export.
+   (c) Also make `exportSpecOf` (core) canonicalise, or have `validate` reject sharpening with
+   linear, so that no other caller (Python in L7) can hit this.
+   I recommend (a) or (b) plus (c). Add a test: preset with sharpening 30, then DNG, then
+   `optionsOf(dialog.settings()).sharpening == 0`, or a batch of one that is written.
+
+2. **Medium (correctness): after a profile change, the "(modified)" mark and the Update action
+   use the depth from before `updateEnabled` corrects it.** `profileBox_` connects `changed`
+   (`refreshPresetState`) before `updateEnabled`. `updateEnabled` then moves the depth under a
+   `QSignalBlocker`, so the refresh does not run again. For format changes the order is right:
+   `updateEnabled` is connected first, at line 224. Scenario: choose a custom preset that is a 16-bit
+   sRGB TIFF, then choose Camera (linear), then 32-bit float, then sRGB again. The refresh sees
+   sRGB with float, which `canonical` turns into 8 bits, so the dialog marks the preset as
+   "(modified)" and enables Update. The controls then show 16-bit, which equals the preset. The
+   opposite case is an 8-bit sRGB TIFF preset after linear: the box shows 16-bit (modified), but
+   the dialog reports it as unmodified, and Update is disabled. Options: (a) connect the profile's
+   `updateEnabled` before `changed`, as the format box does; (b) call `refreshPresetState()` at
+   the end of `updateEnabled`; (c) one slot per control that does both, in that order. Add a test
+   for this sequence. The comment in `updateEnabled` ("The signals that follow only call this
+   again, to no change") is wrong with the blockers in place. Reword it to say why the blockers
+   are there.
+
+3. **Low (robustness): `apply()` now trusts that its input is canonical.** The old code wrote
+   `sixteenBit && format != Jpeg`. The new code calls `updateEnabled()` and then sets
+   `depthBox_->setCurrentIndex(depthOf(settings))` without correcting the result. A JPEG with
+   `sixteenBit`, or a linear TIFF with neither 16-bit nor float, would show 16-bit for a JPEG, or 8-bit
+   (a disabled item) for a linear TIFF. Today every caller passes canonical settings: presets are
+   canonicalised on read and save, and `restoreExportSettings` is now canonical. The constructor
+   is safe because it calls `updateEnabled` after setting the depth. The final `updateEnabled()`
+   in `apply` does not fix the depth either, because the depth is not an input to it. Option: set
+   the depth before the middle `updateEnabled()`, or pass `canonical(settings)` into `apply`.
+   This is a cheap fix.
+
+4. **Low (UX, documented by the test but not the plan): choosing DNG overwrites the colour and
+   depth for good.** Adobe RGB 8-bit TIFF, then DNG, then TIFF gives a 16-bit camera-linear TIFF,
+   not the Adobe RGB 8-bit TIFF the user had. The test "Back to a TIFF: ... still linear until
+   changed" makes this deliberate. The plan says only "forced for DNG". Options: (a) keep it; (b)
+   remember the colour and depth from before DNG forced them, and restore them when the format
+   leaves DNG. (b) costs about 10 lines and is what "forced" usually means in a dialog. A similar
+   but smaller case: from DNG to JPEG or PNG the colour goes to sRGB (index 0), not to the last
+   developed encoding.
+
+5. **Low (behaviour): a sharpening value is not remembered across a linear export.** The
+   dialog saves the raw value, for example a linear TIFF with sharpening 30.
+   `restoreExportSettings` now returns `canonical`, which sets it to 0. The next developed export
+   therefore starts at 0. Item 1 option (a) has the same effect. If keeping the value matters,
+   use 1(b) and canonicalise only the fields that are invalid on restore. Otherwise, accept it.
+
+6. **Low (scope gap, not required by the plan): the dialog offers DNG and Camera (linear) for a
+   photograph that is not a RAW.** For a JPEG, the single-photo export goes through the file
+   dialog and then fails with `NeedsRaw`. The dialog has no input that says whether the source is
+   a RAW. Options: (a) leave it, because the batch reports the problem clearly; (b) pass a
+   "sources are RAW" flag (all, some or none) and disable the linear items with a tooltip, in line
+   with "disabled controls say why". Record this as a follow-up if (a) is chosen.
+
+7. **Nit (tests).**
+   - The second and third test cases dereference `boxWith(...)` results without a `REQUIRE`.
+     Only the first test checks for null.
+   - Nothing covers items 1 or 2. Nothing checks that switching PNG or TIFF linear to JPEG and
+     back keeps a valid 16-bit choice.
+   - `test_AppSettings` compares `canonical(restore) == canonical(frames)`. Because `restore` is
+     now canonical itself, `restore == canonical(frames)` would also check the new behaviour.
+
+8. **Nit (Doxygen).** `/// Positions of the items of the depth box.` documents only `depth8`.
+   `depth16` and `depthFloat` have no brief. Use `///<` trailing briefs, or one brief per
+   constant. The brief of `setItemEnabled` and the other new briefs follow the verb-form rule.
+
+Not findings: the format range 0 to 3 in `restoreExportSettings` matches `ImageFileFormat::Dng == 3`.
+`linearProfile` follows `std::size(encodings)`. `setItemEnabled` with a tooltip on the item is the
+same pattern the preset box uses. `settings()` writes the placeholder sRGB when linear, as
+`canonical` does. D3's sidecar helper (`suggestedExportPath` / `sidecarMovedBy`) is already used
+by `MainWindow` for every format, DNG included, so L6 needs nothing more for "DNG beside its RAW".
+The includes follow CLAUDE.md: `<QStandardItemModel>` is in the Qt group in both files. There are
+no threading or lifetime issues, because all of this runs on the GUI thread. L5 round 2,
+finding 1 (a float preset falls to 8 bits when it leaves linear) does not affect the dialog: its
+`updateEnabled` moves float to 16-bit. The core rule is still open for the CLI and presets. The
+size is about 260 lines, under the plan's "about 350".
+
+Verdict: not ready. Fix item 1 before committing: as the dialog stands, any linear export after a
+sharpened preset fails. Fix item 2 with it, because it is small. Items 3 to 8 are optional or cheap.
+
+## L6 — App: linear formats in the export dialog (round 2)
+
+Reviewed the uncommitted diff again (`src/app/ui/ExportDialog.{h,cpp}`, `src/app/AppSettings.cpp`,
+`tests/test_ExportDialog.cpp`, `tests/test_AppSettings.cpp`) against linear-dng-plan.md (L6, Review
+resolution), ADR 064, ADR 062, the L6 entry in plan-steps-2.json and round 1 above.
+
+Round 1 status:
+- Item 1 (sharpening fails a linear export): **fixed**, with option (a). `settings()` returns
+  `canonical(...)`. The new test "A linear or DNG choice drops the sharpening, so the settings
+  validate" starts at sharpening 30 and checks `optionsOf(dialog.settings()).sharpening == 0` for
+  both DNG and a linear TIFF.
+- Item 2 (the preset state used the depth from before the fix-up): **fixed**, with option (a).
+  The profile box's `updateEnabled` is now connected before `changed`, as the format and size
+  boxes are. The comment now explains the blockers. The new test "Changing the colour profile does
+  not mark a matching preset modified" runs the round 1 sequence and would fail with the old order.
+- Item 3 (`apply` trusts its input): **fixed**. `apply` now works on `canonical(settings)`.
+- Item 8 (Doxygen on the depth constants): **fixed**. Each constant has its own brief.
+- Item 7: **partly fixed**. Every test now `REQUIRE`s its boxes. `test_AppSettings` still compares
+  `canonical(restore)`, not `restore`, so it does not check that restore itself is canonical. The
+  "odd JPEG" case checks it indirectly.
+- Items 4, 5 and 6: **not addressed** (see 1 to 3 below).
+
+Findings, most severe first:
+
+1. **Low (behaviour, now a consequence of the round 1 fix): a linear export forgets the sharpening
+   for the next developed export.** `settings()` is canonical, so `MainWindow` (single export at
+   MainWindow.cpp:3498-3499, batch at :3674/:3683) stores sharpening 0 after any DNG or linear TIFF
+   export. The next time the dialog opens, a developed JPEG starts at 0, not at the 30 the user
+   had. Inside one dialog session the disabled spin keeps 30, so going back to sRGB restores it.
+   Only the stored value is lost. Round 1 accepted this as the cost of option (a). It is not
+   written down anywhere: no test covers it, and the plan does not mention it. Options: (a) accept it and record it in the
+   plan or ADR 064; (b) in the dialog only, return the raw spin value for `saveExportSettings` and
+   the canonical value for the export (two accessors), so the stored sharpening survives (about
+   10 lines); (c) store the sharpening in `saveExportSettings` from the spin, not from settings.
+   I recommend (a) unless the user cares.
+
+2. **Low (UX, carried from round 1 item 4): choosing DNG overwrites the colour and depth for good.**
+   Adobe RGB 8-bit TIFF, then DNG, then TIFF still gives a 16-bit camera-linear TIFF. DNG, then
+   JPEG gives sRGB, not the last developed encoding. The test comment "still linear until changed"
+   makes this deliberate. Neither the plan nor the commit text says so. Options: keep it and say so
+   in the commit, or remember the pre-DNG colour and depth (about 10 lines).
+
+3. **Low (scope gap, carried from round 1 item 6): DNG and Camera (linear) are offered for a source
+   that is not a RAW.** The export then fails per file with `NeedsRaw`. This is acceptable for L6
+   because the plan does not ask for it. Record it as a follow-up, for example a "sources are RAW"
+   flag that disables the linear items with a tooltip, in line with "disabled controls say why".
+
+4. **Low (defence in depth, carried from round 1 item 1(c)): core `validate` still accepts
+   sharpening with `linear`, and `exportSpecOf` does not canonicalise.** The dialog, the CLI
+   (ExportCommand.cpp:996) and presets (ExportPresetsJson) are now safe. Two callers are not:
+   `MainWindow`'s `given` path, which takes preset settings that are already canonical, and the
+   Python binding in L7 (`ExportSettings(linear=True, sharpening=30)` passed straight to the batch).
+   For those, the batch still fails late, in `validateLinearExportOptions`. Not L6's to fix. Note
+   it for L7: either `validate` rejects it, or `exportSpecOf` canonicalises.
+
+5. **Nit (includes): `std::size` is used (ExportDialog.cpp:41) without `<iterator>`.** It compiles
+   because a Qt or std header includes it transitively. CLAUDE.md asks for the standard library to
+   be used properly. Add `<iterator>` to the std group.
+
+6. **Nit (tests): nothing checks that the three new tooltips on disabled boxes (format DNG, depth
+   for JPEG) clear again.** For example, `depth->toolTip().isEmpty()` after going back from DNG to
+   TIFF. The code clears them (`QString()`), so this only guards against a regression.
+
+Not findings: the connection order (updateEnabled before `changed` for format, size and profile)
+is now consistent. The depth box needs no `updateEnabled` because the depth is not an input to it.
+`setCurrentIndex` on a disabled item is programmatic and allowed. Qt skips disabled items for keys
+and the wheel. `apply` passes each step through `updateEnabled`, so applying Frames from a JPEG
+state, or a JPEG from DNG, ends on the preset's choices (covered by "A linear preset applied to the
+dialog shows its choices"). `restoreExportSettings` accepts format 3 and canonicalises (tested with
+a hand-edited float JPEG). Includes, the `arraw::app` namespace and the Doxygen briefs follow
+CLAUDE.md, apart from item 5. There are no threading or lifetime concerns, because everything
+runs on the GUI thread and the dialog owns all widgets. The size is about 330 lines of code and
+tests, within the plan's "about 350". There is no over-engineering: `setItemEnabled` is the only
+helper, and it is used six times.
+
+Verdict: ready to commit. Item 1 needs a decision recorded (a one-line note is enough). Items 2 and
+3 should be recorded as follow-ups. Items 4 to 6 are optional.
