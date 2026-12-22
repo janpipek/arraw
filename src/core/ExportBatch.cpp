@@ -218,7 +218,8 @@ ExportFileResult exportPhoto(const ExportItem& item, const ExportSpec& spec, Ren
         }
         std::optional<ExportMetadata> metadata;
         if (spec.metadata) {
-            metadata = ExportMetadata{item.input, photo.marks(), *spec.metadata, spec.useSidecars};
+            metadata = ExportMetadata{item.input, photo.marks(), *spec.metadata, spec.useSidecars,
+                                      item.captureOverrides};
         }
         try {
             exportImage(developed.image, result.destination, spec.options, metadata, general);

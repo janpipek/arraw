@@ -1,9 +1,11 @@
 #pragma once
 
 #include <Diagnostics.h>
+#include <ExifInfo.h>
 #include <ImageBuffer.h>
 #include <PhotoMarks.h>
 
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 
@@ -44,6 +46,25 @@ struct MetadataSelection {
     friend bool operator==(const MetadataSelection&, const MetadataSelection&) = default;
 };
 
+/// @brief Capture facts that replace the source's own in the capture group (ADR 063).
+///
+/// For an image whose pixels no longer have the source's exposure or lens, such as a frame
+/// matched to another exposure. Nothing sets them for an ordinary export.
+struct CaptureOverrides {
+    std::optional<URational> exposureTime; ///< ExposureTime in seconds; replaces the source's.
+    std::optional<URational> fNumber;      ///< FNumber; replaces the source's.
+    std::optional<std::uint32_t> iso;      ///< ISO speed, clamped to 65535 for the SHORT EXIF
+                                           ///< tag; replaces the source's.
+    std::optional<URational> focalLength;  ///< FocalLength in mm; replaces the source's.
+    std::optional<std::uint16_t> focalLength35mm; ///< FocalLengthIn35mmFilm in mm; written only
+                                                  ///< when the source has none (0 counts as none).
+
+    /// @brief Whether any of them is set.
+    [[nodiscard]] bool any() const noexcept {
+        return exposureTime || fNumber || iso || focalLength || focalLength35mm;
+    }
+};
+
 /// @brief Where an export takes its metadata from, and which groups it takes.
 struct ExportMetadata {
     /// @brief Photograph the pixels came from; its EXIF, XMP and sidecar are read.
@@ -58,6 +79,9 @@ struct ExportMetadata {
     /// @brief Whether the descriptive group also reads the source's sidecar, which wins per
     /// property; false for a caller that ignores sidecars.
     bool useSidecar = true;
+
+    /// @brief Capture facts that replace the source's; applied with the capture group only.
+    CaptureOverrides overrides;
 };
 
 /// @brief Converts and atomically writes an image to the destination.

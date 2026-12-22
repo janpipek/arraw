@@ -790,3 +790,137 @@ public API sits in `arraw` with `///` briefs in the agreed forms. Linear specs d
 through `ExternalTool::linearDepth = 32`, as the user decided. Size: about 600 lines of production
 and 640 of tests, a little over the plan's 550, which is fine for the added notice and tests. Nothing
 needs an architect's decision beyond confirming finding 5.
+
+## B4b — Capture overrides in exported metadata (round 1)
+
+Scope: `git diff HEAD` (6 files, +177/−1, no untracked files) against the B4b entry of
+`docs/ideas/external-tools-hook-plan.md`, ADR 063 (two overrides) and plan-steps-2.json. The shape
+matches the plan: `CaptureOverrides` with five optionals, `ExportMetadata::overrides`,
+`ExportItem::captureOverrides` passed on by `exportPhoto`, applied only inside the capture group,
+and the five planned tests are present. The DNG path also goes through `embedMetadata`, so the
+result DNG (B6) will get the overrides. `just format-check` is clean.
+
+1. **Medium (correctness): an ISO override is appended to an XMP ISO, not written over it.**
+   `setCapture` updates the XMP twin with `xmp[tag.xmp] = value.toString()`.
+   `Xmp.exif.ISOSpeedRatings` is an `rdf:Seq`. Assigning a string to an existing
+   `XmpArrayValue` calls `read()`, and `read()` does `push_back`. Checked against exiv2 0.28.8:
+   a source with XMP ISO `100` plus an override of 3200 gives `"100, 3200"` (count 2). This
+   happens when the source has the ISO only in XMP (a TIFF or JPEG frame from another tool, in
+   the apply-settings or ignore-settings modes). The EXIF tag is right, so `readExif` and the
+   tests see nothing wrong. Readers that look at XMP (Lightroom, `pto_gen` through exiv2 when
+   there is no EXIF) get a list, or the old value first. Fixes: (a) erase the XMP datum, then
+   add it again (`copyXmp` already does erase-then-add); (b) build the XMP value with
+   `Exiv2::Value::create(XmpProperties::propertyType(key))` and `setValue` it. Add a test that
+   uses a source with XMP-only capture facts (this also covers the untested XMP branch, see 4).
+
+2. **Low (behaviour): an explicit `FocalLengthIn35mmFilm = 0` blocks the override.** EXIF
+   defines 0 as "unknown", and some cameras write it. The check `has` treats any present tag as
+   "the source has one", so a 0 is kept. `pto_gen` then still guesses 50° for exactly the frames
+   B4b is meant to help (plan, Risks: "`pto_gen` guesses 50° without a focal length"). Options:
+   (a) treat a missing tag and a zero value the same; (b) keep the current rule and note it in
+   the plan as accepted. (a) is one line and matches the plan's intent ("when the source has
+   none").
+
+3. **Low (consistency): the 35 mm override always adds an XMP property; the other overrides add
+   one only when the output already has XMP.** `applyOverrides` writes `xmp[tag.xmp]` for 35 mm
+   without checking first. So an EXIF-only DNG or TIFF gets an XMP packet just for this one
+   property, which the capture group would otherwise never add (`addCapture` writes XMP only
+   when the source has no EXIF). Using `setCapture` for this branch too would fix it and make
+   the function shorter.
+
+4. **Low (tests): two promised behaviours are not tested.**
+   - "Applied with the capture group only" (plan B4b): no test exports with
+     `selection.capture = false` and overrides set, to check that nothing is written. This is
+     the guard that keeps ordinary exports unchanged.
+   - The XMP-twin branch of `setCapture` never runs in the tests, because both fixtures carry
+     EXIF. That is why finding 1 goes unseen.
+
+   Also, "Without overrides, the metadata is unchanged" compares the export with the source,
+   not with what the export wrote before this change. That is acceptable, since the capture
+   copy is unchanged, but it is a weaker statement than the title.
+
+5. **Nit (over-engineering): `captureTag(std::string_view)` searches `captureTags` by string and
+   throws `std::logic_error`.** It is only used with literal keys a few lines below. Simpler
+   options: pass the EXIF and XMP keys directly (`setCapture(exif, xmp, "Exif.Photo.FNumber",
+   "Xmp.exif.FNumber", value)`), or use a small table of override rows. Either removes the
+   runtime lookup and the throw that can never fire.
+
+6. **Nit (precision and range):** `rational()` goes through `float`
+   (`floatToRationalCast(float)`), so 1/3 s becomes 333333/1000000. That is harmless for `Eev`
+   (relative error below 1e-6). However, B4's `CaptureExposure` already holds
+   `std::optional<URational>` and `std::optional<std::uint32_t>`, so B6 will have to turn exact
+   rationals into `double` and then back into approximate rationals. Typing `CaptureOverrides`
+   as `URational`/`std::uint32_t`, like `CaptureExposure` and `ExifInfo`, keeps the camera's exact
+   values and makes the conversions unnecessary. ISO is silently
+   clamped to 65535. EXIF 2.3 says to write 65535 and put the real value in
+   `Exif.Photo.StandardOutputSensitivity`/`ISOSpeed`, but no supported camera exceeds that
+   today, so this is a comment at most. Zero or negative overrides are not rejected. They come
+   from `planFrames`, which already validates them, so this is fine.
+
+Style: public types are in `arraw`, briefs use the agreed forms (`any()` is a boolean
+"Whether ..."), includes are grouped correctly (`<ExifInfo.h>` is public, angle brackets),
+`<algorithm>` was added for `std::clamp`. No threading or lifetime concerns: the overrides are
+plain values copied into `ExportMetadata`. There is no behaviour change for ordinary exports,
+because `any()` is false by default. Size: about 180 lines against the planned 250.
+
+Verdict: fix 1 (with its test) before B6 relies on the overrides. 2 and 3 are one-line changes
+worth doing now. The rest is optional.
+
+## B4b — Capture overrides in exported metadata (round 2)
+
+Scope: `git diff HEAD` (6 code files, about +275/−1, no untracked files) against B4b in
+`external-tools-hook-plan.md`, ADR 063 and plan-steps-2.json. `just format-check` is clean.
+
+Round 1 status: all addressed.
+- 1 (XMP ISO appended): fixed. `setCapture` erases the XMP twin and adds it again. The new test
+  "An override replaces the source's XMP-only capture values" checks `count() == 1` and all
+  four values.
+- 2 (35 mm = 0 blocks the override): fixed in `hasFocalLength35`, for both EXIF and XMP, and
+  tested.
+- 3 (35 mm always added XMP): fixed. It goes through `setCapture` now.
+- 4 (missing tests): the test with the capture group off and the XMP-branch test are added.
+- 5 (string lookup that throws): replaced by `constexpr CaptureTag` constants.
+- 6 (float rationals): `CaptureOverrides` uses `URational`/`std::uint32_t`, matching
+  `CaptureExposure`, so B6 can pass the values through exactly. An exact round-trip test is
+  added.
+
+There is no behaviour change for ordinary exports: `any()` is false by default, the Python
+binding and the other callers use the default, and the DNG path goes through `embedMetadata`
+too. No threading or lifetime concerns, since the overrides are plain values.
+
+Findings, most severe first. None blocks the commit.
+
+1. **Low (tests): the "source's own 35 mm wins" rule is only tested through EXIF.**
+   `hasFocalLength35` also respects an XMP-only `Xmp.exif.FocalLengthIn35mmFilm`, for a TIFF or
+   JPEG frame from another tool in the ignore-settings or apply-settings modes, but no test
+   covers that. Adding `FocalLengthIn35mmFilm = "85"` to the XMP-only fixture of the existing
+   test and checking that 85 survives would cover it.
+
+2. **Nit (consistency): the other exposure facts of the source are left in place.**
+   `ExposureBiasValue`, `ExposureProgram`, `ExposureMode` and `SensitivityType` are still copied
+   from the source next to the replaced triple. `pto_gen`/`nona` work from the triple, so this is
+   harmless for B7. Options: (a) accept it and say so in the `CaptureOverrides` brief ("only these
+   tags change"), or (b) leave out `ExposureBiasValue` when an exposure override is set. I
+   recommend (a).
+
+3. **Nit (range): an ISO above 65535 is silently clamped.** It is documented in the brief, and
+   `readExif` reads only `ISOSpeedRatings` too, so a round trip stays consistent with itself. EXIF
+   2.3 would add `RecommendedExposureIndex`/`ISOSpeed` for these values. That can wait until a
+   supported camera needs it.
+
+4. **Nit (duplication): the five `constexpr CaptureTag` constants repeat strings from
+   `captureTags`.** That is acceptable at this size. Alternatively, `addCapture` and
+   `applyOverrides` could share the rows if the table ever grows.
+
+5. **Nit (tests): "An exact exposure override round-trips" mostly repeats the exposure-override
+   test.** Its added value is only 28/10 for FNumber, which is not reduced. It could be folded
+   into the test above. "Without overrides, the metadata is unchanged" still compares the export
+   with the source (accepted in round 1).
+
+Style: everything is in `arraw`, the briefs use the agreed forms (`hasFocalLength35`/`any()`
+start with "Whether"), and the includes are grouped correctly (`<ExifInfo.h>` is public, and
+`<algorithm>` is for `std::min`). Size: about 100 lines of production code and 175 of tests,
+close to the planned 250.
+
+Verdict: ready to commit. Finding 1 is a two-line test addition worth making now. The rest is
+optional.

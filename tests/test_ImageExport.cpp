@@ -836,3 +836,155 @@ TEST_CASE("A 16-bit camera-native image round-trips exactly", "[ImageExport][exp
     REQUIRE(readBack(directory.file("rgb.tif")).samples<std::uint16_t>() ==
             std::vector<std::uint16_t>(expectedRgbSource.begin(), expectedRgbSource.end()));
 }
+
+namespace {
+
+/// @brief Exports a linear image carrying a fixture's capture group and some overrides.
+ExifInfo exportedWith(const std::filesystem::path& source, const CaptureOverrides& overrides,
+                      const std::filesystem::path& destination) {
+    exportImage(cameraImage(PixelFormat::RgbF32), destination, {.bitDepth = 32},
+                ExportMetadata{.source = source, .overrides = overrides});
+    return readExif(destination);
+}
+
+} // namespace
+
+TEST_CASE("A given 35 mm focal length is written when the source has none",
+          "[ImageExport][export][metadata]") {
+    const test::TempDir directory;
+    const auto source = test::fixture("linear-32x24-neutral.dng");
+    REQUIRE_FALSE(readExif(source).focalLengthIn35mmFilm);
+    const ExifInfo info = exportedWith(source, {.focalLength35mm = 28}, directory.file("a.tif"));
+    REQUIRE(info.focalLengthIn35mmFilm == 28);
+}
+
+TEST_CASE("The source's own 35 mm focal length wins", "[ImageExport][export][metadata]") {
+    const test::TempDir directory;
+    const test::TempDir other;
+    const auto original = test::fixture("exif-32x24.dng");
+    // Writes a copy of the source that has a 35 mm focal length.
+    const auto source = other.file("with35.dng");
+    std::filesystem::copy_file(original, source);
+    {
+        auto file = Exiv2::ImageFactory::open(source.string());
+        file->readMetadata();
+        file->exifData()["Exif.Photo.FocalLengthIn35mmFilm"] = std::uint16_t{85};
+        file->writeMetadata();
+    }
+    REQUIRE(readExif(source).focalLengthIn35mmFilm == 85);
+    const ExifInfo info = exportedWith(source, {.focalLength35mm = 28}, directory.file("a.tif"));
+    REQUIRE(info.focalLengthIn35mmFilm == 85);
+}
+
+TEST_CASE("An exposure override replaces the source's ExposureTime, FNumber and ISO",
+          "[ImageExport][export][metadata]") {
+    const test::TempDir directory;
+    const auto source = test::fixture("exif-32x24.dng");
+    const ExifInfo before = readExif(source);
+    REQUIRE(before.exposureTime == URational{1, 250});
+
+    const ExifInfo info = exportedWith(source,
+                                       {.exposureTime = URational{1, 2},
+                                        .fNumber = URational{8, 1},
+                                        .iso = 3200,
+                                        .focalLength = URational{24, 1}},
+                                       directory.file("a.tif"));
+    REQUIRE(info.exposureTime == URational{1, 2});
+    REQUIRE(info.fNumber == URational{8, 1});
+    REQUIRE(info.photographicSensitivity == 3200);
+    REQUIRE(info.focalLength == URational{24, 1});
+    REQUIRE(info.make == before.make);
+}
+
+TEST_CASE("An exact exposure override round-trips", "[ImageExport][export][metadata]") {
+    const test::TempDir directory;
+    const ExifInfo info = exportedWith(
+        test::fixture("exif-32x24.dng"),
+        {.exposureTime = URational{1, 250}, .fNumber = URational{28, 10}}, directory.file("a.tif"));
+    REQUIRE(info.exposureTime == URational{1, 250});
+    REQUIRE(info.fNumber == URational{28, 10});
+}
+
+TEST_CASE("Overrides are ignored when the capture group is not selected",
+          "[ImageExport][export][metadata]") {
+    const test::TempDir directory;
+    const auto destination = directory.file("a.tif");
+    MetadataSelection selection;
+    selection.capture = false;
+    exportImage(cameraImage(PixelFormat::RgbF32), destination, {.bitDepth = 32},
+                ExportMetadata{.source = test::fixture("exif-32x24.dng"),
+                               .selection = selection,
+                               .overrides = {.exposureTime = URational{1, 2},
+                                             .fNumber = URational{8, 1},
+                                             .iso = 3200,
+                                             .focalLength = URational{24, 1},
+                                             .focalLength35mm = 28}});
+    const ExifInfo info = readExif(destination);
+    CHECK_FALSE(info.exposureTime);
+    CHECK_FALSE(info.fNumber);
+    CHECK_FALSE(info.photographicSensitivity);
+    CHECK_FALSE(info.focalLength);
+    CHECK_FALSE(info.focalLengthIn35mmFilm);
+}
+
+TEST_CASE("A source 35 mm focal length of 0 counts as none", "[ImageExport][export][metadata]") {
+    const test::TempDir directory;
+    const test::TempDir other;
+    const auto source = other.file("with0.dng");
+    std::filesystem::copy_file(test::fixture("exif-32x24.dng"), source);
+    {
+        auto file = Exiv2::ImageFactory::open(source.string());
+        file->readMetadata();
+        file->exifData()["Exif.Photo.FocalLengthIn35mmFilm"] = std::uint16_t{0};
+        file->writeMetadata();
+    }
+    const ExifInfo info = exportedWith(source, {.focalLength35mm = 28}, directory.file("a.tif"));
+    REQUIRE(info.focalLengthIn35mmFilm == 28);
+}
+
+TEST_CASE("An override replaces the source's XMP-only capture values",
+          "[ImageExport][export][metadata]") {
+    const test::TempDir directory;
+    const test::TempDir other;
+    const auto source = other.file("xmponly.dng");
+    std::filesystem::copy_file(test::fixture("linear-32x24-neutral.dng"), source);
+    {
+        auto file = Exiv2::ImageFactory::open(source.string());
+        file->readMetadata();
+        file->exifData().clear();
+        file->xmpData()["Xmp.exif.ISOSpeedRatings"] = "100";
+        file->xmpData()["Xmp.exif.ExposureTime"] = "1/60";
+        file->xmpData()["Xmp.exif.FNumber"] = "4/1";
+        file->xmpData()["Xmp.exif.FocalLength"] = "50/1";
+        file->writeMetadata();
+    }
+    const auto destination = directory.file("a.tif");
+    exportImage(cameraImage(PixelFormat::RgbF32), destination, {.bitDepth = 32},
+                ExportMetadata{.source = source,
+                               .overrides = {.exposureTime = URational{1, 3},
+                                             .fNumber = URational{8, 1},
+                                             .iso = 3200,
+                                             .focalLength = URational{24, 1}}});
+    auto file = Exiv2::ImageFactory::open(destination.string());
+    file->readMetadata();
+    const auto& xmp = file->xmpData();
+    const auto iso = xmp.findKey(Exiv2::XmpKey("Xmp.exif.ISOSpeedRatings"));
+    REQUIRE(iso != xmp.end());
+    CHECK(iso->count() == 1);
+    CHECK(iso->toString(0) == "3200");
+    CHECK(xmp.findKey(Exiv2::XmpKey("Xmp.exif.ExposureTime"))->toString() == "1/3");
+    CHECK(xmp.findKey(Exiv2::XmpKey("Xmp.exif.FNumber"))->toString() == "8/1");
+    CHECK(xmp.findKey(Exiv2::XmpKey("Xmp.exif.FocalLength"))->toString() == "24/1");
+}
+
+TEST_CASE("Without overrides, the metadata is unchanged", "[ImageExport][export][metadata]") {
+    const test::TempDir directory;
+    const auto source = test::fixture("exif-32x24.dng");
+    const ExifInfo plain = exportedWith(source, {}, directory.file("a.tif"));
+    const ExifInfo before = readExif(source);
+    REQUIRE(plain.exposureTime == before.exposureTime);
+    REQUIRE(plain.fNumber == before.fNumber);
+    REQUIRE(plain.photographicSensitivity == before.photographicSensitivity);
+    REQUIRE(plain.focalLength == before.focalLength);
+    REQUIRE(plain.focalLengthIn35mmFilm == before.focalLengthIn35mmFilm);
+}

@@ -9,6 +9,7 @@
 #include <DevelopState.h>
 #include <Diagnostics.h>
 #include <EditSession.h>
+#include <ExifInfo.h>
 #include <ExportBatch.h>
 #include <ExportNaming.h>
 #include <ImageExport.h>
@@ -1313,4 +1314,26 @@ TEST_CASE("A DNG export carries the source's make, model and exif, and BaselineE
     float baseline = 99.0F;
     REQUIRE(TIFFGetField(tiff.get(), TIFFTAG_BASELINEEXPOSURE, &baseline) != 0);
     CHECK(baseline == 0.0F);
+}
+
+TEST_CASE("An item's overrides reach its file only", "[export][batch][metadata]") {
+    const Rig rig;
+    Renderer renderer = cpuRenderer();
+    ExportSpec spec = pngSpec();
+    spec.metadata = MetadataSelection{};
+    ExportItem changed = rig.item("changed.png");
+    changed.captureOverrides = {
+        .exposureTime = URational{2, 1}, .iso = 1600, .focalLength35mm = 35};
+    const ExportItem plain = rig.item("plain.png");
+    REQUIRE(exportPhoto(changed, spec, renderer).status == ExportStatus::Written);
+    REQUIRE(exportPhoto(plain, spec, renderer).status == ExportStatus::Written);
+
+    const ExifInfo first = readExif(rig.directory.file("changed.png"));
+    const ExifInfo second = readExif(rig.directory.file("plain.png"));
+    CHECK(first.exposureTime == URational{2, 1});
+    CHECK(first.photographicSensitivity == 1600);
+    CHECK(first.focalLengthIn35mmFilm == 35);
+    CHECK(second.exposureTime == readExif(rig.photo).exposureTime);
+    CHECK(second.exposureTime != first.exposureTime);
+    CHECK(second.photographicSensitivity != 1600);
 }

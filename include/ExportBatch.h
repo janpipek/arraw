@@ -54,6 +54,9 @@ struct ExportItem {
 
     /// @brief Other files of the same shot (a camera JPEG beside a RAW) that no export replaces.
     std::vector<std::filesystem::path> companions;
+
+    /// @brief Capture facts written over the source's in this item's file (with the capture group).
+    CaptureOverrides captureOverrides;
 };
 
 /// @brief What stands in the way of writing a destination.
