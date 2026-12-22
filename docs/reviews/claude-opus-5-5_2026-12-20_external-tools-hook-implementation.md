@@ -1191,3 +1191,153 @@ comments use `///`. Formatting was not checked here because clang-format is not 
 the container; run `just format-check`.
 
 Verdict: ready to commit. Findings 1 and 2 take a few lines each; the rest are optional.
+
+## B7c — Placing the result (split from B7a) (round 1)
+
+Scope: `src/core/ResultPlacement.{h,cpp}` (new), `tests/test_ResultPlacement.cpp` (new), the two
+CMake lists. Checked against the plan's "Placing the result" and B7c, ADR 063 section 6, and the
+step entry. The design matches the plan: a free stem compared case-insensitively with sidecars
+included, a no-replace move (`link`/`unlink`, an `O_EXCL` placeholder, `MoveFileExW` without
+replacement), a hidden copy across file systems, the next number when a name is taken meanwhile,
+and the three seams. No behaviour outside the new files changes.
+
+1. **Windows: non-ASCII stems are garbled (important on Windows, the secondary platform).**
+   `firstFree` builds the name as `fs::path(stem + extension)` and `foldedName(fs::path(stem))`
+   from a `std::string`. On Windows a narrow string is read in the ANSI code page, not UTF-8, so
+   `Fotó-pano.dng` comes out mangled. Elsewhere core converts through `std::u8string`
+   (`ToolProcess.cpp:55`, `ExternalToolStore.cpp:130`, `ExternalTools.cpp:375`). Fix: build the path
+   from `std::u8string(stem.begin(), stem.end())`, and fold from the UTF-8 with
+   `QString::fromUtf8`. `fail()` has a similar problem: `path.string()` can throw on Windows for
+   names the code page can't represent, so use `u8string`. The test "Non-ASCII names are placed
+   intact" compares `fs::path(stem + "-pano.dng")` and would hide the bug on Windows, because both
+   sides are mangled the same way. Compare `placed.filename().u8string()` with a `u8"..."` literal.
+
+2. **The test "A failed copy leaves no hidden file behind" never creates a hidden file (weak
+   test).** The source is missing, so `copy_file` fails before it creates the destination. The
+   `catch (...)` cleanup in `placeResult` is never tested. Fix: copy successfully, then fail later,
+   e.g. with `seams.forceCopy = true` and a `beforeMove` that throws. Then check
+   `hiddenCopies(dir) == 0` and that the source still exists.
+
+3. **The real-second-file-system test may not test a second file system (weak test).** It
+   assumes `/dev/shm` is a different mount from the `TempDir`. When `TMPDIR` is on `/dev/shm`, or
+   `/dev/shm` is missing or read-only, the test passes through the plain link path or fails in
+   `touch` (the `perms::none` check does not test whether the folder is writable). Compare
+   `st_dev` of the two folders (or `stat` them) and `SKIP` when they match or the folder is not
+   writable. The test also leaves `source` behind if a check fails. Separately, the file includes
+   `<unistd.h>` and calls `::getpid` with no `#ifndef _WIN32` guard, so the test target does not
+   compile on Windows. Other tests guard this (`test_FolderLister.cpp:33`). A random name, or a
+   `TempDir` placed in the other folder, removes the need for `getpid`.
+
+4. **Windows error codes are reported in the wrong category (minor).**
+   `fail("cannot move", from, GetLastError())` wraps a Win32 code in `std::generic_category()`, so
+   the message is unrelated to the real error. Use `std::system_category()` on Windows, for
+   example by giving `fail` a `std::error_code`. Also, `<windows.h>` is included without the
+   `WIN32_LEAN_AND_MEAN`/`NOMINMAX` guard that `RowBands.cpp` and `ThumbnailWorker.cpp` use.
+
+5. **Missing test combinations (minor).** No test covers the copy path together with
+   `noLinks` (hidden copy, then placeholder rename), an empty extension, or case folding of
+   non-ASCII letters (e.g. `FOTÓ-PANO.TIF` taking `fotó-pano`). The last is where the `QString`
+   folding actually matters. Each is a few lines.
+
+6. **After a copy, a source that cannot be removed is ignored silently (nit).** The header says
+   "it is gone afterwards", but `fs::remove(file, ignored)` drops the error. This does no harm in
+   practice, because B7a deletes the working folder. Either document the exception ("best effort
+   after a copy") or report it.
+
+7. **Doxygen and include nits.**
+   - `firstFree`'s brief mentions "@p first", but the parameter is `number`. It also returns a
+     path and updates `number` in place. Something like "Gives the path of the first free name
+     from @p number on, and updates @p number to it" would be clearer.
+   - The briefs of the two `moveNoReplace` overloads are missing.
+   - In the test, `touch` and `read` have no briefs, unlike `hiddenCopies`.
+   - `<unistd.h>` sits in its own group between the repo-private and the Catch2 groups. As a
+     system header it belongs with the standard group, or better under an `_WIN32` guard (see 3).
+   - The header includes `<string>` and `<functional>` as it should. `<cerrno>`/`<cstdio>` in the
+     .cpp are POSIX-only in use, which is fine.
+
+Not findings, but checked:
+- The retry loop re-lists the folder on each `Taken`, so a racing sidecar is seen too.
+- A hidden copy is made at most once and removed on every throwing path.
+- A second `EXDEV` throws instead of looping.
+- `linksUnsupported` includes `EACCES`. That is harmless: the placeholder `open` then fails with
+  the same error and reports it.
+- Concurrent calls in the same folder are safe, because every create is exclusive.
+- The film strip filters by extension, so `.arraw-result-*` is never listed.
+- A stem with a dot in it may skip a name (an entry `a.b-x.tif` takes stem `a`). That only errs
+  towards a higher number, which is acceptable.
+- Size (about 210 + 45 + 190 lines) is within the step's budget. No over-engineering.
+
+Verdict: fix 1 (or record Windows UTF-8 as an open item if Windows is out of scope for this
+branch), and strengthen 2 and 3. The rest are optional.
+
+## B7c — Placing the result (split from B7a) (round 2)
+
+Scope: the same files as round 1. Checked against the plan's "Placing the result", step B7c, ADR
+063 section 6 and the step entry. Every round 1 finding is resolved:
+- UTF-8 paths go through `utf8Path`/`textOf`, and the non-ASCII test compares `u8string`s.
+- The failed-copy test now makes a hidden copy and then fails.
+- The second-file-system test compares `st_dev`, skips when it can't run, cleans up with a guard
+  and no longer uses `getpid`.
+- Win32 errors use `system_category`, and `<windows.h>` has the usual guards.
+- The empty-extension, copy + no-links and non-ASCII case-folding tests are added.
+- The ignored source removal after a copy is documented.
+- The briefs are fixed.
+
+`just format-check` is clean. No production code outside the new files changes. Nothing here
+blocks the commit. All findings are minor or nits.
+
+1. **macOS: names are compared without Unicode normalisation (minor, tertiary platform).**
+   `foldedName` case-folds but does not normalise. APFS/HFS+ often store names in NFD, while a
+   stem built from a typed or NFC name is NFC. A stale `fotó-pano.xmp` stored in NFD then does not
+   take the NFC stem `fotó-pano`. The result is placed under that name, and the stale sidecar
+   attaches to it, which is exactly what the plan's rule is there to stop. The no-replace move
+   itself stays safe, because the file system reports `EEXIST`. Fix: fold
+   `.normalized(QString::NormalizationForm_C).toCaseFolded()` on both sides (entries and the
+   candidate stem), and add a test with an NFD entry and an NFC stem.
+
+2. **The `noLinks` seam does nothing on Windows, and its brief doesn't say so (nit).**
+   `moveNoReplace(..., bool)` ignores the flag there. On Windows, "Without hard links an exclusive
+   placeholder keeps the name", "Copying and no links combine" and the `noLinks = true` pass of the
+   race test therefore repeat the plain `MoveFileExW` path. Fix: say "POSIX only" in the seam's
+   brief, or tag or skip those cases on `_WIN32`.
+
+3. **A crash between the placeholder and the rename leaves an empty file under the result name
+   (nit, inherent).** The no-links path creates a zero-byte placeholder first. If the process dies
+   before the `rename`, a 0-byte `<stem><suffix>.<ext>` is left, and the film strip may list it.
+   The design accepts this. A one-line note in the header would make the trade-off visible.
+
+4. **Paths not tested (nit).** The fallback from a real `link` error (`linksUnsupported`) to the
+   placeholder, and the `EXDEV` branch inside `movePlaceholder`, only run on real FAT or network
+   mounts. That is acceptable. The "cannot move within" throw on a second `OtherFileSystem` has no
+   test either, and a seam returning `EXDEV` twice would be needed for one, which is not worth it.
+   Recording this is enough.
+
+5. **Small simplifications (nit).**
+   - `firstFree` keeps entries in a `std::set<QString>` that is only iterated, so a
+     `std::vector` would do.
+   - `firstFree` checks every entry for each number, which is O(entries × numbers). That is fine
+     for photo folders, so leave it unless profiling says otherwise.
+
+6. **Doxygen and test nits.**
+   - The `MoveOutcome` brief "How one no-replace move ended." is a clause, not a noun form. Use
+     "Outcome of one no-replace move."
+   - The test helper `hiddenCopies` uses `filename().string()`. On Windows that throws for a name
+     the ANSI code page cannot represent. No current test puts such a name next to a
+     `hiddenCopies` call, but `u8string()` would be safer.
+
+Checked, not findings:
+- `directory_iterator` errors are `std::filesystem::filesystem_error`, which derives from
+  `std::runtime_error`, so they match the `@throws` clause. A hidden copy is removed on that path
+  too.
+- The suffix is validated by `validateTool` (`safeNamePart`), so a `/` cannot reach `placeResult`
+  through a tool. An empty stem plus an empty suffix would treat every dotfile as taken, but
+  callers cannot produce that.
+- The copy is made once and after the first listing. It never takes a stem itself, and a name
+  taken while copying gives the next number.
+- No shared state: every create is exclusive, and `hiddenName` uses a local `random_device`.
+- A Windows case-only collision fails `MoveFileExW` with `ERROR_ALREADY_EXISTS`, which counts as
+  Taken.
+- The size (235 + 47 + 265) is over the "about 300" estimate, mostly in tests. That is justified,
+  and the code is not over-engineered.
+
+Verdict: ready to commit. Fix 1 now or record it as a macOS open item. 2 and 6 are one-liners.

@@ -89,6 +89,7 @@ add_executable(arraw-tests
         test_ExternalToolRun.cpp
         test_ExternalToolStore.cpp
         test_ExternalToolsJson.cpp
+        test_ResultPlacement.cpp
         test_ToolProcess.cpp
         test_FilmStripRules.cpp
         test_Geometry.cpp
