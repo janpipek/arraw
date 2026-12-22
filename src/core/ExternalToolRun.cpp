@@ -1,16 +1,23 @@
+#include "PathKeys.h"
+#include "ResultPlacement.h"
+#include "ToolProcess.h"
+
 #include <Develop.h>
 #include <DevelopState.h>
 #include <Edits.h>
 #include <ExportSettings.h>
 #include <ExternalToolRun.h>
 #include <ImageImport.h>
+#include <Sidecar.h>
 #include <ToneSettings.h>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <format>
+#include <fstream>
 #include <iterator>
+#include <random>
 #include <stdexcept>
 #include <utility>
 #include <variant>
@@ -387,6 +394,439 @@ ExportSpec frameSpecOf(FrameMode mode, const ExternalTool& tool) {
     spec.filter = {};
     spec.collisions = CollisionPolicy::Refuse;
     return spec;
+}
+
+namespace {
+
+/// @brief Thrown inside a run to end it with a failure.
+struct RunFailed {
+    /// @brief Sentence for the user that says what failed.
+    std::string message;
+
+    /// @brief Position of the step that failed, if one did.
+    std::optional<std::size_t> step;
+};
+
+/// @brief Thrown inside a run to end it by a cancellation.
+struct RunCancelled {};
+
+/// @brief Bytes of a mebibyte, for a message.
+constexpr std::uintmax_t mebibyte = 1024 * 1024;
+
+/// @brief Gives a path as UTF-8 text.
+std::string textOf(const std::filesystem::path& path) {
+    const std::u8string text = path.u8string();
+    return {text.begin(), text.end()};
+}
+
+/// @brief Gives the name a frame has in the working folder.
+std::string frameNameOf(FrameMode mode, std::size_t index, const std::filesystem::path& source) {
+    const std::string extension = mode == FrameMode::Original ? textOf(source.extension()) : ".tif";
+    return std::format("frame-{:03}{}", index + 1, extension);
+}
+
+/// @brief Bytes a rendered frame takes, and its pixels, before it exists.
+struct FrameCost {
+    std::uintmax_t bytes = 0;
+    std::uintmax_t pixels = 0;
+};
+
+/// @brief What the frames of a run will take: in the working folder, and as the result.
+struct SpaceNeeded {
+    std::uintmax_t workdir = 0;
+    std::uintmax_t destination = 0;
+};
+
+/// @brief Estimates the space of a run, as the plan's step 2 says.
+SpaceNeeded estimateSpace(const ExternalToolJob& job, FrameMode mode,
+                          std::span<const ToolFrameInput> opened) {
+    std::vector<FrameCost> costs;
+    for (std::size_t i = 0; i < job.frames.size(); ++i) {
+        if (mode == FrameMode::Original) {
+            std::error_code ignored;
+            // Approximated from file sizes; transparency (+2 or +4 bytes per pixel) is not counted
+            // because ImageMetadata does not report it.
+            const std::uintmax_t size = std::filesystem::file_size(job.frames[i], ignored);
+            costs.push_back({ignored ? 0 : size, ignored ? 0 : size / 6});
+        } else {
+            const ImageMetadata& metadata = opened[i].photo.metadata();
+            const ImageSize upright = croppedSize(metadata.size, metadata.orientation, {});
+            const std::uintmax_t pixels =
+                static_cast<std::uintmax_t>(upright.width) * upright.height;
+            costs.push_back({pixels * 6, pixels});
+        }
+    }
+    std::uintmax_t sum = 0;
+    std::uintmax_t sumPixels = 0;
+    std::uintmax_t largest = 0;
+    for (const FrameCost& cost : costs) {
+        sum += cost.bytes;
+        sumPixels += cost.pixels;
+        largest = std::max(largest, cost.pixels);
+    }
+    const std::uintmax_t factor = job.tool.kind == ExternalToolKind::Panorama     ? 4
+                                  : job.tool.kind == ExternalToolKind::FocusStack ? 3
+                                                                                  : 2;
+    return {.workdir = sum * factor,
+            .destination = 6 * (job.tool.kind == ExternalToolKind::Panorama ? sumPixels : largest)};
+}
+
+/// @brief Makes a fresh working folder under a root.
+std::filesystem::path makeWorkdir(const std::filesystem::path& root) {
+    std::filesystem::path base = root.empty() ? std::filesystem::temp_directory_path() : root;
+    std::filesystem::create_directories(base);
+    std::random_device random;
+    for (int attempt = 0; attempt < 100; ++attempt) {
+        const std::filesystem::path folder = base / std::format("arraw-tool-{:08x}", random());
+        if (std::filesystem::create_directory(folder)) {
+            std::error_code
+                ignored; // The folder exists; it must not be orphaned by a failure here.
+            std::filesystem::permissions(folder, std::filesystem::perms::owner_all,
+                                         std::filesystem::perm_options::replace, ignored);
+            return folder;
+        }
+    }
+    throw std::runtime_error("no free name for a working folder in " + textOf(base));
+}
+
+/// @brief State of one run, and its stages.
+class ToolRun {
+public:
+    /// @brief Prepares a run.
+    /// @param job What to run; must outlive the run.
+    /// @param mode Mode of the run, valid for the tool.
+    /// @param onProgress Receives the progress; may be empty.
+    /// @param log Where the diagnostics of the frames go.
+    /// @param cancel Channel to cancel by, or null.
+    ToolRun(const ExternalToolJob& job, FrameMode mode,
+            const std::function<void(const ToolProgress&)>& onProgress, DiagnosticLog& log,
+            ProgressChannel* cancel)
+        : job_(job), mode_(mode), onProgress_(onProgress), log_(log), cancel_(cancel) {}
+
+    /// @brief Runs every stage, keeping the working folder on any failure.
+    /// @return What came of the run; nothing is thrown.
+    ExternalToolResult run() {
+        try {
+            prepare();
+            handOver();
+            runSteps();
+            importResult();
+        } catch (const RunFailed& failure) {
+            result_.error = failure.message;
+            result_.failedStep = failure.step;
+        } catch (const RunCancelled&) {
+            result_.cancelled = true;
+        } catch (const std::exception& problem) {
+            result_.error = problem.what();
+        }
+        finish();
+        return std::move(result_);
+    }
+
+private:
+    /// @brief Throws RunCancelled when the run was cancelled.
+    void checkCancelled() const {
+        if (cancel_ != nullptr && cancel_->cancelled()) {
+            throw RunCancelled{};
+        }
+    }
+
+    /// @brief Reports the progress, if anyone listens.
+    void report(ToolPhase phase, std::size_t index, std::size_t count, std::string label,
+                double fraction) const {
+        if (onProgress_) {
+            onProgress_({phase, index, count, std::move(label), fraction});
+        }
+    }
+
+    /// @brief Opens and checks the frames, then makes the working folder and checks the space.
+    void prepare() {
+        for (const ProgramLocation& program : job_.programs) {
+            if (!program.found()) {
+                throw RunFailed{"the program " + program.program + " was not found", {}};
+            }
+        }
+        for (const std::filesystem::path& frame : job_.frames) {
+            std::error_code error;
+            if (!std::filesystem::is_regular_file(frame, error)) {
+                throw RunFailed{"cannot read " + textOf(frame), {}};
+            }
+        }
+        if (mode_ != FrameMode::Original) {
+            for (const std::filesystem::path& frame : job_.frames) {
+                const bool isDocument =
+                    job_.document && pathKey(job_.document->photo.path()) == pathKey(frame);
+                opened_.push_back(
+                    openFrame(mode_, frame, isDocument ? job_.document : std::nullopt, log_));
+            }
+            const FramePlan plan = planFrames(mode_, job_.tool.kind, opened_, job_.reference);
+            if (!plan.ready()) {
+                result_.problems = plan.problems;
+                throw RunFailed{plan.problems.front().detail, {}};
+            }
+            result_.warnings = plan.warnings;
+        }
+        checkCancelled();
+
+        const SpaceNeeded need = estimateSpace(job_, mode_, opened_);
+        const std::filesystem::path destination = destinationFolder();
+        for (const auto& [folder, bytes] :
+             {std::pair{workRoot(), need.workdir}, std::pair{destination, need.destination}}) {
+            std::error_code error;
+            const std::uintmax_t free = job_.freeSpace
+                                            ? job_.freeSpace(folder)
+                                            : std::filesystem::space(folder, error).available;
+            if (!error && free < bytes) {
+                throw RunFailed{
+                    std::format("not enough free space in {}: about {} MB needed, {} MB "
+                                "available",
+                                textOf(folder), (bytes + mebibyte - 1) / mebibyte, free / mebibyte),
+                    {}};
+            }
+        }
+        workdir_ = makeWorkdir(job_.workRoot);
+        result_.log = workdir_ / "tool.log";
+    }
+
+    /// @brief Gives the folder the working folder is made in, as far as it exists.
+    std::filesystem::path workRoot() const {
+        std::error_code error;
+        std::filesystem::path root =
+            job_.workRoot.empty() ? std::filesystem::temp_directory_path(error) : job_.workRoot;
+        while (!root.empty() && !std::filesystem::exists(root, error) && root.has_parent_path() &&
+               root.parent_path() != root) {
+            root = root.parent_path();
+        }
+        return root.empty() ? std::filesystem::path(".") : root;
+    }
+
+    /// @brief Gives the folder the result is placed in, the first source's.
+    std::filesystem::path destinationFolder() const {
+        const std::filesystem::path parent = job_.frames.front().parent_path();
+        return parent.empty() ? std::filesystem::path(".") : parent;
+    }
+
+    /// @brief Copies or renders the frames into the working folder.
+    void handOver() {
+        const std::size_t count = job_.frames.size();
+        for (std::size_t i = 0; i < count; ++i) {
+            names_.push_back(frameNameOf(mode_, i, job_.frames[i]));
+        }
+        if (mode_ == FrameMode::Original) {
+            for (std::size_t i = 0; i < count; ++i) {
+                checkCancelled();
+                report(ToolPhase::HandingOver, i, count, fileNameOf(job_.frames[i]),
+                       static_cast<double>(i) / static_cast<double>(count));
+                std::error_code error;
+                std::filesystem::copy_file(job_.frames[i], workdir_ / names_[i],
+                                           std::filesystem::copy_options::none, error);
+                if (error) {
+                    throw RunFailed{
+                        "cannot copy " + textOf(job_.frames[i]) + ": " + error.message(), {}};
+                }
+            }
+            report(ToolPhase::HandingOver, count - 1, count, fileNameOf(job_.frames.back()), 1.0);
+            return;
+        }
+
+        std::vector<ExportItem> items;
+        for (std::size_t i = 0; i < count; ++i) {
+            const bool isDocument = mode_ == FrameMode::ApplySettings && job_.document &&
+                                    pathKey(job_.document->photo.path()) == pathKey(job_.frames[i]);
+            items.push_back({.input = job_.frames[i],
+                             .document = isDocument ? job_.document : std::nullopt,
+                             .destination = workdir_ / names_[i]});
+        }
+        const ExportSpec spec = frameSpecOf(mode_, job_.tool);
+        const ExportBatchCallbacks callbacks{.onProgress = [&](std::size_t index, std::size_t total,
+                                                               const Progress& progress) {
+            report(ToolPhase::HandingOver, index, total, fileNameOf(job_.frames[index]),
+                   (static_cast<double>(index) + progress.fraction) / static_cast<double>(total));
+        }};
+        ExportBatchResult batch;
+        {
+            // The device lives for this phase only: the tool then has the memory.
+            Renderer renderer(job_.devicePolicy, job_.deviceFactory);
+            batch = runExportBatch(items, spec, renderer, callbacks, log_, cancel_);
+        }
+        result_.frames = batch.files;
+        for (const ExportFileResult& file : batch.files) {
+            result_.warnings.insert(result_.warnings.end(), file.warnings.begin(),
+                                    file.warnings.end());
+        }
+        checkCancelled();
+        for (const ExportFileResult& file : batch.files) {
+            if (file.status == ExportStatus::Cancelled) {
+                throw RunCancelled{};
+            }
+            if (file.status != ExportStatus::Written) {
+                throw RunFailed{"could not hand over " + fileNameOf(file.input) + ": " +
+                                    (file.error.empty() ? "not written" : file.error),
+                                {}};
+            }
+        }
+    }
+
+    /// @brief Lists the files of the working folder that match a pattern.
+    std::vector<std::string> listFiles(std::string_view pattern) const {
+        std::vector<std::string> names;
+        for (const auto& entry : std::filesystem::directory_iterator(workdir_)) {
+            const std::string name = fileNameOf(entry.path());
+            if (entry.is_regular_file() && patternMatches(pattern, name)) {
+                names.push_back(name);
+            }
+        }
+        return names;
+    }
+
+    /// @brief Runs the steps of the tool in order.
+    void runSteps() {
+        const Placeholders placeholders{.inputs = names_,
+                                        .first = names_.front(),
+                                        .output = resultName(job_.tool, mode_),
+                                        .workdir = textOf(workdir_)};
+        const std::size_t count = job_.tool.steps.size();
+        for (std::size_t i = 0; i < count; ++i) {
+            checkCancelled();
+            std::vector<std::string> argv;
+            try {
+                argv = expandStep(job_.tool.steps[i], placeholders,
+                                  [this](std::string_view pattern) { return listFiles(pattern); });
+            } catch (const std::exception& problem) {
+                throw RunFailed{
+                    std::format("step {} could not be prepared: {}", i + 1, problem.what()), i};
+            }
+            const std::string program = argv.front();
+            report(ToolPhase::Running, i, count, program,
+                   static_cast<double>(i) / static_cast<double>(count));
+            for (const ProgramLocation& location : job_.programs) {
+                if (location.program == program && location.found()) {
+                    argv.front() = textOf(location.path);
+                }
+            }
+            const ToolStepResult step = runToolStep(argv, workdir_, result_.log, cancel_);
+            if (step.cancelled) {
+                throw RunCancelled{};
+            }
+            if (!step.succeeded()) {
+                std::string message =
+                    std::format("step {} ({}) failed: {}", i + 1, program,
+                                step.error.empty() ? "it did not succeed" : step.error);
+                if (!step.logTail.empty()) {
+                    message += "\n" + step.logTail;
+                }
+                message += "\nThe working folder " + textOf(workdir_) + " is kept; the log is " +
+                           textOf(result_.log);
+                throw RunFailed{message, i};
+            }
+        }
+    }
+
+    /// @brief Checks the tool's output, places it beside the first source and records its origin.
+    void importResult() {
+        checkCancelled();
+        const std::filesystem::path output = workdir_ / resultName(job_.tool, mode_);
+        std::error_code error;
+        if (!std::filesystem::is_regular_file(output, error)) {
+            throw RunFailed{"the tool did not write its result, " + fileNameOf(output) +
+                                "; the log is " + textOf(result_.log),
+                            {}};
+        }
+        const std::filesystem::path& first = job_.frames.front();
+        std::filesystem::path placed;
+        try {
+            placed = placeResult(output, destinationFolder(), textOf(first.stem()),
+                                 job_.tool.resultSuffix, job_.tool.resultExtension);
+        } catch (const std::exception& problem) {
+            throw RunFailed{std::string("the result could not be placed: ") + problem.what(), {}};
+        }
+        result_.result = placed;
+        report(ToolPhase::Importing, 0, 1, fileNameOf(placed), 0.0);
+
+        try {
+            Provenance provenance{.tool = job_.tool.name};
+            for (const std::filesystem::path& frame : job_.frames) {
+                provenance.sources.push_back(std::filesystem::absolute(frame));
+            }
+            writeResultSidecar(Photo(placed, readImageMetadata(placed)), provenance, false);
+        } catch (const std::exception& problem) {
+            result_.warnings.push_back("the result " + fileNameOf(placed) +
+                                       " has no sidecar, so no provenance: " + problem.what());
+        }
+        report(ToolPhase::Importing, 0, 1, fileNameOf(placed), 1.0);
+    }
+
+    /// @brief Deletes the working folder unless it stays, and says what remains.
+    void finish() {
+        if (workdir_.empty()) {
+            result_.log.clear();
+            return;
+        }
+        const bool failed = !result_.error.empty();
+        if (failed || job_.keepWorkdir) {
+            result_.workdir = workdir_;
+            return;
+        }
+        std::error_code error;
+        std::filesystem::remove_all(workdir_, error);
+        std::size_t left = 0;
+        if (std::filesystem::exists(workdir_, error)) {
+            for (auto it = std::filesystem::recursive_directory_iterator(workdir_, error);
+                 !error && it != std::filesystem::recursive_directory_iterator();
+                 it.increment(error)) {
+                ++left;
+            }
+            result_.warnings.push_back(std::format("the working folder {} could not be deleted; {} "
+                                                   "entries are left in it",
+                                                   textOf(workdir_), left));
+            result_.workdir = workdir_;
+        } else {
+            result_.log.clear();
+        }
+    }
+
+    const ExternalToolJob& job_;
+    FrameMode mode_;
+    const std::function<void(const ToolProgress&)>& onProgress_;
+    DiagnosticLog& log_;
+    ProgressChannel* cancel_;
+    ExternalToolResult result_;
+    std::vector<ToolFrameInput> opened_;
+    std::vector<std::string> names_;
+    std::filesystem::path workdir_;
+};
+
+} // namespace
+
+ExternalToolResult runExternalTool(const ExternalToolJob& job,
+                                   const std::function<void(const ToolProgress&)>& onProgress,
+                                   DiagnosticLog& log, ProgressChannel* cancel) {
+    if (const std::vector<std::string> problems = validateTool(job.tool); !problems.empty()) {
+        throw std::invalid_argument("the tool is invalid: " + problems.front());
+    }
+    const FrameMode mode = job.mode.value_or(job.tool.defaultMode);
+    if (std::ranges::find(job.tool.modes, mode) == job.tool.modes.end()) {
+        throw std::invalid_argument("the tool " + job.tool.name + " does not accept the mode " +
+                                    std::string(tokenOf(mode)));
+    }
+    if (mode == FrameMode::Linear) {
+        throw std::invalid_argument("the linear mode is not available yet");
+    }
+    if (std::cmp_less(job.frames.size(), minimumFrames(job.tool.kind))) {
+        throw std::invalid_argument(std::format("the tool {} needs at least {} frames",
+                                                job.tool.name, minimumFrames(job.tool.kind)));
+    }
+    if (job.reference >= job.frames.size()) {
+        throw std::invalid_argument("the reference is not one of the frames");
+    }
+    FilesByKey seen;
+    for (const std::filesystem::path& frame : job.frames) {
+        if (sameFileIn(frame, seen)) {
+            throw std::invalid_argument("the frame " + textOf(frame) + " is given twice");
+        }
+        seen.emplace(pathKey(frame), frame);
+    }
+    return ToolRun(job, mode, onProgress, log, cancel).run();
 }
 
 } // namespace arraw

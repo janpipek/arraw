@@ -885,7 +885,11 @@ The user may overrule any of these; none blocks a step before the one named.
 
 ## Open questions
 
-None.
+1. *A result Arraw cannot read* (review of B7a, 2026-12-22). A tool may write a result in a
+   format Arraw cannot import (for example `.exr`). The run places it
+   and warns that it has no sidecar and so no provenance. Options: (a) accept this; (b) write the
+   sidecar from the path alone (provenance and no pixel metadata); (c) have `validateTool` refuse
+   result extensions Arraw cannot import. Behaviour stays (a) until the user decides. (B7a, B1)
 
 ## Open items (review of B5, 2026-12-22)
 

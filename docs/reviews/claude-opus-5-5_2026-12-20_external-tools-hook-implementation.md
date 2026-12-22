@@ -1341,3 +1341,147 @@ Checked, not findings:
   and the code is not over-engineered.
 
 Verdict: ready to commit. Fix 1 now or record it as a macOS open item. 2 and 6 are one-liners.
+
+## B7a — The run (non-linear modes) (round 1)
+
+Reviewed: the uncommitted diff of `include/ExternalToolRun.h`, `src/core/ExternalToolRun.cpp`,
+`tests/test_ExternalToolRun.cpp`, against external-tools-hook-plan.md (B7a, "The design in one
+page", Review resolution, Open items of 2026-12-22), ADR 063 §5 and §8, and plan-steps-2.json B7a.
+The sequence follows steps 1 to 9; validation, the duplicate check (`sameFileIn`, as the batch
+does), the linear refusal, the per-phase `Renderer`, document only in apply settings, the
+undeletable-folder warning and the cancel path are as planned. Threading and lifetimes are sound:
+progress comes synchronously on the calling thread, `ToolRun` holds references only for the call,
+the cancel channel is the only thing shared across threads.
+
+1. **A hand-over failure deletes the working folder (important).** `handOver` throws
+   `RunFailed{..., false}` for a failed copy (original) and for a frame the batch did not write,
+   and the generic `catch (std::exception)` sets `keep_ = stepsStarted_`, so an exception from
+   `Renderer`'s constructor or `runExportBatch` also deletes it. ADR 063 §5 says the folder is
+   "**always kept on failure**", and plan step 9 says "Delete the working folder, unless the run
+   failed or `keepWorkdir` is set". Worse, `finish()` uses `failed ? keep_ : job_.keepWorkdir`,
+   so even `keepWorkdir = true` (the CLI's `--keep-workdir`) does not keep it: a user who
+   debugs a frame that will not render loses the frames that did. The header documents this
+   behaviour (`keepWorkdir` "after a success or a cancel"; "unless … a step or the import
+   failed"), so it is a deliberate deviation, not one the plan allows. Fixes, either:
+   (a) keep on every failure once the folder exists (`RunFailed` default in `handOver`,
+   `keep_ = true` in the generic catch); only the free-space failure, which wrote nothing, may
+   delete it; or (b) keep the current rule but honour `job_.keepWorkdir` on failure too
+   (`keep_ || job_.keepWorkdir`) and record the deviation in the plan and ADR. (a) matches the
+   ADR. Either way, add a test (a frame whose render fails, e.g. a corrupt second DNG that passes
+   `readImageMetadata` in preflight, or a seam).
+
+2. **The space estimate departs from ADR 063 §5 in two places (minor).** (a) The "plus 2 or 4
+   when the source has transparency" is missing: rendered frames always count 6 bytes per pixel.
+   (b) In original mode the destination's "pixels" are `file_size / 6`, so the destination need
+   equals the sum (or largest) of the source files' sizes; for a compressed RAW that is several
+   times less than the TIFF a custom tool will write (25 MB RAW, 24 MP, about 144 MB at 16-bit).
+   It is best effort, but `readImageMetadata` (cheap, no sidecar) would give the real size;
+   otherwise document the approximation.
+
+3. **`makeWorkdir` can leave a folder behind (minor).** `std::filesystem::permissions` without an
+   `error_code` throws on file systems that refuse it (some network or FAT mounts); the new
+   folder has been created but `workdir_` is not yet assigned, so `finish()` never removes it and
+   the run fails with a bare `filesystem_error` text. Use the `error_code` overload (ignore a
+   failure) or assign `workdir_` before the call. Also, `create_directories(workRoot)` creates a
+   missing `workRoot` that stays after a preflight-stage failure (acceptable, but worth a word in
+   the header).
+
+4. **Tests: gaps and a dead variable (minor).**
+   - The free-space test records `asked` but never checks it; the destination check, the per-kind
+     factor (4/3/2) and the original-mode estimate are untested. Check that `asked` holds the
+     work root and the first source's folder, and add a case where only the destination falls
+     short (the seam can answer per folder).
+   - No test of a hand-over failure (see 1), nor of a cancel during hand-over (between frames),
+     which goes through `checkCancelled` after the batch and the `ExportStatus::Cancelled`
+     branch.
+   - `CHECK(before.size() == 2)` in the original test checks the fixture, not the run.
+
+5. **A result arraw cannot read loses its provenance (question).** `importResult` builds the
+   sidecar's `Photo` from `readImageMetadata(placed)`; for an output arraw cannot read (a custom
+   tool that writes `.exr` or `.psd`), it throws and the result stays without a sidecar, with a
+   warning. In the non-linear modes the result is "taken as it is", so this may be fine, but then
+   the provenance requirement (ADR 063 §7) silently does not hold. Options: (a) accept and
+   document; (b) give `writeResultSidecar` a path-only entry for the non-state case; (c) refuse
+   at `validateTool` time an extension arraw cannot import.
+
+6. **Nits.**
+   - Doxygen briefs missing on `ToolRun`'s constructor, `run()`, `report()`,
+     `destinationFolder()` and the fields `RunFailed::message` / `RunFailed::step`.
+   - `textOf` duplicates `fileNameOf` in the same file (`fileNameOf(p)` is
+     `textOf(p.filename())`); keep one.
+   - `estimateSpace` builds a `std::vector<FrameCost>` and then sums it in a second loop; one loop
+     with three accumulators is shorter and drops `FrameCost`.
+   - The first Importing report's label is the internal `result.tif`; the frame name or the tool
+     name reads better to a user. Original mode's hand-over never reports fraction 1.0.
+   - Include order: the file's own header `<ExternalToolRun.h>` is not in the first group
+     (pre-existing; the new private group now sits above it). CLAUDE.md wants the own header
+     first.
+   - Size about 550 lines of code and header plus 540 of tests, over the "about 450"; the tests
+     account for it, the code is not over-engineered.
+
+Verdict: fix 1 (keep the working folder on a hand-over failure, or honour `keepWorkdir`, with a
+test) before committing; 2 to 4 are small and can go in now; 5 needs a decision.
+
+## B7a — The run (non-linear modes) (round 2)
+
+Reviewed: the uncommitted diff of `include/ExternalToolRun.h`, `src/core/ExternalToolRun.cpp`,
+`tests/test_ExternalToolRun.cpp` and the plan's new open question, against
+external-tools-hook-plan.md (B7a, "The design in one page" steps 1 to 9, Review resolution, Open
+items of 2026-12-22), ADR 063 §5 to §8 and plan-steps-2.json B7a.
+
+Round 1 status: 1 (hand-over failure deleted the working folder) is **fixed**: every failure once
+the folder exists keeps it (`failed || keepWorkdir`), and a copy failure is tested. 3 is fixed
+(`permissions` with an `error_code`). 4 is mostly fixed (the seam's `asked` is checked, the 4/3/2
+factors and a destination-only shortage are tested). 5 is recorded as open question 1 in the plan,
+behaviour (a). The Importing label and original mode's final 1.0 fraction are fixed. Threading and
+lifetimes remain sound: progress is synchronous on the calling thread, `ToolRun` holds references
+for the call only, the `Renderer` lives in a block that ends before `runSteps`, and only the cancel
+channel crosses threads. No behaviour the step promised not to change was changed; linear is
+refused after the mode check, the document goes to the batch in apply settings only, nothing but
+the listed `std::invalid_argument` cases throws.
+
+No important findings.
+
+1. **The apply-settings test does not check what its name promises (minor).** "hands over 16-bit
+   Adobe RGB TIFFs" checks 16 bits only through `file_size >= 32*24*6` (a compressed 16-bit TIFF
+   could fail it, a larger 8-bit file could pass it) and Adobe RGB not at all. Check
+   `readImageMetadata(first).encoding` against Adobe RGB and `loadImage(first).format()` is
+   `RgbU16` (or `RgbaU16`).
+
+2. **Two hand-over paths remain untested (minor; round 1, 4).** (a) A rendered frame the batch did
+   not write (`file.status != Written`): only original mode's copy failure is covered, so the
+   `RunFailed{"could not hand over …"}` branch and its kept folder are not. A corrupt second DNG
+   that passes `readImageMetadata` in preflight, or a frame whose destination is pre-created
+   (`CollisionPolicy::Refuse`) through `onProgress`, would reach it. (b) A cancel during hand-over
+   (between frames, from `onProgress` in `HandingOver`): neither `checkCancelled` after the batch
+   nor the `ExportStatus::Cancelled` branch is exercised, nor original mode's per-frame check.
+
+3. **The space estimate still departs from ADR 063 §5 (minor; round 1, 2, not addressed).**
+   (a) In original mode the destination's need is `6 × (file_size / 6)`, i.e. the source file's
+   size: for a 25 MB compressed RAW of 24 MP the expected 16-bit result is about 144 MB, six times
+   more. `readImageMetadata` is cheap and gives the real size. (b) Transparency (+2 bytes per
+   pixel) is not counted. The comment that says so sits in the original-mode branch, where file
+   sizes already include it; it belongs to the rendered branch. Either fix, or say "approximate"
+   for both in the header's best-effort sentence. Best effort, so not blocking.
+
+4. **A throwing `onProgress` after the placement gives a contradictory result (nit).** The two
+   Importing reports run after `result_.result` is set; if the callback throws a
+   `std::exception`, the generic catch sets `error`, so `succeeded()` is true, `error` is
+   non-empty (the header says it is empty after a success) and the folder is kept. Either say in
+   the header that `onProgress` must not throw, or set `result_.result = placed` after the last
+   report (the placed file then remains beside the source, named in the error).
+
+5. **Nits.**
+   - Doxygen: the fields of `FrameCost` (`bytes`, `pixels`) and `SpaceNeeded` (`workdir`,
+     `destination`) and `ToolRun`'s data members have no briefs. `FrameCost` is only used inside
+     `estimateSpace` and could go (one loop, three accumulators; round 1).
+   - Include order: the own header `<ExternalToolRun.h>` is neither first nor quoted, as CLAUDE.md
+     asks. Pre-existing and the same in other `src/core` files with a public header (e.g.
+     `ExportBatch.cpp`), so a project-wide question, not one for this step.
+   - `prepare` opens every frame (`openPhoto`, sidecar included) and `runExportBatch` opens them
+     again; harmless, but worth a word if hand-over of many large frames ever feels slow.
+   - Size: about 570 lines of code and header plus 620 of tests, over the plan's "about 450"; the
+     code is not over-engineered, the tests account for most of it.
+
+Verdict: ready to commit. 1 and 2 are small test additions worth doing now; 3 can be fixed or
+documented; 4 and 5 are optional.

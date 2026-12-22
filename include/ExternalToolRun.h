@@ -5,12 +5,15 @@
 #include <ExportBatch.h>
 #include <ExternalTools.h>
 #include <Photo.h>
+#include <Progress.h>
+#include <RenderDevice.h>
 #include <Snapshots.h>
 #include <WhiteBalance.h>
 
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -202,5 +205,135 @@ struct FramePlan {
 /// @return The spec.
 /// @throws std::invalid_argument for original, which renders nothing.
 [[nodiscard]] ExportSpec frameSpecOf(FrameMode mode, const ExternalTool& tool);
+
+/// @brief What a run of an external tool is asked to do.
+struct ExternalToolJob {
+    /// @brief Tool to run; it must be valid by ::arraw::validateTool.
+    ExternalTool tool;
+
+    /// @brief Mode of the run; the tool's default when absent. It must be one the tool accepts.
+    std::optional<FrameMode> mode;
+
+    /// @brief Files of the frames, in order; no file may appear twice.
+    std::vector<std::filesystem::path> frames;
+
+    /// @brief The open shot, when it is one of the frames and its unsaved edits are to go along.
+    ///
+    /// Matched to a frame by its file, and used in apply settings only.
+    std::optional<OpenDocument> document;
+
+    /// @brief Position of the reference frame.
+    std::size_t reference = 0;
+
+    /// @brief Where the tool's programs were found, as ::arraw::findPrograms gives them; a
+    /// program in it that was not found fails the run before anything is written. A program not
+    /// listed is started by its name.
+    std::vector<ProgramLocation> programs;
+
+    /// @brief Folder to make the working folder in; the system's temporary folder when empty.
+    std::filesystem::path workRoot;
+
+    /// @brief Whether to keep the working folder after a success or a cancel; a failure keeps it
+    /// whatever this says.
+    bool keepWorkdir = false;
+
+    /// @brief What the front end asked of the render device, for handing over frames.
+    DevicePolicy devicePolicy;
+
+    /// @brief Makes the render device; empty for the CPU alone.
+    RenderDeviceFactory deviceFactory;
+
+    /// @brief Gives the bytes free on the file system of a folder; empty for the system's answer.
+    /// A seam for tests.
+    std::function<std::uintmax_t(const std::filesystem::path&)> freeSpace;
+};
+
+/// @brief Part of a run.
+enum class ToolPhase {
+    HandingOver, ///< Rendering or copying the frames, one by one.
+    Running,     ///< Running the tool's steps, one by one.
+    Importing,   ///< Checking, placing and recording the result.
+};
+
+/// @brief How far a run has got.
+struct ToolProgress {
+    /// @brief Part being worked on.
+    ToolPhase phase = ToolPhase::HandingOver;
+
+    /// @brief Position of the frame or step being worked on; 0 when importing.
+    std::size_t index = 0;
+
+    /// @brief Number of frames or steps in the phase; 1 when importing.
+    std::size_t count = 1;
+
+    /// @brief What is being worked on: a frame's file name, or a step's program.
+    std::string label;
+
+    /// @brief Fraction of the phase done, from 0 to 1.
+    double fraction = 0.0;
+};
+
+/// @brief What a run came to.
+struct ExternalToolResult {
+    /// @brief The result as placed beside the first source; empty unless the run succeeded.
+    std::filesystem::path result;
+
+    /// @brief The working folder when it remains (a failure after the free-space check, or a kept
+    /// or undeletable folder).
+    std::filesystem::path workdir;
+
+    /// @brief The tool's log, while the working folder remains; else empty.
+    std::filesystem::path log;
+
+    /// @brief How each frame was handed over; empty in original mode and when preflight failed.
+    std::vector<ExportFileResult> frames;
+
+    /// @brief What stops the frames from going (preflight).
+    std::vector<FrameProblem> problems;
+
+    /// @brief Position of the step that failed.
+    std::optional<std::size_t> failedStep;
+
+    /// @brief A sentence for the user that says what failed; empty after a success or a cancel.
+    std::string error;
+
+    /// @brief Whether the run was cancelled; nothing is left but a kept working folder.
+    bool cancelled = false;
+
+    /// @brief What the user should know that did not stop the run.
+    std::vector<std::string> warnings;
+
+    /// @brief Whether the run ended with a placed result.
+    [[nodiscard]] bool succeeded() const {
+        return !result.empty();
+    }
+};
+
+/// @brief Runs an external tool on frames and imports its result.
+///
+/// Original, ignore settings and apply settings (linear is refused until it is built). The frames
+/// are opened as the mode asks and checked (::arraw::planFrames); nothing is written when that
+/// fails, a frame repeats or free space falls short (best effort: the frames' bytes times 4 for
+/// a panorama, 3 for a focus stack, 2 for a custom tool in the working folder, the expected
+/// result in the first source's folder). The frames are then copied (original) or rendered
+/// (::arraw::frameSpecOf) into a fresh working folder as `frame-NNN.<ext>`, through a Renderer
+/// that is destroyed before the first step. The steps run in the working folder, their output in
+/// `tool.log`. `{output}` must exist at the end; it is placed beside the first source as
+/// `<stem><suffix>.<extension>` under a free name (::arraw::placeResult) and gets a sidecar with
+/// its provenance. The working folder is deleted afterwards unless the job keeps it, the run
+/// failed after the free-space check (every failure from then on keeps it, for the log and the
+/// frames), or it cannot be deleted (then a warning names it).
+/// @param job What to run.
+/// @param onProgress Receives the progress, on the calling thread; may be empty.
+/// @param log Where the diagnostics of the frames go.
+/// @param cancel Channel to cancel the run by, from any thread, or null for none.
+/// @return What came of it. Nothing is thrown for a failure or a cancel.
+/// @throws std::invalid_argument if the tool is invalid or does not accept the mode, there are
+/// fewer frames than its kind needs, the reference is not a frame, a frame repeats, or the mode
+/// is linear.
+[[nodiscard]] ExternalToolResult
+runExternalTool(const ExternalToolJob& job,
+                const std::function<void(const ToolProgress&)>& onProgress = {},
+                DiagnosticLog& log = discardedDiagnostics(), ProgressChannel* cancel = nullptr);
 
 } // namespace arraw

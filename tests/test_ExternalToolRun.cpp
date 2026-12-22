@@ -1,4 +1,5 @@
 #include "ProcessingPlan.h"
+#include "support/FakeRenderDevice.h"
 #include "support/Fixtures.h"
 #include "support/LocalAdjustmentStates.h"
 #include "support/SpotStates.h"
@@ -23,6 +24,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -30,9 +32,14 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <utility>
 #include <variant>
 #include <vector>
+
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 using namespace arraw;
 namespace fs = std::filesystem;
@@ -633,4 +640,621 @@ TEST_CASE("A plan refuses no frames or a reference outside them; toolFrame refus
     const FramePlan applied =
         planFrames(FrameMode::ApplySettings, ExternalToolKind::Custom, frames, 0);
     CHECK(toolFrame(stranger.with(exposed(1.0F)), applied).state() == exposed(1.0F));
+}
+
+namespace {
+
+#ifndef ARRAW_FAKE_TOOL
+#error "ARRAW_FAKE_TOOL must name the arraw-fake-tool executable; see tests/CMakeLists.txt"
+#endif
+
+/// @brief A custom tool that merges by taking the first frame, in every mode but linear.
+ExternalTool fakeMerge(std::string extension = "tif") {
+    ExternalTool tool;
+    tool.name = "Fake merge";
+    tool.kind = ExternalToolKind::Custom;
+    tool.steps = {ToolStep{{ARRAW_FAKE_TOOL, "merge", "{output}", "{first}"}}};
+    tool.resultSuffix = "-merged";
+    tool.resultExtension = std::move(extension);
+    tool.defaultMode = FrameMode::ApplySettings;
+    tool.modes = {FrameMode::Original, FrameMode::IgnoreSettings, FrameMode::ApplySettings};
+    return tool;
+}
+
+/// @brief A job over some frames that keeps its working folder under @p root.
+ExternalToolJob jobOf(const ExternalTool& tool, std::vector<fs::path> frames, FrameMode mode,
+                      const fs::path& root) {
+    ExternalToolJob job;
+    job.tool = tool;
+    job.mode = mode;
+    job.frames = std::move(frames);
+    job.workRoot = root;
+    job.keepWorkdir = true;
+    return job;
+}
+
+/// @brief Copies a RAW fixture to a folder.
+fs::path shotIn(const test::TempDir& directory, const char* name,
+                const char* fixture = "linear-32x24-neutral.dng") {
+    const fs::path path = directory.file(name);
+    fs::copy_file(test::fixture(fixture), path);
+    return path;
+}
+
+/// @brief Saves a shot's exposure into its sidecar.
+void saveExposure(const fs::path& shot, float exposure) {
+    EditSession session(openDocument(shot));
+    session.setState(exposed(exposure));
+    session.save();
+}
+
+/// @brief Mean of the samples of a file, as loaded.
+double meanOf(const fs::path& file) {
+    const ImageBuffer image = loadImage(file);
+    double sum = 0.0;
+    std::size_t count = 0;
+    const auto add = [&](auto samples) {
+        for (const auto sample : samples) {
+            sum += static_cast<double>(sample);
+        }
+        count = samples.size();
+    };
+    switch (image.format()) {
+    case PixelFormat::RgbU16:
+    case PixelFormat::RgbaU16:
+        add(image.samples<std::uint16_t>());
+        break;
+    default:
+        add(image.samples<float>());
+        break;
+    }
+    return sum / static_cast<double>(count);
+}
+
+/// @brief Lists the entries of a folder by file name.
+std::vector<std::string> namesIn(const fs::path& folder) {
+    std::vector<std::string> names;
+    for (const auto& entry : fs::directory_iterator(folder)) {
+        names.push_back(entry.path().filename().string());
+    }
+    std::ranges::sort(names);
+    return names;
+}
+
+/// @brief Whether the folder holds no working folder.
+bool noWorkdirIn(const fs::path& root) {
+    return std::ranges::none_of(
+        namesIn(root), [](const std::string& name) { return name.starts_with("arraw-tool-"); });
+}
+
+} // namespace
+
+TEST_CASE("apply-settings hands over 16-bit Adobe RGB TIFFs developed with each shot's settings",
+          "[tools][run]") {
+    const test::TempDir directory;
+    const test::TempDir root;
+    const fs::path bright = shotIn(directory, "a.dng");
+    const fs::path plain = shotIn(directory, "b.dng");
+    saveExposure(bright, 1.5F);
+
+    const ExternalToolResult run =
+        runExternalTool(jobOf(fakeMerge(), {bright, plain}, FrameMode::ApplySettings, root.path()));
+    REQUIRE(run.succeeded());
+    REQUIRE(run.frames.size() == 2);
+    CHECK(run.frames[0].status == ExportStatus::Written);
+    const fs::path first = run.workdir / "frame-001.tif";
+    const fs::path second = run.workdir / "frame-002.tif";
+    const ImageMetadata written = readImageMetadata(first);
+    CHECK(written.size == (ImageSize{32, 24}));
+    // Sixteen bits a sample: at least 32 x 24 x 3 x 2 bytes of pixels.
+    CHECK(fs::file_size(first) >= 32U * 24U * 6U);
+    CHECK(run.frames[0].destination == first);
+    CHECK(meanOf(first) > meanOf(second));
+    CHECK(fs::exists(run.workdir / "tool.log"));
+    CHECK(run.log == run.workdir / "tool.log");
+}
+
+TEST_CASE("ignore-settings hands over the shots at their defaults, even the open shot with unsaved "
+          "edits",
+          "[tools][run]") {
+    const test::TempDir directory;
+    const test::TempDir root;
+    const fs::path edited = shotIn(directory, "a.dng");
+    const fs::path plain = shotIn(directory, "b.dng");
+    saveExposure(edited, 2.0F);
+    OpenDocument open = openDocument(edited);
+    open.photo = open.photo.with(exposed(-2.0F));
+
+    ExternalToolJob job =
+        jobOf(fakeMerge(), {edited, plain}, FrameMode::IgnoreSettings, root.path());
+    job.document = open;
+    const ExternalToolResult run = runExternalTool(job);
+    REQUIRE(run.succeeded());
+    CHECK(meanOf(run.workdir / "frame-001.tif") == Approx(meanOf(run.workdir / "frame-002.tif")));
+
+    // Apply settings, in contrast, takes the open shot's unsaved edits, not the saved ones.
+    job.mode = FrameMode::ApplySettings;
+    const ExternalToolResult applied = runExternalTool(job);
+    REQUIRE(applied.succeeded());
+    CHECK(meanOf(applied.workdir / "frame-001.tif") < meanOf(applied.workdir / "frame-002.tif"));
+}
+
+TEST_CASE("original hands over copies of the files, and the sources are untouched",
+          "[tools][run]") {
+    const test::TempDir directory;
+    const test::TempDir root;
+    const fs::path a = shotIn(directory, "a.dng");
+    const fs::path b = shotIn(directory, "b.dng", "bayer-32x24.dng");
+    const auto sizeA = fs::file_size(a);
+    const auto timeA = fs::last_write_time(a);
+    REQUIRE(namesIn(directory.path()).size() == 2);
+
+    const ExternalToolResult run =
+        runExternalTool(jobOf(fakeMerge("dng"), {a, b}, FrameMode::Original, root.path()));
+    REQUIRE(run.succeeded());
+    CHECK(run.frames.empty());
+    CHECK(fs::file_size(run.workdir / "frame-001.dng") == sizeA);
+    CHECK(fs::file_size(run.workdir / "frame-002.dng") == fs::file_size(b));
+    CHECK(fs::file_size(a) == sizeA);
+    CHECK(fs::last_write_time(a) == timeA);
+    // The result and its sidecar are the only new files beside the sources.
+    CHECK(namesIn(directory.path()) ==
+          std::vector<std::string>{"a-merged.dng", "a-merged.xmp", "a.dng", "b.dng"});
+}
+
+TEST_CASE("A run runs the steps in order and places the result beside the first source",
+          "[tools][run]") {
+    const test::TempDir directory;
+    const test::TempDir elsewhere;
+    const test::TempDir root;
+    const fs::path a = shotIn(directory, "first.dng");
+    const fs::path b = shotIn(elsewhere, "second.dng");
+
+    ExternalTool tool = fakeMerge();
+    tool.steps = {ToolStep{{ARRAW_FAKE_TOOL, "args", "order.txt", "one"}},
+                  ToolStep{{ARRAW_FAKE_TOOL, "args", "order2.txt", "{inputs}"}},
+                  ToolStep{{ARRAW_FAKE_TOOL, "merge", "{output}", "{first}"}}};
+    ExternalToolJob job = jobOf(tool, {a, b}, FrameMode::ApplySettings, root.path());
+    const ExternalToolResult run = runExternalTool(job);
+    REQUIRE(run.succeeded());
+    CHECK(run.result == directory.file("first-merged.tif"));
+    CHECK(fs::exists(run.result));
+    CHECK_FALSE(fs::exists(run.workdir / "result.tif"));
+
+    std::ifstream in(run.workdir / "order2.txt");
+    std::string line1;
+    std::string line2;
+    std::getline(in, line1);
+    std::getline(in, line2);
+    CHECK(line1 == "frame-001.tif");
+    CHECK(line2 == "frame-002.tif");
+    std::ifstream log(run.workdir / "tool.log");
+    const std::string text(std::istreambuf_iterator<char>(log), {});
+    CHECK(text.find("order.txt") < text.find("order2.txt"));
+    CHECK(text.find("order2.txt") < text.find("result.tif"));
+
+    // A second run does not replace the first result.
+    const ExternalToolResult again = runExternalTool(job);
+    REQUIRE(again.succeeded());
+    CHECK(again.result == directory.file("first-merged_2.tif"));
+}
+
+TEST_CASE("A repeated frame is refused before anything is written", "[tools][run]") {
+    const test::TempDir directory;
+    const test::TempDir root;
+    const fs::path a = shotIn(directory, "a.dng");
+    CHECK_THROWS_AS(
+        runExternalTool(jobOf(fakeMerge(), {a, a}, FrameMode::ApplySettings, root.path())),
+        std::invalid_argument);
+    // The same file under another spelling.
+    CHECK_THROWS_AS(runExternalTool(jobOf(fakeMerge(), {a, directory.path() / "." / "a.dng"},
+                                          FrameMode::ApplySettings, root.path())),
+                    std::invalid_argument);
+    CHECK(namesIn(root.path()).empty());
+    CHECK(namesIn(directory.path()) == std::vector<std::string>{"a.dng"});
+
+    // Other refusals: a mode the tool does not take, too few frames, linear until it is built.
+    const fs::path b = shotIn(directory, "b.dng");
+    CHECK_THROWS_AS(runExternalTool(jobOf(fakeMerge(), {a, b}, FrameMode::Linear, root.path())),
+                    std::invalid_argument);
+    ExternalTool linearToo = fakeMerge();
+    linearToo.modes.push_back(FrameMode::Linear);
+    CHECK_THROWS_AS(runExternalTool(jobOf(linearToo, {a, b}, FrameMode::Linear, root.path())),
+                    std::invalid_argument);
+    ExternalTool pair = fakeMerge();
+    pair.kind = ExternalToolKind::Panorama;
+    CHECK_THROWS_AS(runExternalTool(jobOf(pair, {a}, FrameMode::ApplySettings, root.path())),
+                    std::invalid_argument);
+}
+
+TEST_CASE("A shortage of free space fails before any frame, saying how much and where",
+          "[tools][run]") {
+    const test::TempDir directory;
+    const test::TempDir root;
+    const fs::path a = shotIn(directory, "a.dng");
+    const fs::path b = shotIn(directory, "b.dng");
+    ExternalToolJob job = jobOf(fakeMerge(), {a, b}, FrameMode::ApplySettings, root.path());
+    std::vector<fs::path> asked;
+    job.freeSpace = [&](const fs::path& folder) {
+        asked.push_back(folder);
+        return std::uintmax_t{100};
+    };
+    const ExternalToolResult run = runExternalTool(job);
+    CHECK_FALSE(run.succeeded());
+    CHECK(run.frames.empty());
+    CHECK(run.error.find("not enough free space") != std::string::npos);
+    CHECK(run.error.find(root.path().string()) != std::string::npos);
+    CHECK(run.error.find("MB needed") != std::string::npos);
+    CHECK(noWorkdirIn(root.path()));
+    CHECK(namesIn(directory.path()) == std::vector<std::string>{"a.dng", "b.dng"});
+    // The working root fails first, so the destination is not asked about.
+    CHECK(asked == std::vector<fs::path>{root.path()});
+
+    // The estimate for 2 shots of 32 x 24 at 6 bytes, twice over, needs 9216 bytes: one
+    // megabyte is enough.
+    asked.clear();
+    job.freeSpace = [&](const fs::path& folder) {
+        asked.push_back(folder);
+        return std::uintmax_t{1} << 20;
+    };
+    CHECK(runExternalTool(job).succeeded());
+    // The working root, then the first source's folder.
+    CHECK(asked == std::vector<fs::path>{root.path(), directory.path()});
+}
+
+TEST_CASE("The working folder's space needed is 4, 3 or 2 times the frames by tool kind",
+          "[tools][run]") {
+    const test::TempDir directory;
+    const test::TempDir root;
+    const fs::path a = shotIn(directory, "a.dng");
+    const fs::path b = shotIn(directory, "b.dng");
+    const std::uintmax_t sum = fs::file_size(a) + fs::file_size(b);
+    const std::uintmax_t plenty = std::uintmax_t{1} << 40;
+    const auto freeIn = [&](std::uintmax_t inRoot) {
+        return [&root, inRoot, plenty](const fs::path& folder) {
+            return folder == root.path() ? inRoot : plenty;
+        };
+    };
+    for (const auto& [kind, factor] :
+         {std::pair{ExternalToolKind::Panorama, 4}, std::pair{ExternalToolKind::FocusStack, 3},
+          std::pair{ExternalToolKind::Custom, 2}}) {
+        CAPTURE(factor);
+        ExternalTool tool = fakeMerge("dng");
+        tool.kind = kind;
+        ExternalToolJob job = jobOf(tool, {a, b}, FrameMode::Original, root.path());
+        job.keepWorkdir = false;
+        job.freeSpace = freeIn(sum * factor - 1);
+        const ExternalToolResult short_ = runExternalTool(job);
+        CHECK(short_.error.find("not enough free space") != std::string::npos);
+        CHECK(noWorkdirIn(root.path()));
+        job.freeSpace = freeIn(sum * factor);
+        const ExternalToolResult enough = runExternalTool(job);
+        CHECK(enough.succeeded());
+        fs::remove(enough.result);
+        fs::remove(fs::path(enough.result).replace_extension(".xmp"));
+    }
+}
+
+TEST_CASE("A shortage of space beside the first source fails before any frame, naming that folder",
+          "[tools][run]") {
+    const test::TempDir directory;
+    const test::TempDir root;
+    const fs::path a = shotIn(directory, "a.dng");
+    const fs::path b = shotIn(directory, "b.dng");
+    ExternalToolJob job = jobOf(fakeMerge(), {a, b}, FrameMode::ApplySettings, root.path());
+    job.freeSpace = [&](const fs::path& folder) {
+        return folder == root.path() ? std::uintmax_t{1} << 40 : std::uintmax_t{100};
+    };
+    const ExternalToolResult run = runExternalTool(job);
+    CHECK_FALSE(run.succeeded());
+    CHECK(run.error.find("not enough free space in " + directory.path().string()) !=
+          std::string::npos);
+    CHECK(run.workdir.empty());
+    CHECK(noWorkdirIn(root.path()));
+    CHECK(namesIn(directory.path()) == std::vector<std::string>{"a.dng", "b.dng"});
+}
+
+TEST_CASE("A failed hand-over keeps the working folder, whatever the job asks", "[tools][run]") {
+    const test::TempDir directory;
+    const test::TempDir root;
+    const fs::path a = shotIn(directory, "a.dng");
+    const fs::path b = shotIn(directory, "b.dng");
+    // The copy of b cannot read it.
+    fs::permissions(b, fs::perms::none, fs::perm_options::replace);
+    ExternalToolJob job = jobOf(fakeMerge("dng"), {a, b}, FrameMode::Original, root.path());
+    job.keepWorkdir = false;
+    const ExternalToolResult run = runExternalTool(job);
+    fs::permissions(b, fs::perms::owner_all, fs::perm_options::replace);
+    CHECK_FALSE(run.succeeded());
+    CHECK(run.error.find("cannot copy") != std::string::npos);
+    REQUIRE_FALSE(run.workdir.empty());
+    CHECK(fs::is_directory(run.workdir));
+    CHECK(run.workdir.parent_path() == root.path());
+    CHECK(fs::exists(run.workdir / "frame-001.dng"));
+}
+
+TEST_CASE("The device is released before the first tool step", "[tools][run]") {
+    const test::TempDir directory;
+    const test::TempDir root;
+    const fs::path a = shotIn(directory, "a.dng");
+    test::FakeDeviceControl control;
+    ExternalToolJob job = jobOf(fakeMerge(), {a}, FrameMode::ApplySettings, root.path());
+    job.devicePolicy = DevicePolicy{.preference = DevicePreference::Gpu};
+    job.deviceFactory = test::fakeDeviceFactory(control);
+
+    int createdAtStep = -1;
+    int destroyedAtStep = -1;
+    const ExternalToolResult run = runExternalTool(job, [&](const ToolProgress& progress) {
+        if (progress.phase == ToolPhase::Running && createdAtStep < 0) {
+            createdAtStep = control.created;
+            destroyedAtStep = control.destroyed;
+        }
+    });
+    REQUIRE(run.succeeded());
+    CHECK(control.created >= 1);
+    CHECK(createdAtStep == control.created);
+    CHECK(destroyedAtStep == control.created);
+}
+
+TEST_CASE("The result's sidecar lists the sources and the tool", "[tools][run]") {
+    const test::TempDir directory;
+    const test::TempDir other;
+    const test::TempDir root;
+    const fs::path a = shotIn(directory, "a.dng");
+    const fs::path b = shotIn(other, "b.dng");
+    const ExternalToolResult run =
+        runExternalTool(jobOf(fakeMerge(), {a, b}, FrameMode::ApplySettings, root.path()));
+    REQUIRE(run.succeeded());
+    const auto contents = readSidecar(run.result);
+    REQUIRE(contents.has_value());
+    REQUIRE(contents->provenance.has_value());
+    CHECK(contents->provenance->tool == "Fake merge");
+    REQUIRE(contents->provenance->sources.size() == 2);
+    CHECK(contents->provenance->sources[0] == fs::path("a.dng"));
+    CHECK(fs::weakly_canonical(run.result.parent_path() / contents->provenance->sources[1]) ==
+          fs::weakly_canonical(b));
+    CHECK(run.warnings.empty());
+}
+
+TEST_CASE("A failing step stops the run, keeps the working folder and names the step and the log",
+          "[tools][run]") {
+    const test::TempDir directory;
+    const test::TempDir root;
+    const fs::path a = shotIn(directory, "a.dng");
+    ExternalToolJob job = jobOf(fakeMerge(), {a}, FrameMode::ApplySettings, root.path());
+    job.keepWorkdir = false;
+    job.tool.steps = {ToolStep{{ARRAW_FAKE_TOOL, "args", "one.txt", "x"}},
+                      ToolStep{{ARRAW_FAKE_TOOL, "fail", "3", "2"}},
+                      ToolStep{{ARRAW_FAKE_TOOL, "args", "three.txt", "{output}"}}};
+    const ExternalToolResult run = runExternalTool(job);
+    CHECK_FALSE(run.succeeded());
+    CHECK(run.failedStep == std::optional<std::size_t>{1});
+    CHECK(run.error.find("step 2") != std::string::npos);
+    CHECK(run.error.find("failing with code 3") != std::string::npos);
+    CHECK(run.error.find((run.workdir / "tool.log").string()) != std::string::npos);
+    // The job did not ask to keep the folder; a failure keeps it all the same.
+    REQUIRE_FALSE(job.keepWorkdir);
+    REQUIRE_FALSE(run.workdir.empty());
+    CHECK(fs::exists(run.workdir / "one.txt"));
+    CHECK_FALSE(fs::exists(run.workdir / "three.txt"));
+    CHECK(fs::exists(run.log));
+    CHECK(namesIn(directory.path()) == std::vector<std::string>{"a.dng"});
+}
+
+TEST_CASE("A missing {output} is a failure", "[tools][run]") {
+    const test::TempDir directory;
+    const test::TempDir root;
+    const fs::path a = shotIn(directory, "a.dng");
+    ExternalToolJob job = jobOf(fakeMerge(), {a}, FrameMode::ApplySettings, root.path());
+    job.keepWorkdir = false;
+    job.tool.steps = {ToolStep{{ARRAW_FAKE_TOOL, "args", "other.txt", "{output}"}}};
+    const ExternalToolResult run = runExternalTool(job);
+    CHECK_FALSE(run.succeeded());
+    CHECK(run.error.find("result.tif") != std::string::npos);
+    CHECK(fs::exists(run.workdir));
+    CHECK(namesIn(directory.path()) == std::vector<std::string>{"a.dng"});
+}
+
+TEST_CASE("An unreadable sidecar fails its frame and the run, before any step", "[tools][run]") {
+    const test::TempDir directory;
+    const test::TempDir root;
+    const fs::path a = shotIn(directory, "a.dng");
+    const fs::path b = shotIn(directory, "b.dng");
+    std::ofstream(directory.file("b.xmp")) << "this is not xml <<<";
+    ExternalToolJob job = jobOf(fakeMerge(), {a, b}, FrameMode::ApplySettings, root.path());
+    const ExternalToolResult run = runExternalTool(job);
+    CHECK_FALSE(run.succeeded());
+    REQUIRE(run.problems.size() == 1);
+    CHECK(run.problems[0].frame == 1);
+    CHECK(run.problems[0].reason == FrameProblemReason::SidecarUnreadable);
+    CHECK(run.error.find("b.dng") != std::string::npos);
+    CHECK(noWorkdirIn(root.path()));
+
+    // Ignore settings reads no sidecar, so the same frames go.
+    job.mode = FrameMode::IgnoreSettings;
+    CHECK(runExternalTool(job).succeeded());
+}
+
+TEST_CASE("A preflight failure writes nothing", "[tools][run]") {
+    const test::TempDir directory;
+    const test::TempDir root;
+    const fs::path a = shotIn(directory, "a.dng");
+    const fs::path b = shotIn(directory, "b.dng");
+    std::ofstream(directory.file("a.xmp")) << "not xml <<<";
+    const auto before = namesIn(directory.path());
+
+    SECTION("an unreadable sidecar") {
+        const ExternalToolResult run =
+            runExternalTool(jobOf(fakeMerge(), {a, b}, FrameMode::ApplySettings, root.path()));
+        CHECK_FALSE(run.succeeded());
+    }
+    SECTION("a program that was not found") {
+        ExternalToolJob job = jobOf(fakeMerge(), {b}, FrameMode::ApplySettings, root.path());
+        job.programs = {ProgramLocation{.program = "no-such-program", .path = {}}};
+        const ExternalToolResult run = runExternalTool(job);
+        CHECK_FALSE(run.succeeded());
+        CHECK(run.error.find("no-such-program") != std::string::npos);
+    }
+    SECTION("a missing file") {
+        const ExternalToolResult run = runExternalTool(jobOf(
+            fakeMerge(), {b, directory.file("gone.dng")}, FrameMode::ApplySettings, root.path()));
+        CHECK_FALSE(run.succeeded());
+    }
+    CHECK(namesIn(directory.path()) == before);
+    CHECK(namesIn(root.path()).empty());
+}
+
+TEST_CASE("Cancelling during a step stops it, leaves no result and deletes the working folder",
+          "[tools][run][slow]") {
+    const test::TempDir directory;
+    const test::TempDir root;
+    const fs::path a = shotIn(directory, "a.dng");
+    ExternalToolJob job = jobOf(fakeMerge(), {a}, FrameMode::ApplySettings, root.path());
+    job.keepWorkdir = false;
+    job.tool.steps = {ToolStep{{ARRAW_FAKE_TOOL, "sleep", "30"}},
+                      ToolStep{{ARRAW_FAKE_TOOL, "args", "x.txt", "{output}"}}};
+
+    ProgressChannel channel;
+    std::jthread canceller;
+    const auto began = std::chrono::steady_clock::now();
+    const ExternalToolResult run = runExternalTool(
+        job,
+        [&](const ToolProgress& progress) {
+            if (progress.phase == ToolPhase::Running) {
+                canceller = std::jthread([&channel] {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+                    channel.cancel();
+                });
+            }
+        },
+        discardedDiagnostics(), &channel);
+    CHECK(std::chrono::steady_clock::now() - began < std::chrono::seconds(20));
+    CHECK(run.cancelled);
+    CHECK_FALSE(run.succeeded());
+    CHECK(run.error.empty());
+    CHECK(run.workdir.empty());
+    CHECK(noWorkdirIn(root.path()));
+    CHECK(namesIn(directory.path()) == std::vector<std::string>{"a.dng"});
+}
+
+TEST_CASE("The working folder is deleted after success or cancel unless kept", "[tools][run]") {
+    const test::TempDir directory;
+    const test::TempDir root;
+    const fs::path a = shotIn(directory, "a.dng");
+    ExternalToolJob job = jobOf(fakeMerge(), {a}, FrameMode::ApplySettings, root.path());
+
+    SECTION("success, kept") {
+        const ExternalToolResult run = runExternalTool(job);
+        REQUIRE(run.succeeded());
+        CHECK(fs::is_directory(run.workdir));
+    }
+    SECTION("success, not kept") {
+        job.keepWorkdir = false;
+        const ExternalToolResult run = runExternalTool(job);
+        REQUIRE(run.succeeded());
+        CHECK(run.workdir.empty());
+        CHECK(run.log.empty());
+        CHECK(noWorkdirIn(root.path()));
+    }
+    SECTION("cancelled, kept or not") {
+        ProgressChannel channel;
+        const auto cancelAtFirstStep = [&](const ToolProgress& progress) {
+            if (progress.phase == ToolPhase::Running) {
+                channel.cancel();
+            }
+        };
+        const ExternalToolResult kept =
+            runExternalTool(job, cancelAtFirstStep, discardedDiagnostics(), &channel);
+        CHECK(kept.cancelled);
+        CHECK(fs::is_directory(kept.workdir));
+        fs::remove_all(kept.workdir);
+        job.keepWorkdir = false;
+        ProgressChannel again;
+        const ExternalToolResult gone = runExternalTool(
+            job,
+            [&](const ToolProgress& progress) {
+                if (progress.phase == ToolPhase::Running) {
+                    again.cancel();
+                }
+            },
+            discardedDiagnostics(), &again);
+        CHECK(gone.cancelled);
+        CHECK(gone.workdir.empty());
+        CHECK(noWorkdirIn(root.path()));
+    }
+}
+
+TEST_CASE("A working folder that cannot be deleted after a cancel is reported, not thrown",
+          "[tools][run]") {
+#ifdef _WIN32
+    SKIP("deletion is refused through permissions on POSIX only");
+#else
+    if (geteuid() == 0) {
+        SKIP("root deletes read-only folders");
+    }
+    const test::TempDir directory;
+    const test::TempDir root;
+    const fs::path a = shotIn(directory, "a.dng");
+    ExternalToolJob job = jobOf(fakeMerge(), {a}, FrameMode::ApplySettings, root.path());
+    job.keepWorkdir = false;
+    ProgressChannel channel;
+    fs::path locked;
+    const ExternalToolResult run = runExternalTool(
+        job,
+        [&](const ToolProgress& progress) {
+            if (progress.phase != ToolPhase::Running) {
+                return;
+            }
+            for (const std::string& name : namesIn(root.path())) {
+                locked = root.path() / name / "stuck";
+            }
+            fs::create_directory(locked);
+            std::ofstream(locked / "file") << "x";
+            fs::permissions(locked, fs::perms::owner_read | fs::perms::owner_exec);
+            channel.cancel();
+        },
+        discardedDiagnostics(), &channel);
+    fs::permissions(locked, fs::perms::owner_all);
+    CHECK(run.cancelled);
+    REQUIRE(run.warnings.size() == 1);
+    CHECK(run.warnings[0].find("could not be deleted") != std::string::npos);
+    CHECK_FALSE(run.workdir.empty());
+#endif
+}
+
+TEST_CASE("Progress goes through handing over, running and importing in order", "[tools][run]") {
+    const test::TempDir directory;
+    const test::TempDir root;
+    const fs::path a = shotIn(directory, "a.dng");
+    const fs::path b = shotIn(directory, "b.dng");
+    ExternalToolJob job = jobOf(fakeMerge(), {a, b}, FrameMode::ApplySettings, root.path());
+    job.tool.steps = {ToolStep{{ARRAW_FAKE_TOOL, "args", "x.txt", "x"}},
+                      ToolStep{{ARRAW_FAKE_TOOL, "merge", "{output}", "{first}"}}};
+    std::vector<ToolProgress> seen;
+    const ExternalToolResult run =
+        runExternalTool(job, [&](const ToolProgress& progress) { seen.push_back(progress); });
+    REQUIRE(run.succeeded());
+    REQUIRE_FALSE(seen.empty());
+
+    CHECK(seen.front().phase == ToolPhase::HandingOver);
+    CHECK(seen.back().phase == ToolPhase::Importing);
+    CHECK(seen.back().fraction == 1.0);
+    CHECK(std::ranges::is_sorted(seen, {}, [](const ToolProgress& p) { return p.phase; }));
+    for (const ToolProgress& progress : seen) {
+        CHECK(progress.fraction >= 0.0);
+        CHECK(progress.fraction <= 1.0);
+        if (progress.phase == ToolPhase::HandingOver) {
+            CHECK(progress.count == 2);
+            CHECK(progress.index < 2);
+            CHECK((progress.label == "a.dng" || progress.label == "b.dng"));
+        }
+    }
+    std::vector<std::size_t> steps;
+    for (const ToolProgress& progress : seen) {
+        if (progress.phase == ToolPhase::Running) {
+            CHECK(progress.count == 2);
+            steps.push_back(progress.index);
+        }
+    }
+    CHECK(steps == std::vector<std::size_t>{0, 1});
 }
