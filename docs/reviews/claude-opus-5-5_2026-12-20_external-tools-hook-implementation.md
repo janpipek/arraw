@@ -1485,3 +1485,87 @@ No important findings.
 
 Verdict: ready to commit. 1 and 2 are small test additions worth doing now; 3 can be fixed or
 documented; 4 and 5 are optional.
+
+## B7b — The linear result (round 1)
+
+Reviewed: the uncommitted diff of `include/ExternalToolRun.h`, `src/core/ExternalToolRun.cpp`,
+`tests/test_ExternalToolRun.cpp`, against external-tools-hook-plan.md ("Linear frames", "The linear
+result", B7b, the answered questions and Review resolution), linear-dng-plan.md, ADR 063 §2 and §3,
+ADR 064 (linear DNG, BaselineExposure ignored on read) and plan-steps-2.json B7b.
+
+The step does what the plan asks: linear frames go through the batch with `toolFrame` as the edit
+and the darkest triple (plus the 35 mm focal length when the file has none) as per-item capture
+overrides; the output is read with `readLinearTiff` in `linearEncodingOf(reference, toolFrame(reference))`,
+the same encoding the reference frame was rendered in; the DNG gets the reference's capture EXIF,
+the darkest triple and `BaselineExposure = E_ref + h`; alpha is weighted out by `writeLinearDng`
+(transparent pixels black) and the Orientation is TOPLEFT/1, so the upright frames are not rotated
+twice; the sidecar holds the default state with `resultExposure`, the reference's base look and NR
+off. arraw does not read BaselineExposure, so the Exposure is not applied twice. Non-linear modes
+are unchanged (document still only in apply settings there, empty overrides, same spec, same
+import path). Threading and lifetimes are sound: `spec.edit` captures `this` and only reads
+`plan_` (const, safe if the batch ever runs items in parallel), and the batch is synchronous inside
+`handOver`. `RunCancelled` is not a `std::exception`, so the catch in `writeLinearResult` does not
+swallow a cancel. All nine tests the plan names are present and check the right quantities
+(end-to-end brightness through `develop`, blown pixels neutral in frame and result, reuse of a
+result as a frame).
+
+No important findings.
+
+1. **The open shot's document in linear mode is untested (minor).** `handOver` now passes
+   `job_.document` to the batch in linear too, and `toolFrame` finds the batch's photo in the plan
+   by its path, which for the document is `document->photo.path()` in both places. Nothing
+   exercises this: a test with `job.document` holding unsaved edits (an Exposure, a Custom WB and
+   noise reduction on the reference) should show the frames balanced for the unsaved WB, the
+   unsaved NR applied, and the result's sidecar Exposure `E_unsaved + h`. It also guards the path
+   lookup (a document whose path is spelled differently from `job.frames[i]` but equal by
+   `pathKey`, which `prepare` and `handOver` accept, still matches because both sides use the
+   document's path; a test would keep it that way).
+
+2. **Clamped Exposure versus unclamped BaselineExposure is untested (minor).** When
+   `E_ref + h` exceeds the Exposure range, the sidecar gets `plan_.resultExposure` (clamped, with
+   the plan's warning) and the DNG gets the unclamped `E_ref + h`. That matches the plan's wording
+   ("its sidecar's Exposure is E_ref + h (clamped ...) and its DNG's BaselineExposure is E_ref +
+   h"), but it is a deliberate divergence worth one assertion (e.g. `E_ref = 4`, `h = 2`: sidecar
+   5, BaselineExposure 6, warning present) and one sentence in `writeLinearResult`'s brief, so
+   nobody "fixes" it to `resultExposure` later. Option: use `resultExposure` for both if the user
+   prefers the DNG to open the same in other editors as in arraw; ask.
+
+3. **A linear result without its sidecar opens h stops too dark (minor).** If
+   `writeResultSidecar` fails, the warning says only "has no sidecar, so no provenance". For a
+   linear result the start state is lost too: it opens at Exposure 0 and the default base look,
+   `E_ref + h` darker than the reference. Options: (a) add "and opens at its defaults, Exposure
+   +X EV lower than the reference" to the warning in linear mode; (b) leave it, since
+   BaselineExposure still carries the brightness for other editors.
+
+4. **The result's metadata is the capture group only (question).** ADR 063 §3 says "the
+   reference's EXIF except the exposure triple"; the code carries `capture = true, location =
+   false, descriptive = false`, so the merged DNG loses the reference's GPS (and its descriptive
+   XMP). For frames that is the plan's rule; for the result a photographer probably expects the
+   location to survive a panorama. Options: (a) keep capture only (documented); (b) add
+   `location = true` for the result; (c) location and descriptive, with `useSidecar = true`.
+   Ask the user; not a bug against the plan's text.
+
+5. **No test with an oriented reference (minor).** Frames are rendered upright and the DNG is
+   written TOPLEFT with EXIF Orientation 1, which is right, but nothing guards it: a reference
+   with Orientation 6 should give a result whose `readImageMetadata(...).orientation` is the
+   identity and whose size is the upright one.
+
+6. **Nits.**
+   - Test includes: `#include <tiffio.h>` sits in the public-arraw group (after
+     `<WhiteBalance.h>`); CLAUDE.md puts other third-party headers in their own group with Catch2
+     and exiv2. clang-format sorts within a group, so it will not move it.
+   - Progress in linear mode reports `Importing` at fraction 0.0 twice (once with the output's
+     name in `writeLinearResult`, once with the placed name). Monotonic, so harmless; a fraction
+     such as 0.5 for the second, or dropping the first, reads better.
+   - The `ExportItem` initialiser now spells every field (`.pixels = std::nullopt, .companions =
+     {}`) only to reach `captureOverrides`; fine if it silences
+     `-Wmissing-field-initializers`, otherwise build the item and set the field after.
+   - `initialLinearState` has `@param` but no `@return`, unlike its neighbours.
+   - Memory: the whole output is read as RGBA float and the DNG is built in a `QByteArray`, about
+     22 bytes per pixel at the peak (a 200 MP panorama: about 4.4 GB). Inherent to D1/L3's
+     interfaces, not to this step; worth a line in ADR 063's consequences beside the 12 bytes per
+     pixel of the working folder.
+   - Size: about 130 lines of code and 400 of tests; within the plan's "about 400".
+
+Verdict: ready to commit. 1 and 2 are small test additions worth doing now; 3 and 5 are optional;
+4 is a question for the user.

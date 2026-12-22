@@ -1,16 +1,23 @@
+#include "LinearTiff.h"
 #include "ProcessingPlan.h"
+#include "SampleConversion.h"
+#include "TiffSupport.h"
 #include "support/FakeRenderDevice.h"
 #include "support/Fixtures.h"
 #include "support/LocalAdjustmentStates.h"
 #include "support/SpotStates.h"
 #include "support/TempDir.h"
 
+#include <BaseLooks.h>
+#include <Develop.h>
 #include <DevelopState.h>
 #include <EditSession.h>
 #include <ExifInfo.h>
 #include <ExportBatch.h>
 #include <ExternalToolRun.h>
 #include <ExternalTools.h>
+#include <ImageBuffer.h>
+#include <ImageExport.h>
 #include <ImageImport.h>
 #include <NegativeSettings.h>
 #include <Photo.h>
@@ -19,16 +26,20 @@
 #include <Snapshots.h>
 #include <ToneSettings.h>
 #include <WhiteBalance.h>
+#include <tiffio.h>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <exiv2/exiv2.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -853,13 +864,9 @@ TEST_CASE("A repeated frame is refused before anything is written", "[tools][run
     CHECK(namesIn(root.path()).empty());
     CHECK(namesIn(directory.path()) == std::vector<std::string>{"a.dng"});
 
-    // Other refusals: a mode the tool does not take, too few frames, linear until it is built.
+    // Other refusals: a mode the tool does not take, too few frames.
     const fs::path b = shotIn(directory, "b.dng");
     CHECK_THROWS_AS(runExternalTool(jobOf(fakeMerge(), {a, b}, FrameMode::Linear, root.path())),
-                    std::invalid_argument);
-    ExternalTool linearToo = fakeMerge();
-    linearToo.modes.push_back(FrameMode::Linear);
-    CHECK_THROWS_AS(runExternalTool(jobOf(linearToo, {a, b}, FrameMode::Linear, root.path())),
                     std::invalid_argument);
     ExternalTool pair = fakeMerge();
     pair.kind = ExternalToolKind::Panorama;
@@ -1257,4 +1264,405 @@ TEST_CASE("Progress goes through handing over, running and importing in order", 
         }
     }
     CHECK(steps == std::vector<std::size_t>{0, 1});
+}
+
+namespace {
+
+/// @brief A custom tool that merges linear frames by taking the first.
+ExternalTool fakeLinearMerge(int depth = 32) {
+    ExternalTool tool = fakeMerge();
+    tool.modes = {FrameMode::Linear};
+    tool.defaultMode = FrameMode::Linear;
+    tool.linearDepth = depth;
+    return tool;
+}
+
+/// @brief Changes what a file's EXIF records.
+void editExif(const fs::path& file, const std::function<void(Exiv2::ExifData&)>& change) {
+    auto image = Exiv2::ImageFactory::open(file.string());
+    image->readMetadata();
+    change(image->exifData());
+    image->writeMetadata();
+}
+
+/// @brief Copies `exif-32x24.dng` (f/2.8, ISO 400, 35 mm, a neutral ramp) to a folder, with a
+/// shutter time of 1/@p perSecond s.
+fs::path exposedShot(const test::TempDir& directory, const char* name, std::uint32_t perSecond) {
+    const fs::path path = shotIn(directory, name, "exif-32x24.dng");
+    editExif(path, [&](Exiv2::ExifData& exif) {
+        exif["Exif.Photo.ExposureTime"] = Exiv2::URational(1, perSecond);
+    });
+    return path;
+}
+
+/// @brief What a generated RAW holds.
+struct ShotPixels {
+    /// @brief Camera value of every pixel, white balance applied.
+    float level = 0.2F;
+
+    /// @brief Shutter time, as 1/perSecond s.
+    std::uint32_t perSecond = 100;
+
+    /// @brief Multipliers the camera applied, green 1.
+    Gains whiteBalance{1.0F, 1.0F, 1.0F};
+
+    /// @brief Whether the left quarter is blown in every channel.
+    bool blown = false;
+};
+
+/// @brief Writes a flat RAW of the camera of `exif-32x24.dng`, with its EXIF (f/2.8, ISO 400)
+/// and a shutter time of its own.
+fs::path generatedShot(const test::TempDir& directory, const char* name, const ShotPixels& shot) {
+    CameraNative camera = cameraOf(rawMetadata("exif-32x24.dng"));
+    camera.asShotMultipliers = shot.whiteBalance;
+    camera.appliedMultipliers = shot.whiteBalance;
+    ImageBuffer image({32, 24}, PixelFormat::RgbaF32, camera);
+    auto samples = image.samples<float>();
+    for (std::size_t at = 0; at < samples.size(); at += 4) {
+        const float value = shot.blown && (at / 4) % 32 < 8 ? 1.0F : shot.level;
+        samples[at] = value;
+        samples[at + 1] = value;
+        samples[at + 2] = value;
+        samples[at + 3] = 1.0F;
+    }
+    ExportMetadata metadata;
+    metadata.source = test::fixture("exif-32x24.dng");
+    metadata.overrides.exposureTime = URational{1, shot.perSecond};
+    const fs::path path = directory.file(name);
+    exportImage(image, path, {.format = ImageFileFormat::Dng, .bitDepth = 16}, metadata);
+    return path;
+}
+
+/// @brief Saves a shot's settings with no noise reduction, so that nothing blends its pixels.
+void saveWithoutNoiseReduction(const fs::path& shot) {
+    const Photo photo = openPhoto(shot);
+    DevelopState state = photo.state();
+    state.settings.noiseReduction = {};
+    writeSidecar(photo.with(std::move(state)));
+}
+
+/// @brief Reads one pixel's colour as a fraction of full scale.
+std::array<float, 3> colourAt(const ImageBuffer& image, std::uint32_t x, std::uint32_t y) {
+    const ImageBuffer pixels = toRgbaF32(image);
+    const auto samples = pixels.samples<float>();
+    const std::size_t at = (static_cast<std::size_t>(y) * image.size().width + x) * 4;
+    return {samples[at], samples[at + 1], samples[at + 2]};
+}
+
+/// @brief Checks that a colour is another within a tolerance, channel by channel.
+void checkColour(const std::array<float, 3>& actual, const std::array<float, 3>& expected,
+                 float tolerance) {
+    for (std::size_t c = 0; c < 3; ++c) {
+        CAPTURE(c, actual[c], expected[c]);
+        CHECK(std::abs(actual[c] - expected[c]) <= tolerance);
+    }
+}
+
+} // namespace
+
+TEST_CASE("Linear frames are camera-space TIFFs at the darkest frame's exposure, with its EXIF "
+          "exposure",
+          "[tools][run][linear]") {
+    const test::TempDir directory;
+    const fs::path dark = exposedShot(directory, "a.dng", 100);
+    const fs::path bright = exposedShot(directory, "b.dng", 50);
+    // The bright frame's file gives no 35 mm focal length; the lens recorded for it does.
+    editExif(bright, [](Exiv2::ExifData& exif) {
+        exif.erase(exif.findKey(Exiv2::ExifKey("Exif.Photo.FocalLengthIn35mmFilm")));
+    });
+    {
+        const Photo photo = openPhoto(bright);
+        NegativeSettings negative = photo.negative();
+        RecordedLens lens;
+        lens.maker = "Arraw";
+        lens.model = "Fixture";
+        lens.cropFactor = 1.6;
+        negative.lens.lens = lens;
+        writeSidecar(photo.with(std::move(negative)));
+    }
+    const CameraNative camera = cameraOf(readImageMetadata(dark));
+    const ImageBuffer decoded = loadImage(dark);
+
+    for (const int depth : {32, 16}) {
+        CAPTURE(depth);
+        const test::TempDir root;
+        const ExternalToolResult run = runExternalTool(
+            jobOf(fakeLinearMerge(depth), {dark, bright}, FrameMode::Linear, root.path()));
+        REQUIRE(run.succeeded());
+        const fs::path first = run.workdir / "frame-001.tif";
+        const fs::path second = run.workdir / "frame-002.tif";
+        {
+            const auto tiff = tiffsupport::TiffHandle::readFile(first);
+            std::uint16_t bits = 0;
+            REQUIRE(TIFFGetField(tiff.get(), TIFFTAG_BITSPERSAMPLE, &bits) != 0);
+            CHECK(bits == depth);
+        }
+
+        // The darkest frame is its camera's values as decoded; the other, a stop brighter at
+        // capture, is brought a stop down to it.
+        const ImageBuffer a = readLinearTiff(first, camera);
+        const ImageBuffer b = readLinearTiff(second, camera);
+        for (const std::uint32_t x : {0U, 8U, 16U, 24U, 31U}) {
+            CAPTURE(x);
+            const std::array<float, 3> source = colourAt(decoded, x, 12);
+            checkColour(colourAt(a, x, 12), source, 2e-3F);
+            checkColour(colourAt(b, x, 12), {source[0] / 2, source[1] / 2, source[2] / 2}, 2e-3F);
+        }
+
+        for (const fs::path& frame : {first, second}) {
+            CAPTURE(frame);
+            const ExifInfo exif = readExif(frame);
+            CHECK(exif.exposureTime == URational{1, 100});
+            CHECK(exif.fNumber == URational{28, 10});
+            CHECK(exif.photographicSensitivity == 400U);
+        }
+        CHECK(readExif(first).focalLengthIn35mmFilm == 52);
+        CHECK(readExif(second).focalLengthIn35mmFilm == 56);
+    }
+}
+
+TEST_CASE("A linear run returns a DNG that arraw opens with the reference's camera and white "
+          "balance",
+          "[tools][run][linear]") {
+    const test::TempDir directory;
+    const test::TempDir root;
+    const fs::path neutral = generatedShot(directory, "a.dng", {.level = 0.2F});
+    const fs::path warm =
+        generatedShot(directory, "b.dng", {.level = 0.2F, .whiteBalance = {2.0F, 1.0F, 1.25F}});
+
+    ExternalToolJob job = jobOf(fakeLinearMerge(), {neutral, warm}, FrameMode::Linear, root.path());
+    job.reference = 1;
+    const ExternalToolResult run = runExternalTool(job);
+    REQUIRE(run.succeeded());
+    CHECK(run.result == directory.file("a-merged.dng"));
+    CHECK(fs::exists(directory.file("a-merged.xmp")));
+
+    const ImageMetadata result = readImageMetadata(run.result);
+    REQUIRE(std::holds_alternative<CameraNative>(result.encoding));
+    const CameraNative& camera = cameraOf(result);
+    const CameraNative reference = cameraOf(readImageMetadata(warm));
+    for (std::size_t i = 0; i < 9; ++i) {
+        CAPTURE(i);
+        CHECK(std::abs(camera.toWorking.values[i] - reference.toWorking.values[i]) < 1e-4F);
+    }
+    for (std::size_t c = 0; c < 3; ++c) {
+        CAPTURE(c);
+        CHECK(std::abs(camera.daylightScale[c] / reference.daylightScale[c] - 1.0F) < 1e-4F);
+        CHECK(std::abs(camera.asShotMultipliers[c] - reference.appliedMultipliers[c]) < 1e-3F);
+    }
+    // The first frame's grey, balanced for the reference's light.
+    checkColour(colourAt(loadImage(run.result), 20, 12), {0.4F, 0.2F, 0.25F}, 2e-3F);
+}
+
+TEST_CASE("The result's EXIF has the darkest frame's ExposureTime, FNumber and ISO, and the "
+          "reference's other capture fields",
+          "[tools][run][linear]") {
+    const test::TempDir directory;
+    const test::TempDir root;
+    const fs::path dark = exposedShot(directory, "a.dng", 250);
+    const fs::path reference = exposedShot(directory, "b.dng", 125);
+    editExif(reference, [](Exiv2::ExifData& exif) {
+        exif["Exif.Photo.FNumber"] = Exiv2::URational(40, 10);
+        exif["Exif.Photo.ISOSpeedRatings"] = std::uint16_t{1600};
+        exif["Exif.Photo.FocalLength"] = Exiv2::URational(50, 1);
+        exif["Exif.Photo.DateTimeOriginal"] = std::string("2024:05:02 11:00:00");
+    });
+
+    ExternalToolJob job =
+        jobOf(fakeLinearMerge(), {dark, reference}, FrameMode::Linear, root.path());
+    job.reference = 1;
+    const ExternalToolResult run = runExternalTool(job);
+    REQUIRE(run.succeeded());
+
+    const ExifInfo exif = readExif(run.result);
+    CHECK(exif.exposureTime == URational{1, 250});
+    CHECK(exif.fNumber == URational{28, 10});
+    CHECK(exif.photographicSensitivity == 400U);
+    CHECK(exif.focalLength == URational{50, 1});
+    CHECK(exif.dateTimeOriginal == "2024:05:02 11:00:00");
+    CHECK(exif.make == "Arraw");
+    CHECK(exif.model == "Fixture One");
+}
+
+TEST_CASE("A result used as a frame of a second merge is matched by its own EXIF",
+          "[tools][run][linear]") {
+    const test::TempDir directory;
+    const test::TempDir root;
+    const fs::path a = exposedShot(directory, "a.dng", 100);
+    const fs::path b = exposedShot(directory, "b.dng", 50);
+    const ExternalToolResult first =
+        runExternalTool(jobOf(fakeLinearMerge(), {a, b}, FrameMode::Linear, root.path()));
+    REQUIRE(first.succeeded());
+    CHECK(readExif(first.result).exposureTime == URational{1, 100});
+
+    // Two stops brighter than the result's pixels, not one stop brighter than its reference.
+    const fs::path c = exposedShot(directory, "c.dng", 25);
+    const std::vector<ToolFrameInput> frames{
+        openFrame(FrameMode::Linear, first.result, std::nullopt),
+        openFrame(FrameMode::Linear, c, std::nullopt)};
+    const FramePlan plan = planFrames(FrameMode::Linear, ExternalToolKind::Custom, frames, 0);
+    REQUIRE(plan.ready());
+    REQUIRE(plan.frameExposure.size() == 2);
+    CHECK(plan.frameExposure[0] == Approx(0.0));
+    CHECK(plan.frameExposure[1] == Approx(-2.0));
+
+    const ExternalToolResult second = runExternalTool(
+        jobOf(fakeLinearMerge(), {first.result, c}, FrameMode::Linear, root.path()));
+    REQUIRE(second.succeeded());
+    CHECK(readExif(second.result).exposureTime == URational{1, 100});
+}
+
+TEST_CASE("Blown pixels of an auto-white-balanced series reach the result without a cast",
+          "[tools][run][linear]") {
+    const test::TempDir directory;
+    const test::TempDir root;
+    // The camera balanced each frame on its own; the reference is the darker, warmer one.
+    const fs::path bright =
+        generatedShot(directory, "a.dng", {.level = 0.2F, .perSecond = 50, .blown = true});
+    const fs::path dark = generatedShot(
+        directory, "b.dng", {.level = 0.1F, .perSecond = 100, .whiteBalance = {2.0F, 1.0F, 1.25F}});
+    saveWithoutNoiseReduction(bright);
+    saveWithoutNoiseReduction(dark);
+
+    ExternalToolJob job = jobOf(fakeLinearMerge(), {bright, dark}, FrameMode::Linear, root.path());
+    job.reference = 1;
+    const ExternalToolResult run = runExternalTool(job);
+    REQUIRE(run.succeeded());
+
+    // A stop down under the reference's light, the blown area would be (1, 0.5, 0.625) if its
+    // colour were kept; it is neutral instead, in the frame and in the result.
+    const CameraNative camera = cameraOf(readImageMetadata(dark));
+    const ImageBuffer frame = readLinearTiff(run.workdir / "frame-001.tif", camera);
+    checkColour(colourAt(frame, 3, 12), {1.0F, 1.0F, 1.0F}, 2e-3F);
+    const ImageBuffer result = loadImage(run.result);
+    checkColour(colourAt(result, 3, 12), {1.0F, 1.0F, 1.0F}, 2e-3F);
+    // The rest keeps its colour: the grey of the bright frame a stop down, balanced as the
+    // reference.
+    checkColour(colourAt(result, 20, 12), {0.2F, 0.1F, 0.125F}, 2e-3F);
+}
+
+TEST_CASE("The result opens as bright as the reference: Exposure E_ref plus the headroom, and the "
+          "DNG's BaselineExposure the same",
+          "[tools][run][linear]") {
+    const test::TempDir directory;
+    const test::TempDir root;
+    // The reference was exposed a stop more than the darkest frame, and its pixels show it.
+    const fs::path dark = generatedShot(directory, "a.dng", {.level = 0.1F, .perSecond = 100});
+    const fs::path reference = generatedShot(directory, "b.dng", {.level = 0.2F, .perSecond = 50});
+    saveExposure(reference, 0.5F);
+
+    ExternalToolJob job =
+        jobOf(fakeLinearMerge(), {dark, reference}, FrameMode::Linear, root.path());
+    job.reference = 1;
+    const ExternalToolResult run = runExternalTool(job);
+    REQUIRE(run.succeeded());
+
+    const Photo result = openPhoto(run.result);
+    CHECK(result.state().settings.tone.exposure == Approx(1.5F));
+    {
+        const auto tiff = tiffsupport::TiffHandle::readFile(run.result);
+        float baseline = 0.0F;
+        REQUIRE(TIFFGetField(tiff.get(), TIFFTAG_BASELINEEXPOSURE, &baseline) != 0);
+        CHECK(baseline == Approx(1.5F));
+    }
+
+    // The result holds the darkest frame's pixels; developed as it opens, it is as bright as the
+    // reference developed with its own settings.
+    const Photo shot = openPhoto(reference);
+    const ImageBuffer developedResult = develop(loadImage(run.result), result.state(), {});
+    const ImageBuffer developedReference = develop(loadImage(reference), shot.state(), {});
+    const std::array<float, 3> expected = colourAt(developedReference, 16, 12);
+    for (std::size_t c = 0; c < 3; ++c) {
+        CAPTURE(c);
+        CHECK(colourAt(developedResult, 16, 12)[c] == Approx(expected[c]).epsilon(0.01));
+    }
+}
+
+TEST_CASE("The result opens with the reference's base look and noise reduction off",
+          "[tools][run][linear]") {
+    const test::TempDir directory;
+    const test::TempDir root;
+    const fs::path a = exposedShot(directory, "a.dng", 100);
+    const fs::path reference = exposedShot(directory, "b.dng", 100);
+    REQUIRE(defaultBaseLook() != linearBaseLook);
+    {
+        const Photo photo = openPhoto(reference);
+        DevelopState state = photo.state();
+        state.settings.tone.baseLook = BaseLookId{std::string(linearBaseLook)};
+        state.settings.noiseReduction.luminance = 40.0F;
+        state.settings.noiseReduction.color = 30.0F;
+        state.settings.color.whiteBalance = WhiteBalanceMode::Custom;
+        state.settings.color.temperature = 4000.0F;
+        state.settings.color.tint = 5.0F;
+        state.settings.tone.contrast = 30.0F;
+        writeSidecar(photo.with(std::move(state)));
+    }
+
+    ExternalToolJob job = jobOf(fakeLinearMerge(), {a, reference}, FrameMode::Linear, root.path());
+    job.reference = 1;
+    const ExternalToolResult run = runExternalTool(job);
+    REQUIRE(run.succeeded());
+
+    const Photo result = openPhoto(run.result);
+    const DevelopSettings& settings = result.state().settings;
+    CHECK(settings.tone.baseLook.token == linearBaseLook);
+    CHECK(settings.noiseReduction == NoiseReductionSettings{});
+    // As Shot is the reference's light, through the DNG's neutral; nothing else is carried.
+    CHECK(settings.color.whiteBalance == WhiteBalanceMode::AsShot);
+    CHECK(settings.tone.contrast == 0.0F);
+    CHECK_FALSE(result.negative().lens.any());
+}
+
+TEST_CASE("A frame without capture exposure fails the run before any step",
+          "[tools][run][linear]") {
+    const test::TempDir directory;
+    const test::TempDir root;
+    const fs::path recorded = exposedShot(directory, "a.dng", 100);
+    const fs::path bare = shotIn(directory, "b.dng");
+    ExternalTool tool = fakeLinearMerge();
+    tool.steps.insert(tool.steps.begin(), ToolStep{{ARRAW_FAKE_TOOL, "args", "ran.txt", "x"}});
+
+    const ExternalToolResult run =
+        runExternalTool(jobOf(tool, {recorded, bare}, FrameMode::Linear, root.path()));
+    CHECK_FALSE(run.succeeded());
+    REQUIRE(run.problems.size() == 1);
+    CHECK(run.problems[0].frame == 1);
+    CHECK(run.problems[0].reason == FrameProblemReason::MissingCapture);
+    CHECK(run.error.find("b.dng") != std::string::npos);
+    CHECK(run.workdir.empty());
+    CHECK(namesIn(root.path()).empty());
+    CHECK(namesIn(directory.path()) == std::vector<std::string>{"a.dng", "b.dng"});
+}
+
+TEST_CASE("Transparent result pixels become black", "[tools][run][linear]") {
+    const test::TempDir directory;
+    const test::TempDir root;
+    const test::TempDir tools;
+    const fs::path a = exposedShot(directory, "a.dng", 100);
+    const fs::path b = exposedShot(directory, "b.dng", 100);
+
+    // What the tool writes: grey, with its left half transparent.
+    ImageBuffer written({32, 24}, PixelFormat::RgbaF32, cameraOf(readImageMetadata(a)));
+    auto samples = written.samples<float>();
+    for (std::size_t at = 0; at < samples.size(); at += 4) {
+        samples[at] = 0.3F;
+        samples[at + 1] = 0.3F;
+        samples[at + 2] = 0.3F;
+        samples[at + 3] = (at / 4) % 32 < 16 ? 0.0F : 1.0F;
+    }
+    const fs::path transparent = tools.file("transparent.tif");
+    {
+        const QByteArray bytes = writeLinearTiff(written, 32, true);
+        std::ofstream out(transparent, std::ios::binary);
+        out.write(bytes.constData(), bytes.size());
+    }
+    ExternalTool tool = fakeLinearMerge();
+    tool.steps = {ToolStep{{ARRAW_FAKE_TOOL, "copy", transparent.string(), "{output}"}}};
+
+    const ExternalToolResult run =
+        runExternalTool(jobOf(tool, {a, b}, FrameMode::Linear, root.path()));
+    REQUIRE(run.succeeded());
+    const ImageBuffer result = loadImage(run.result);
+    checkColour(colourAt(result, 3, 12), {0.0F, 0.0F, 0.0F}, 1e-4F);
+    checkColour(colourAt(result, 24, 12), {0.3F, 0.3F, 0.3F}, 2e-3F);
 }

@@ -1,4 +1,6 @@
+#include "LinearTiff.h"
 #include "PathKeys.h"
+#include "ProcessingPlan.h"
 #include "ResultPlacement.h"
 #include "ToolProcess.h"
 
@@ -7,6 +9,7 @@
 #include <Edits.h>
 #include <ExportSettings.h>
 #include <ExternalToolRun.h>
+#include <ImageExport.h>
 #include <ImageImport.h>
 #include <Sidecar.h>
 #include <ToneSettings.h>
@@ -453,7 +456,10 @@ SpaceNeeded estimateSpace(const ExternalToolJob& job, FrameMode mode,
             const ImageSize upright = croppedSize(metadata.size, metadata.orientation, {});
             const std::uintmax_t pixels =
                 static_cast<std::uintmax_t>(upright.width) * upright.height;
-            costs.push_back({pixels * 6, pixels});
+            // Three samples of 2 bytes, or of 4 for float linear frames.
+            const std::uintmax_t perPixel =
+                mode == FrameMode::Linear && job.tool.linearDepth == 32 ? 12 : 6;
+            costs.push_back({pixels * perPixel, pixels});
         }
     }
     std::uintmax_t sum = 0;
@@ -559,12 +565,12 @@ private:
                 opened_.push_back(
                     openFrame(mode_, frame, isDocument ? job_.document : std::nullopt, log_));
             }
-            const FramePlan plan = planFrames(mode_, job_.tool.kind, opened_, job_.reference);
-            if (!plan.ready()) {
-                result_.problems = plan.problems;
-                throw RunFailed{plan.problems.front().detail, {}};
+            plan_ = planFrames(mode_, job_.tool.kind, opened_, job_.reference);
+            if (!plan_.ready()) {
+                result_.problems = plan_.problems;
+                throw RunFailed{plan_.problems.front().detail, {}};
             }
-            result_.warnings = plan.warnings;
+            result_.warnings = plan_.warnings;
         }
         checkCancelled();
 
@@ -629,15 +635,25 @@ private:
             return;
         }
 
+        const bool linear = mode_ == FrameMode::Linear;
         std::vector<ExportItem> items;
         for (std::size_t i = 0; i < count; ++i) {
-            const bool isDocument = mode_ == FrameMode::ApplySettings && job_.document &&
+            const bool isDocument = (mode_ == FrameMode::ApplySettings || linear) &&
+                                    job_.document &&
                                     pathKey(job_.document->photo.path()) == pathKey(job_.frames[i]);
             items.push_back({.input = job_.frames[i],
                              .document = isDocument ? job_.document : std::nullopt,
-                             .destination = workdir_ / names_[i]});
+                             .pixels = std::nullopt,
+                             .destination = workdir_ / names_[i],
+                             .companions = {},
+                             .captureOverrides = linear ? linearOverridesOf(opened_[i].photo)
+                                                        : CaptureOverrides{}});
         }
-        const ExportSpec spec = frameSpecOf(mode_, job_.tool);
+        ExportSpec spec = frameSpecOf(mode_, job_.tool);
+        if (linear) {
+            // Each frame matched as the plan says; the batch opens it as openFrame did.
+            spec.edit = [this](Photo photo, DiagnosticLog&) { return toolFrame(photo, plan_); };
+        }
         const ExportBatchCallbacks callbacks{.onProgress = [&](std::size_t index, std::size_t total,
                                                                const Progress& progress) {
             report(ToolPhase::HandingOver, index, total, fileNameOf(job_.frames[index]),
@@ -722,6 +738,84 @@ private:
         }
     }
 
+    /// @brief Gives the darkest frame's exposure as capture facts.
+    CaptureOverrides commonExposureOverrides() const {
+        CaptureOverrides overrides;
+        overrides.exposureTime = plan_.commonExposure.exposureTime;
+        overrides.fNumber = plan_.commonExposure.fNumber;
+        overrides.iso = plan_.commonExposure.iso;
+        return overrides;
+    }
+
+    /// @brief Gives the capture facts a linear frame's file records instead of its own.
+    ///
+    /// The darkest frame's exposure, which every frame now has, so that a tool that reads the
+    /// exposure (`pto_gen`) does not correct the frames a second time; and the 35 mm focal length
+    /// from the lens recorded for the frame when its file has none, so that a tool can tell the
+    /// field of view.
+    CaptureOverrides linearOverridesOf(const Photo& frame) const {
+        CaptureOverrides overrides = commonExposureOverrides();
+        const LensFacts& facts = frame.metadata().lens;
+        const std::optional<RecordedLens>& lens = frame.negative().lens.lens;
+        if (!facts.focalLength35 && facts.focalLength && lens && std::isfinite(lens->cropFactor)) {
+            const double focal35 = std::round(*facts.focalLength * lens->cropFactor);
+            if (focal35 >= 1.0 && focal35 <= 65535.0) {
+                overrides.focalLength35mm = static_cast<std::uint16_t>(focal35);
+            }
+        }
+        return overrides;
+    }
+
+    /// @brief Turns the tool's linear output into the result's DNG, in the working folder.
+    ///
+    /// The output is read in the reference frame's linear encoding (its camera, the common white
+    /// balance in the pixels), then written with the reference's capture metadata, the darkest
+    /// frame's exposure (the one its pixels have) and BaselineExposure `E_ref + h`. Transparent
+    /// pixels become black.
+    /// @param output The tool's output, a linear TIFF.
+    /// @return The DNG.
+    std::filesystem::path writeLinearResult(const std::filesystem::path& output) {
+        report(ToolPhase::Importing, 0, 1, fileNameOf(output), 0.0);
+        const Photo& reference = opened_[job_.reference].photo;
+        const std::filesystem::path dng = workdir_ / "result.dng";
+        try {
+            const CameraNative encoding = linearEncodingOf(reference.metadata().encoding,
+                                                           toolFrame(reference, plan_).state());
+            const ImageBuffer image = readLinearTiff(output, encoding);
+            checkCancelled();
+            const ExportOptions options{
+                .format = ImageFileFormat::Dng,
+                .bitDepth = 16,
+                .baselineExposure = reference.state().settings.tone.exposure + plan_.headroom};
+            ExportMetadata metadata;
+            metadata.source = reference.path();
+            metadata.selection = {.capture = true, .location = false, .descriptive = false};
+            metadata.useSidecar = false;
+            metadata.overrides = commonExposureOverrides();
+            exportImage(image, dng, options, metadata, log_);
+        } catch (const std::exception& problem) {
+            throw RunFailed{"the tool's result " + fileNameOf(output) +
+                                " could not be made a DNG: " + problem.what() + "; the log is " +
+                                textOf(result_.log),
+                            {}};
+        }
+        return dng;
+    }
+
+    /// @brief Gives the develop state a linear result starts with.
+    ///
+    /// Its defaults with the Exposure `E_ref + h` (within the range), the reference's base look,
+    /// and noise reduction off, since the frames had theirs. The white balance stays As Shot, the
+    /// reference's through the DNG's neutral; lens corrections stay off.
+    /// @param encoding Encoding of the result as read back.
+    DevelopState initialLinearState(const ColorEncoding& encoding) const {
+        DevelopState state = defaultStateFor(encoding);
+        state.settings.tone.exposure = plan_.resultExposure;
+        state.settings.tone.baseLook = opened_[job_.reference].photo.state().settings.tone.baseLook;
+        state.settings.noiseReduction = {};
+        return state;
+    }
+
     /// @brief Checks the tool's output, places it beside the first source and records its origin.
     void importResult() {
         checkCancelled();
@@ -732,11 +826,15 @@ private:
                                 "; the log is " + textOf(result_.log),
                             {}};
         }
+        const bool linear = mode_ == FrameMode::Linear;
+        const std::filesystem::path file = linear ? writeLinearResult(output) : output;
+
         const std::filesystem::path& first = job_.frames.front();
         std::filesystem::path placed;
         try {
-            placed = placeResult(output, destinationFolder(), textOf(first.stem()),
-                                 job_.tool.resultSuffix, job_.tool.resultExtension);
+            placed =
+                placeResult(file, destinationFolder(), textOf(first.stem()), job_.tool.resultSuffix,
+                            linear ? "dng" : job_.tool.resultExtension);
         } catch (const std::exception& problem) {
             throw RunFailed{std::string("the result could not be placed: ") + problem.what(), {}};
         }
@@ -748,7 +846,14 @@ private:
             for (const std::filesystem::path& frame : job_.frames) {
                 provenance.sources.push_back(std::filesystem::absolute(frame));
             }
-            writeResultSidecar(Photo(placed, readImageMetadata(placed)), provenance, false);
+            ImageMetadata metadata = readImageMetadata(placed);
+            if (linear) {
+                DevelopState state = initialLinearState(metadata.encoding);
+                writeResultSidecar(Photo(placed, std::move(metadata), std::move(state)), provenance,
+                                   true);
+            } else {
+                writeResultSidecar(Photo(placed, std::move(metadata)), provenance, false);
+            }
         } catch (const std::exception& problem) {
             result_.warnings.push_back("the result " + fileNameOf(placed) +
                                        " has no sidecar, so no provenance: " + problem.what());
@@ -792,6 +897,7 @@ private:
     ProgressChannel* cancel_;
     ExternalToolResult result_;
     std::vector<ToolFrameInput> opened_;
+    FramePlan plan_;
     std::vector<std::string> names_;
     std::filesystem::path workdir_;
 };
@@ -808,9 +914,6 @@ ExternalToolResult runExternalTool(const ExternalToolJob& job,
     if (std::ranges::find(job.tool.modes, mode) == job.tool.modes.end()) {
         throw std::invalid_argument("the tool " + job.tool.name + " does not accept the mode " +
                                     std::string(tokenOf(mode)));
-    }
-    if (mode == FrameMode::Linear) {
-        throw std::invalid_argument("the linear mode is not available yet");
     }
     if (std::cmp_less(job.frames.size(), minimumFrames(job.tool.kind))) {
         throw std::invalid_argument(std::format("the tool {} needs at least {} frames",

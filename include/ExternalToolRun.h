@@ -219,7 +219,7 @@ struct ExternalToolJob {
 
     /// @brief The open shot, when it is one of the frames and its unsaved edits are to go along.
     ///
-    /// Matched to a frame by its file, and used in apply settings only.
+    /// Matched to a frame by its file, and used in apply settings and linear only.
     std::optional<OpenDocument> document;
 
     /// @brief Position of the reference frame.
@@ -311,26 +311,33 @@ struct ExternalToolResult {
 
 /// @brief Runs an external tool on frames and imports its result.
 ///
-/// Original, ignore settings and apply settings (linear is refused until it is built). The frames
-/// are opened as the mode asks and checked (::arraw::planFrames); nothing is written when that
-/// fails, a frame repeats or free space falls short (best effort: the frames' bytes times 4 for
-/// a panorama, 3 for a focus stack, 2 for a custom tool in the working folder, the expected
-/// result in the first source's folder). The frames are then copied (original) or rendered
+/// The frames are opened as the mode asks and checked (::arraw::planFrames); nothing is written
+/// when that fails, a frame repeats or free space falls short (best effort: the frames' bytes
+/// times 4 for a panorama, 3 for a focus stack, 2 for a custom tool in the working folder, the
+/// expected result in the first source's folder). The frames are then copied (original) or rendered
 /// (::arraw::frameSpecOf) into a fresh working folder as `frame-NNN.<ext>`, through a Renderer
 /// that is destroyed before the first step. The steps run in the working folder, their output in
 /// `tool.log`. `{output}` must exist at the end; it is placed beside the first source as
 /// `<stem><suffix>.<extension>` under a free name (::arraw::placeResult) and gets a sidecar with
-/// its provenance. The working folder is deleted afterwards unless the job keeps it, the run
-/// failed after the free-space check (every failure from then on keeps it, for the log and the
-/// frames), or it cannot be deleted (then a warning names it).
+/// its provenance.
+///
+/// Linear frames are matched by the plan (::arraw::toolFrame) and carry the darkest frame's
+/// exposure in their EXIF. The tool's `{output}` is read as linear camera values in the
+/// reference's encoding and placed as a linear DNG, `<stem><suffix>.dng`, with the reference's
+/// capture metadata, the darkest frame's exposure and BaselineExposure `E_ref + h`; transparent
+/// pixels become black. Its sidecar holds the provenance and a starting state: its defaults with
+/// the Exposure `E_ref + h` (within the range), the reference's base look and noise reduction off.
+///
+/// The working folder is deleted afterwards unless the job keeps it, the run failed after the
+/// free-space check (every failure from then on keeps it, for the log and the frames), or it
+/// cannot be deleted (then a warning names it).
 /// @param job What to run.
 /// @param onProgress Receives the progress, on the calling thread; may be empty.
 /// @param log Where the diagnostics of the frames go.
 /// @param cancel Channel to cancel the run by, from any thread, or null for none.
 /// @return What came of it. Nothing is thrown for a failure or a cancel.
 /// @throws std::invalid_argument if the tool is invalid or does not accept the mode, there are
-/// fewer frames than its kind needs, the reference is not a frame, a frame repeats, or the mode
-/// is linear.
+/// fewer frames than its kind needs, the reference is not a frame, or a frame repeats.
 [[nodiscard]] ExternalToolResult
 runExternalTool(const ExternalToolJob& job,
                 const std::function<void(const ToolProgress&)>& onProgress = {},
