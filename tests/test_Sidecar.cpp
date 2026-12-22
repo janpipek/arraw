@@ -1170,3 +1170,259 @@ TEST_CASE("Arraw content with no version is version 1", "[sidecar][versions]") {
     CHECK_THAT(slurp(sidecar), Catch::Matchers::ContainsSubstring(
                                    "arraw:version=\"" + std::to_string(sidecarVersion) + "\""));
 }
+
+namespace {
+
+/// A result photograph with a state worth keeping, beside its sources.
+Photo resultIn(const test::TempDir& directory) {
+    DevelopSettings settings;
+    settings.tone.exposure = 1.5F;
+    return photoOf(copyRaw(directory, "IMG_1-pano.dng"), settings);
+}
+
+} // namespace
+
+TEST_CASE("Provenance written and read back is the same", "[sidecar][provenance]") {
+    const test::TempDir directory;
+    const Photo result = resultIn(directory);
+    const Provenance provenance{.sources = {"a.dng", "sub/b.dng"}, .tool = "Hugin panorama"};
+    writeResultSidecar(result, provenance, false);
+
+    CollectedDiagnostics log;
+    const auto contents = readSidecar(result.path(), log);
+    REQUIRE(contents);
+    CHECK(log.entries().empty());
+    REQUIRE(contents->provenance);
+    CHECK(*contents->provenance == provenance);
+    CHECK_FALSE(contents->state);
+    CHECK(contents->others.empty());
+
+    const std::string text = slurp(directory.file("IMG_1-pano.xmp"));
+    CHECK_THAT(text, Catch::Matchers::ContainsSubstring("xmpMM:Ingredients"));
+    CHECK_THAT(text, Catch::Matchers::ContainsSubstring("<rdf:Bag>"));
+    CHECK_THAT(text, Catch::Matchers::ContainsSubstring("arraw:derivedBy=\"Hugin panorama\""));
+}
+
+TEST_CASE("Provenance is kept by a later develop write and a marks write",
+          "[sidecar][provenance]") {
+    const test::TempDir directory;
+    const Photo result = resultIn(directory);
+    const Provenance provenance{.sources = {"a.dng", "b.dng"}, .tool = "enfuse"};
+    writeResultSidecar(result, provenance, true);
+
+    writeSidecar(result.with(PhotoMarks{.rating = 3}));
+    auto contents = readSidecar(result.path());
+    REQUIRE(contents);
+    CHECK(contents->provenance == provenance);
+    CHECK(contents->marks.rating == 3);
+
+    writeSidecarMarks(result.path(), {.rating = 5});
+    contents = readSidecar(result.path());
+    REQUIRE(contents);
+    CHECK(contents->provenance == provenance);
+    CHECK(contents->marks.rating == 5);
+}
+
+TEST_CASE("Sources are stored relative to the result", "[sidecar][provenance]") {
+    const test::TempDir directory;
+    const Photo result = resultIn(directory);
+    const fs::path folder = fs::absolute(directory.file("x")).parent_path();
+    const auto sourcesOf = [](const fs::path& path) {
+        const auto contents = readSidecar(path);
+        REQUIRE(contents);
+        REQUIRE(contents->provenance);
+        return contents->provenance->sources;
+    };
+
+    SECTION("below, beside and outside the folder") {
+        const fs::path elsewhere = folder.root_path() / "elsewhere" / "c.dng";
+        writeResultSidecar(
+            result,
+            {.sources = {directory.file("a.dng"), directory.file("sub/b.dng"), elsewhere},
+             .tool = "t"},
+            false);
+        CHECK(sourcesOf(result.path()) ==
+              std::vector<fs::path>{"a.dng", "sub/b.dng",
+                                    elsewhere.lexically_relative(folder).generic_string()});
+        CHECK_THAT(
+            slurp(directory.file("IMG_1-pano.xmp")),
+            Catch::Matchers::ContainsSubstring("<stRef:filePath>sub/b.dng</stRef:filePath>"));
+    }
+    SECTION("a source in a sibling folder") {
+        writeResultSidecar(
+            result, {.sources = {folder.parent_path() / "raw" / "IMG_1.dng"}, .tool = "t"}, false);
+        CHECK(sourcesOf(result.path()) == std::vector<fs::path>{"../raw/IMG_1.dng"});
+    }
+    SECTION("a result path with . or .. in it") {
+        fs::create_directories(folder / "out");
+        copyRaw(directory, "out/result.dng");
+        for (const fs::path& winding :
+             {folder / "out" / ".." / "out" / "result.dng", folder / "." / "out" / "result.dng"}) {
+            fs::remove(folder / "out" / "result.xmp");
+            writeResultSidecar(openPhoto(winding), {.sources = {folder / "out" / "a.dng"}}, false);
+            CHECK(sourcesOf(winding) == std::vector<fs::path>{"a.dng"});
+        }
+    }
+}
+
+TEST_CASE("A sidecar without provenance reads as none", "[sidecar][provenance]") {
+    const test::TempDir directory;
+    const fs::path path = copyRaw(directory, "IMG_1.dng");
+    writeSidecar(openPhoto(path));
+    const auto contents = readSidecar(path);
+    REQUIRE(contents);
+    CHECK_FALSE(contents->provenance);
+
+    SECTION("a result with no sources and no tool still reads as none of either") {
+        const Photo result = resultIn(directory);
+        writeResultSidecar(result, {}, false);
+        const auto empty = readSidecar(result.path());
+        REQUIRE(empty);
+        CHECK(empty->provenance == std::nullopt);
+    }
+}
+
+TEST_CASE("A foreign xmpMM:Ingredients is read", "[sidecar][provenance]") {
+    const test::TempDir directory;
+    const fs::path path = copyRaw(directory, "IMG_1.dng");
+    spit(directory.file("IMG_1.xmp"),
+         R"(<x:xmpmeta xmlns:x="adobe:ns:meta/">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about="" xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
+    xmlns:stRef="http://ns.adobe.com/xap/1.0/sType/ResourceRef#">
+   <xmpMM:Ingredients>
+    <rdf:Bag>
+     <rdf:li stRef:filePath="one.tif"/>
+     <rdf:li><rdf:Description stRef:filePath="two/2.tif"/></rdf:li>
+     <rdf:li rdf:parseType="Resource"><stRef:filePath>three.tif</stRef:filePath></rdf:li>
+     <rdf:li rdf:parseType="Resource"><stRef:documentID>xmp.did:1</stRef:documentID></rdf:li>
+    </rdf:Bag>
+   </xmpMM:Ingredients>
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>)");
+    CollectedDiagnostics log;
+    const auto contents = readSidecar(path, log);
+    REQUIRE(contents);
+    CHECK(log.entries().empty());
+    REQUIRE(contents->provenance);
+    CHECK(contents->provenance->sources ==
+          std::vector<fs::path>{"one.tif", "two/2.tif", "three.tif"});
+    CHECK(contents->provenance->tool.empty());
+    CHECK_FALSE(contents->state);
+}
+
+TEST_CASE("A foreign xmpMM:Ingredients as a Seq is read in order", "[sidecar][provenance]") {
+    const test::TempDir directory;
+    const fs::path path = copyRaw(directory, "IMG_1.dng");
+    spit(directory.file("IMG_1.xmp"),
+         R"(<x:xmpmeta xmlns:x="adobe:ns:meta/">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about="" xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
+    xmlns:stRef="http://ns.adobe.com/xap/1.0/sType/ResourceRef#">
+   <xmpMM:Ingredients>
+    <rdf:Seq>
+     <rdf:li stRef:filePath="z.tif"/>
+     <rdf:li stRef:filePath="a.tif"/>
+     <rdf:li stRef:filePath="m.tif"/>
+    </rdf:Seq>
+   </xmpMM:Ingredients>
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>)");
+    const auto contents = readSidecar(path);
+    REQUIRE(contents);
+    REQUIRE(contents->provenance);
+    CHECK(contents->provenance->sources == std::vector<fs::path>{"z.tif", "a.tif", "m.tif"});
+    CHECK(contents->others.empty());
+}
+
+TEST_CASE("Another tool's xmpMM property beside Ingredients is still foreign",
+          "[sidecar][provenance]") {
+    const test::TempDir directory;
+    const fs::path path = copyRaw(directory, "IMG_1.dng");
+    spit(directory.file("IMG_1.xmp"),
+         R"(<x:xmpmeta xmlns:x="adobe:ns:meta/">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about="" xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
+    xmlns:stRef="http://ns.adobe.com/xap/1.0/sType/ResourceRef#"
+    xmpMM:DocumentID="xmp.did:1">
+   <xmpMM:Ingredients>
+    <rdf:Bag><rdf:li stRef:filePath="one.tif"/></rdf:Bag>
+   </xmpMM:Ingredients>
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>)");
+    const auto contents = readSidecar(path);
+    REQUIRE(contents);
+    REQUIRE(contents->others.size() == 1);
+    CHECK(contents->others.front().uri == "http://ns.adobe.com/xap/1.0/mm/");
+    CHECK(contents->others.front().properties == 1);
+}
+
+TEST_CASE("Provenance with non-ASCII paths and a tool needing escapes round-trips",
+          "[sidecar][provenance]") {
+    const test::TempDir directory;
+    const Photo result = resultIn(directory);
+    const Provenance provenance{.sources = {fs::path(u8"Z\u00fcrich_\u00f8.dng"), "b.dng"},
+                                .tool = "Tool & \"Co\" <x>"};
+    writeResultSidecar(result, provenance, false);
+    const auto contents = readSidecar(result.path());
+    REQUIRE(contents);
+    REQUIRE(contents->provenance);
+    CHECK(*contents->provenance == provenance);
+}
+
+TEST_CASE("A result sidecar is never written over an existing one", "[sidecar][provenance]") {
+    const test::TempDir directory;
+    const Photo result = resultIn(directory);
+    const fs::path sidecar = directory.file("IMG_1-pano.xmp");
+
+    SECTION("a sidecar of the user's") {
+        spit(sidecar, sidecarWith(R"(arraw:exposure="1.25")"));
+        const std::string before = slurp(sidecar);
+        CHECK_THROWS_AS(writeResultSidecar(result, {.sources = {"a.dng"}, .tool = "t"}, true),
+                        std::runtime_error);
+        CHECK(slurp(sidecar) == before);
+    }
+    SECTION("a result's own earlier sidecar") {
+        writeResultSidecar(result, {.sources = {"a.dng"}, .tool = "t"}, false);
+        const std::string before = slurp(sidecar);
+        CHECK_THROWS_AS(writeResultSidecar(result, {.sources = {"b.dng"}, .tool = "u"}, false),
+                        std::runtime_error);
+        CHECK(slurp(sidecar) == before);
+    }
+}
+
+TEST_CASE("The initial state is written with the provenance", "[sidecar][provenance]") {
+    const test::TempDir directory;
+    const Photo result = resultIn(directory);
+    writeResultSidecar(result, {.sources = {"a.dng"}, .tool = "t"}, true);
+
+    const auto contents = readSidecar(result.path());
+    REQUIRE(contents);
+    REQUIRE(contents->state);
+    CHECK(contents->state->settings.tone.exposure == 1.5F);
+    CHECK(contents->provenance);
+    CHECK(contents->creatorTool == std::nullopt);
+}
+
+TEST_CASE("Frozen sidecar fixtures read without provenance", "[sidecar][provenance][versions]") {
+    std::size_t files = 0;
+    for (const auto& versionDirectory : fs::directory_iterator(test::fixture("sidecars"))) {
+        for (const auto& stored : fs::directory_iterator(versionDirectory.path())) {
+            if (stored.path().extension() != ".xmp") {
+                continue;
+            }
+            ++files;
+            INFO(stored.path().string());
+            const test::TempDir directory;
+            const fs::path path = copyRaw(directory, "IMG_1.dng");
+            fs::copy_file(stored.path(), directory.file("IMG_1.xmp"));
+            const auto contents = readSidecar(path);
+            REQUIRE(contents);
+            CHECK_FALSE(contents->provenance);
+        }
+    }
+    CHECK(files > 0);
+}

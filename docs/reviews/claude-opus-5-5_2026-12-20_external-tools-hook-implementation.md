@@ -1049,3 +1049,145 @@ correct. No behaviour outside the new files changes, apart from the new test tar
 
 Verdict: acceptable. Make findings 1 (a plan edit) and 2 (a few lines) before committing. Findings
 3 and 4 are small test changes.
+
+## B6 — The result's sidecar: provenance and initial state (round 1)
+
+Scope: uncommitted `include/Sidecar.h`, `src/core/Sidecar.cpp`, `tests/test_Sidecar.cpp`, checked
+against external-tools-hook-plan.md (B6, "The linear result", review resolutions, architect answer
+3), ADR 063 section 7 and ADR 051. About 330 lines. All eight planned tests are present.
+
+1. **Arraw's own provenance is reported as another tool's content.** `foreignNamespacesIn` counts
+   every namespace except the ones `isOwnNamespace` lists, and `xmpMM` is not on that list. So
+   every result sidecar now reads with `others = [{xmpMM, 1 property}]`, and `arraw info` prints
+   "other tools: ... (xmpMM:, 1 property)" for a file only arraw wrote. That panel exists to show
+   what other programs put in the file. Fixes: (a) in `foreignNamespacesIn`, skip
+   `xmpMM:Ingredients` (the only property arraw writes in that namespace), so a real Lightroom
+   `xmpMM:DocumentID` is still counted; or (b) add `mediaNamespace` to `isOwnNamespace`, which is
+   simpler but hides other tools' xmpMM content. Test: in "Provenance written and read back is the
+   same", check `contents->others.empty()`.
+
+2. **Sources outside the result's folder are stored absolute, but ADR 063 section 7 and the plan
+   say "relative to the result".** `setProvenance` makes a path relative only when it sits under
+   the folder, and keeps anything else absolute, such as `../raw/a.dng`. The header documents
+   this, but neither the ADR nor the plan does, and a moved tree then loses its links. Fixes:
+   (a) always write the relative path, `..` included, when both paths share a root (on Windows,
+   absolute only across drives); or (b) keep the current rule and amend ADR 063 section 7 and B6
+   to say so. Either is fine; the code and the ADR should agree.
+
+3. **The relative path comes from paths that were never normalised.** `folder` is
+   `absolute(result).parent_path()` and goes straight to `lexically_relative`. Take a result path
+   `./out/IMG.dng` and a source `/cwd/out/a.dng`: the relative path comes out as `../out/a.dng`,
+   so the source is stored absolute. Windows drive-letter case (`C:` against `c:`) does the same.
+   Fix: apply `lexically_normal()` to both paths first (or `weakly_canonical`). Test with a
+   result path that contains `.` or `..`.
+
+4. **`derivedBy` is filed under `isSnapshotProperty`.** Its only job there is to keep
+   `readUnknownKeys` from warning, but that function's brief says the list is the snapshot and
+   active-state keys (ADR 056). Fix: add an `isProvenanceProperty`, or list the key in
+   `readUnknownKeys` directly, so the predicate still says what it holds.
+
+5. **The header promises more than the code does.** "As ::arraw::writeSidecar does" is not quite
+   true: `writeResultSidecar` passes `nullptr` for the negative settings and the marks, so a
+   result `Photo` with a non-default negative or with marks loses them. That is harmless for B7b
+   (a fresh DNG with default negative and no marks), but say so ("the develop state only, not the
+   negative or marks"), or pass `&negative` as `writeActive` does. In the same comment, relative
+   sources are "kept as given" with no word on what they are relative to. Say that the caller
+   passes absolute paths, or paths already relative to the result's folder.
+
+6. **Some behaviour has no test.**
+   - The Seq/Alt reading that the code comment claims.
+   - A non-ASCII source path and a tool name with XML metacharacters (`&`, `"`), both written and
+     read back. `toStdString`/`fromStdString` are UTF-8 in Qt 6, so this only pins it down.
+   - A pre-existing non-XMP or newer-version sidecar. `updateSidecar` rejects these before the
+     callback, so the error message does not say the sidecar "exists". The behaviour is right; a
+     test would pin the throw.
+   - "Frozen fixtures read without provenance" only checks `!provenance`. The plan's wording,
+     "still read unchanged", is met by the existing version tests, so this is acceptable.
+
+7. **Nit: `setProvenance` is more general than B6 needs.** It first removes any `derivedBy` and
+   `Ingredients`, but its only caller runs on a sidecar that was just created. That is harmless
+   and makes a later "re-derive" possible, but the comment could say it does not depend on a
+   fresh file.
+
+Correct as planned: the refusal runs under the sibling lock and comes after the existence check,
+and the user's sidecar stays byte-identical (tested). The version is not bumped. `xmpMM` and
+`stRef` are declared on the home description, and the write uses `rdf:parseType="Resource"`
+items in an `rdf:Bag` with `/` separators. Reading accepts the three RDF spellings and skips items
+without a path. Develop writes and marks writes keep both keys (tested). With `withState=false`
+the sidecar gets `activeStatePresent=False`, so the result starts from its kind's defaults. With
+`true` it gets the photo's state, ready for B7b's Exposure, base look and NR-off. There are no
+threading or lifetime concerns: everything runs synchronously under the lock. Style: includes are
+unchanged, the public types are in `arraw`, and the briefs use noun forms for types and fields and
+verb forms for functions.
+
+Verdict: acceptable after findings 1 and 2. Finding 3 is a few lines. The rest are optional.
+
+## B6 — The result's sidecar: provenance and initial state (round 2)
+
+Scope: uncommitted `include/Sidecar.h`, `src/core/Sidecar.cpp`, `tests/test_Sidecar.cpp`, checked
+against external-tools-hook-plan.md B6, ADR 063 section 7 and ADR 051, and against round 1.
+
+Round 1 status. Finding 1 is fixed: `foreignNamespacesIn` skips `xmpMM:Ingredients` only, and two
+tests pin it, one with `others.empty()` and one where a foreign `xmpMM:DocumentID` is still
+counted. Finding 2 is fixed with option (a): sources get `..` relative paths and stay absolute
+only when there is no shared root, which matches ADR 063 section 7 ("relative to the result").
+Finding 3 is fixed: both paths go through `lexically_normal`, and a test covers a result path with
+`.` and `..`. Finding 4 is fixed with `isProvenanceProperty`. Finding 5 is fixed: the header says
+the write covers the develop state only, not the negative or the marks, and says what relative
+sources are relative to. Finding 6 is mostly done: there are now tests for Seq order, non-ASCII
+paths and XML metacharacters. No blocking issue is left.
+
+1. **Minor: a few cases are still untested.**
+   - Refusal when the existing sidecar is not XMP, or is a newer version. `updateSidecar` throws
+     before the callback runs, so the message is "not XMP" or "is version N", not "exists". The
+     behaviour is right (the header only says the error names the file), but no test pins it.
+     Add one `CHECK_THROWS_AS` that also checks the bytes are unchanged.
+   - A provenance with a tool and no sources: this writes `arraw:derivedBy` and no Ingredients,
+     and reads back as present with empty `sources`. The writer allows it; one line in the
+     round-trip test would cover it.
+
+2. **Minor: the existence check uses `is_regular_file`.** That check comes from `updateSidecar`.
+   A dangling symlink, or a symlink to an unreadable target, counts as "not existing", so the
+   result's write goes ahead and `QSaveFile` replaces or follows the link. The contract says
+   "never over one that exists". Fix: in `writeResultSidecar`, also refuse when
+   `std::filesystem::exists(std::filesystem::symlink_status(path))` holds. Alternatively, accept
+   this as an edge case shared with every other writer and say so. A directory at that path
+   fails at `QSaveFile` anyway.
+
+3. **Minor: a relative path can be wrong when the result's folder is reached through a symlink.**
+   `lexically_relative` works on strings, so with `/a -> /x/y/z`, a result at `/a/out.dng` and a
+   source at `/b/s.dng` store `../b/s.dng`. That is right when a reader resolves `..` on the
+   string, and wrong when it resolves `..` on the real folder (it gives `/x/y/b/s.dng`). No
+   choice is right for both kinds of reader. Options: (a) keep it and add one sentence to the
+   `Provenance` brief saying paths resolve against the result's path as spelled; (b) canonicalise
+   both paths with `weakly_canonical`, which is right for readers that resolve on the real
+   folder. Neither is needed for B6. Windows drive-letter case (`C:` against `c:`) falls back to
+   absolute, which is safe.
+
+4. **Nit: `isIngredients` spells out the xmpMM URI as a literal.** The new constant
+   `mediaNamespace` is declared above it. Use the constant so the reader and the writer cannot
+   drift apart.
+
+5. **Nit: `ingredientPathIn` builds `holders` in an immediately invoked lambda.** A plain loop
+   that fills a local vector reads more directly. The `const` it gains is not worth the
+   indirection.
+
+6. **Nit: `writeResultSidecar` copies `result.state()` even when `withState` is false.** This
+   costs almost nothing. Moving the copy inside `if (withState)` (by reference) would make the
+   intent clearer.
+
+Correct as planned: the public API is exactly B6's (`Provenance`, `SidecarContents::provenance`,
+`writeResultSidecar(const Photo&, const Provenance&, bool)`), with `operator==` defaulted. The
+refusal runs under the sibling lock, inside the change callback, before anything is written. A
+user's sidecar or an earlier result sidecar stays byte-identical (tested). The version is not
+bumped, and the frozen fixtures read without provenance. Develop and marks writes keep both keys
+(tested). `Document::existed` is set for every writer but read only here, which is harmless. The
+writer declares the prefixes on the home description and writes `rdf:parseType="Resource"` items
+in an `rdf:Bag`. The reader accepts the attribute, nested-Description and parseType spellings, a
+Seq or Alt in order, and skips items without a path. There are no threading or lifetime concerns:
+everything is synchronous under the lock. Style: the includes are unchanged, the public types are
+in `arraw`, the briefs use noun forms for types and fields and verb forms for functions, and the
+comments use `///`. Formatting was not checked here because clang-format is not installed outside
+the container; run `just format-check`.
+
+Verdict: ready to commit. Findings 1 and 2 take a few lines each; the rest are optional.
