@@ -364,6 +364,8 @@ add_library(arraw STATIC
         src/core/ExternalToolStore.cpp
         include/ExternalToolRun.h
         src/core/ExternalToolRun.cpp
+        src/core/ToolProcess.h
+        src/core/ToolProcess.cpp
         src/core/ExportPresetStore.cpp
         src/core/ExportNaming.cpp
         src/core/PathKeys.h

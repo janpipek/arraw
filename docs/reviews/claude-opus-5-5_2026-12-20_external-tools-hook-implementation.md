@@ -924,3 +924,128 @@ close to the planned 250.
 
 Verdict: ready to commit. Finding 1 is a two-line test addition worth making now. The rest is
 optional.
+
+## B5 — Running a step: process helper and fake tool (round 1)
+
+Reviewed: `src/core/ToolProcess.{h,cpp}`, `tests/support/FakeTool.cpp`, `tests/test_ToolProcess.cpp`,
+`CMakeLists.txt`, `tests/CMakeLists.txt`, against plan B5 and ADR 063 §8. No severe correctness bug
+found. The process code does what the plan asks: no shell, UTF-8 arguments, the environment
+inherited, merged output appended to the log between a header and a footer, a 100 ms poll for
+cancellation, then terminate, kill after 2 s, and on Windows `cmd /d /s /c` only after
+`cmdStepProblem` passes. I checked separately that a `QProcess` started and waited on from a plain
+`std::thread`, with or without a `QCoreApplication`, works and prints no warnings (Qt 6, Linux), so
+running steps on the app's `std::jthread` workers is fine.
+
+1. **Medium: cancelling does not reach the program's children.** `terminate()`/`kill()` signal
+   only the direct child. A user script (the plan sends longer pipelines there, ADR 063 §2) or any
+   Windows `.bat`/`.cmd` step (always `cmd.exe` → the batch → `enblend.exe`) leaves the
+   grandchild running after `runToolStep` returns `cancelled`. It keeps writing into the working
+   folder and `tool.log`, which the caller is about to delete (ADR 063 §8). On Windows it also
+   holds handles that make the deletion fail. Options: (a) on POSIX, start the child in its own
+   process group (`QProcess::setChildProcessModifier` → `setpgid(0, 0)`) and signal `-pid`; on
+   Windows, assign the child to a Job object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, about 30
+   lines each side; (b) document the limit in the ADR and in `runToolStep`'s comment, and make the
+   later deletion tolerate failure (it has to anyway). (a) is the right fix and fits this step. If
+   it is postponed, at least do (b) now and add an open item to the plan.
+2. **Low: no test for a crash.** "Crashed" is one of the three failure paths ADR 063 §8 names,
+   but the fake tool has no command that crashes, so the `CrashExit` branch, its message and its
+   footer are never run. Add `crash` (`std::abort()`) to `arraw-fake-tool` and a case that checks
+   `crashed`, `!succeeded()`, the message and `== Crashed`. Related: on Windows a real crash
+   (an access violation) comes back from `QProcess` as `NormalExit` with code `0xC0000005`
+   (a negative `int`), so it is reported as "exited with code -1073741819", not as a crash. That is
+   acceptable, but `ToolStepResult::crashed`'s comment should say it means a signal on POSIX.
+3. **Low: the header test depends on the build path.** "stdout and stderr go to the log" looks for
+   `ARRAW_FAKE_TOOL " args …"` verbatim. `shownCommand` quotes a part that holds a blank, quote or
+   backslash, so a build folder with a space (`C:/Users/Jan Doe/...` is common on Windows) fails
+   the test. Use `shownCommand`'s quoting in the expectation, or check only the text after the
+   program.
+4. **Low: Windows test paths go through `generic_string()`.** On Windows that converts to the ANSI
+   code page, not UTF-8. It throws, or gives a wrong path, when the temporary folder holds
+   non-ANSI characters (a user name, say), and `runToolStep` expects UTF-8. Use `u8string()`
+   through a small `utf8Of(path)` helper. This affects the two `[windows]` cases and "A program
+   that does not exist".
+5. **Low: no case runs the step on a worker thread.** The plan marks the step risky for
+   "cancellation from another thread". The slow test cancels from a `jthread`, but the step itself
+   runs on the test's main thread, which owns the `QCoreApplication`. In the app and the CLI the
+   step will run on a worker. A variant that calls `runToolStep` inside a `std::jthread` and
+   cancels from the main thread costs about 10 lines and pins the behaviour I checked by hand.
+6. **Nit: relative program paths resolve differently per platform.** On POSIX Qt runs `exec` after
+   `chdir`, so `./x` is relative to `workdir`. On Windows `CreateProcess` resolves it against
+   Arraw's own current folder. The header says "a path or a name looked up in PATH". Either say
+   programs are expected to be absolute (B1/B2 resolve them) or resolve a relative path against
+   `workdir` before starting it.
+7. **Nit: on Windows the log header doubles every backslash.** `shownCommand` quotes and escapes
+   `\`, so `C:\Tools\enfuse.exe` shows as `"C:\\Tools\\enfuse.exe"`. On Windows, quote only for
+   blanks and leave backslashes alone. Or escape only `"`, since no shell will parse this line.
+8. **Nit: the destructor may still block.** If `kill()` is followed by a failed
+   `waitForFinished(2000)` (the process is stuck in the kernel), `~QProcess` warns, kills again and
+   waits up to 30 s. That contradicts "returns at once" in the header comment. Either call
+   `process.waitForFinished(-1)` after the kill or soften the comment.
+9. **Nit: style.** `FakeTool.cpp` uses `std::size_t` without `<cstddef>`. The file-scope constants
+   in `ToolProcess.cpp` use plain `///` briefs while the functions use `@brief`. Both are allowed,
+   but the file mixes them. Includes, quote/angle choice, the `arraw` namespace and the brief
+   grammar are otherwise correct.
+10. **Nit: size.** About 380 lines of production code plus about 420 of fake tool and tests, against
+    "about 450 lines". Nothing looks over-engineered: the `cmd` helpers are public only so that
+    they can be tested on every platform, which is reasonable. Record the overrun.
+
+Verdict: acceptable after finding 1 is fixed, or explicitly deferred with (b). Findings 2 to 5 are
+small test changes worth making in the same round.
+
+## B5 — Running a step: process helper and fake tool (round 2)
+
+Reviewed: the uncommitted `src/core/ToolProcess.{h,cpp}`, `tests/support/FakeTool.cpp`,
+`tests/test_ToolProcess.cpp`, `CMakeLists.txt`, `tests/CMakeLists.txt` and the plan's new open
+items, against plan B5 and ADR 063 §8. `just format-check` passes.
+
+Round 1 resolved: 1 (POSIX steps lead their own process group and cancel ends the whole group; the
+Windows limit is documented in the header, in `endProcess` and as open item 1; B7a has a test for a
+folder that cannot be deleted), 2 (`crash` command and test), 3 (header test uses `EndsWith`),
+4 (`u8string` in tests), 5 (worker-thread cancel test), 9 (`<cstddef>`). I found no correctness bug
+that blocks the step.
+
+1. **Low: open item 2 is not in B8's step entry, and it covers only SIGINT.** B8's body (plan
+   lines for `tool run` and its tests) does not mention turning a signal into a cancel, so it is
+   likely to be missed. Because the step now runs in a background process group, closing the
+   terminal (SIGHUP) or `kill <cli-pid>` (SIGTERM) also leaves the tool running, orphaned, after
+   the CLI dies. Before B5 the terminal's signals reached it. Options: (a) add to B8 "SIGINT,
+   SIGTERM and SIGHUP cancel the run", with a `[slow]` POSIX test; (b) have `runToolStep`'s caller
+   in the CLI install the handler (same thing, placed in B7a). (a) is enough.
+2. **Low: the POSIX `endProcess` has no fallback, and the call can still block up to 30 s.**
+   `::kill(-pid, …)` return values are ignored. If the group signal fails (for example, `setpgid`
+   did not take effect), nothing is signalled, both waits time out, and `~QProcess` warns, kills
+   and waits up to another 30 s. Round 1 finding 8 still applies to the header's "returns once the
+   program has ended or the wait after the kill has run out". Fix: if `::kill(-pid, SIGTERM)`
+   fails, use `process.terminate()`/`kill()`; after the last wait, call `process.kill()` and
+   `waitForFinished(-1)`, or soften the comment.
+3. **Low: the child-process test assumes that PID 1 reaps orphans.** "Cancelling also ends the
+   children of the program" treats the child as gone only when `kill(pid, 0)` fails with `ESRCH`.
+   In a container whose PID 1 does not reap adopted children (Docker without `--init`, PID 1 a
+   plain program), the killed `sleep` stays a zombie and the test fails, even though the code
+   works. On Linux, also count a `Z` state in `/proc/<pid>/stat` as gone.
+4. **Low: the log tail's byte limit is untested.** `readEnd` cuts at 4096 bytes and drops the
+   first, partial line. No case reaches that limit: `fail 3 50` writes about 400 bytes. Add a case
+   with `args` and an argument of about 5000 characters followed by short ones. It should check
+   that the tail starts on a whole line and is at most 4096 bytes.
+5. **Nit: round 1 findings 6 and 7 are neither fixed nor recorded.** A relative program path still
+   resolves against `workdir` on POSIX and against Arraw's own current folder on Windows, while the
+   header says "a path or a name looked up in PATH". `shownCommand` still doubles every backslash
+   of a Windows path in the log header. Either fix them (resolve relative programs against
+   `workdir`, or require absolute ones; escape only `"`) or say in the plan that they are
+   accepted.
+6. **Nit: `crash` can leave a core dump each run.** `std::abort()` writes `core` into the
+   temporary folder when `ulimit -c` allows it, or adds a systemd-coredump/apport entry every time
+   the suite runs. In the fake tool, set `RLIMIT_CORE` to 0 before `abort()` (POSIX only).
+7. **Nit: a group SIGKILL after the leader is reaped.** When the program ends within the
+   SIGTERM grace, `waitForFinished` has already reaped it before `::kill(-pid, SIGKILL)`. If no
+   member of the group is left, the number could in theory have been reused by a new session or
+   group leader. The window is microseconds and needs PID wrap-around, so this is acceptable. A
+   one-line comment would help.
+8. **Nit: size.** About 390 lines of production code plus about 530 of fake tool and tests, against
+   "about 450 lines". Recorded in round 1; nothing is over-engineered.
+
+Style: includes (quote/angle choice and groups), `arraw` namespace and Doxygen brief forms are
+correct. No behaviour outside the new files changes, apart from the new test target.
+
+Verdict: acceptable. Make findings 1 (a plan edit) and 2 (a few lines) before committing. Findings
+3 and 4 are small test changes.

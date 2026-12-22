@@ -600,6 +600,8 @@ and not for JPEG, PNG or TIFF frames.
   - "A preflight failure writes nothing";
   - `[slow]` "Cancelling during a step stops it, leaves no result and deletes the working folder";
   - "The working folder is deleted after success or cancel unless kept";
+  - "A working folder that cannot be deleted after a cancel is reported, not thrown" (open item 1:
+    on Windows a cancelled step's children can outlive it);
   - "Progress goes through handing over, running and importing in order".
 - Size: about 450 lines.
 
@@ -884,3 +886,14 @@ The user may overrule any of these; none blocks a step before the one named.
 ## Open questions
 
 None.
+
+## Open items (review of B5, 2026-12-22)
+
+1. *Windows: end the whole process tree on cancel* (Job object with
+   `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, assigned before the process resumes); until then, deleting
+   the working folder after a cancel must tolerate failure and report what was left. B7a, which
+   deletes the working folder, handles a failed deletion: the run still reports the cancel, and
+   names the folder and what was left in it as a warning. On POSIX, B5 runs each step in its own
+   process group and ends the whole group on cancel.
+2. *Ctrl+C in the CLI.* A step leads its own process group, so the terminal's SIGINT no longer
+   reaches it. B8 turns SIGINT into a cancel, so that the step and its children end with the CLI.

@@ -89,6 +89,7 @@ add_executable(arraw-tests
         test_ExternalToolRun.cpp
         test_ExternalToolStore.cpp
         test_ExternalToolsJson.cpp
+        test_ToolProcess.cpp
         test_FilmStripRules.cpp
         test_Geometry.cpp
         test_Diagnostics.cpp
@@ -178,6 +179,12 @@ target_link_libraries(arraw-tests
         # open a DNG with other parameters than arraw's (test_LinearDngRoundTrip.cpp).
         ${ARRAW_EXIV2} TIFF::TIFF ${ARRAW_LIBRAW})
 set_target_properties(arraw-tests PROPERTIES AUTOMOC OFF)
+# A stand-in for an external tool, which the tool runs start as a real program would be: compiled
+# rather than a script, so that the cases run on Windows too. Standard library only.
+add_executable(arraw-fake-tool support/FakeTool.cpp)
+arraw_enable_warnings(arraw-fake-tool)
+add_dependencies(arraw-tests arraw-fake-tool)
+target_compile_definitions(arraw-tests PRIVATE ARRAW_FAKE_TOOL="$<TARGET_FILE:arraw-fake-tool>")
 arraw_deploy_qt_plugins(arraw-tests)
 
 # Widget behavior runs separately because the core suite owns a QCoreApplication.
