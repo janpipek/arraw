@@ -649,3 +649,144 @@ Findings, most severe first (all nits):
 The size (about 280 lines of store, 360 of tests, 130 of header) fits the plan's "about 350 lines"
 for the production part. The near-copy of `ExportPresetStore` remains acceptable for two stores.
 Nothing needs an architect's decision.
+
+## B4 — Frame modes: capture exposure, preflight and frame recipes (round 1)
+
+Scope: `include/ExternalToolRun.h`, `src/core/ExternalToolRun.cpp`, `tests/test_ExternalToolRun.cpp`
+(new) and the two `CMakeLists.txt`, against the hook plan (Frame modes, Linear frames, B4, the
+answered questions and review resolutions), ADR 063/064 and plan-steps-2.json (B4). Finding 1 was
+reproduced with a small program that uses the same arithmetic. The suites were not run again (they
+pass, as stated); the format was not checked.
+
+**Verdict: fix finding 1, with a test, before the commit; settle finding 2.** The rest is small.
+
+Findings, most severe first:
+
+1. **High: the result's Exposure warns "beyond the range" for almost every non-zero headroom**
+   (`ExternalToolRun.cpp`, `planLinear`, end). The check is
+   `static_cast<double>(plan.resultExposure) != wanted`, where `resultExposure` is a `float`. Any
+   `wanted` that is not exactly representable as a float compares unequal although nothing was
+   clamped. Reproduced: reference at 1/60 s, darkest at 1/100 s (h = 0.737) gives "the result's
+   Exposure would be +0.74 EV, beyond the range; it is set to +1 EV" (the `{:+.0f}` also rounds the
+   value shown); f/5.6 against f/8 at half the ISO gives "+0.03 … set to +0 EV". Every bracketed
+   series whose steps are not exact powers of two (1/3-stop shutter speeds, any aperture change)
+   gets a false warning, which the CLI and dialog will print. The tests miss it because every case
+   with a non-zero headroom uses exact doublings (1/100 against 1/50), and the "mixed" case has
+   the reference at the darkest frame. Fix: warn when `wanted < darkestExposure || wanted >
+   brightestExposure` (in double), and print the clamped value with `{:+.2f}` or as the limit. Add a
+   case with h irrational (1/60 against 1/100 at the brighter reference) that checks
+   `warnings.empty()` and `resultExposure == Approx(h)`.
+2. **Medium: the precondition "to settle by the architect before B4" is still open.** The plan's B4
+   opens with: the notice for frames without lens corrections (Risks; this review's first section,
+   finding 7) has no step or test. The change neither implements it nor records a decision that
+   places it elsewhere. `FramePlan::warnings` is the natural carrier (one line per frame whose
+   negative has no vignetting/distortion correction, in linear and probably the rendered modes), so
+   B8 and B10 would list it for free. Either add it here with a test ("A frame without lens
+   corrections gives a notice, not a problem"), or have the architect write in the plan which step
+   owns it.
+3. **Low: As Shot resolves to the applied balance, not to `asShotTemperature` as the plan says, and
+   the reference may no longer render as it did.** `referenceLight` takes
+   `temperatureForGains(camera, appliedMultipliers)`, which matches `whiteBalanceDelta` and is the
+   right choice (the plan's "an As Shot reference giving its own `asShotTemperature`" is wrong for
+   a file without a neutral); update the plan's "White balance" paragraph to say so. Two loose ends:
+   (a) the test "As Shot becomes its temperature" compares with `asShotTemperature` on a fixture
+   where both are equal, so it pins neither reading; compare with the applied one, as the tint-only
+   section already does. (b) An As Shot reference becomes Custom through
+   `temperatureForGains` → clamp to 2000–12000 K and ±150 tint → `whiteBalanceGains`; where that
+   round trip is not exact (a neutral off the modelled range, e.g. strong tungsten or LED light) the
+   reference frame itself, and so the merge, shifts colour against the reference as the user sees
+   it. Consider carrying the reference's camera-channel gains (one camera, so valid for every
+   frame) instead of a temperature, or at least add a test that `whiteBalanceDelta` of the
+   reference's own `toolFrame` is unity within a tolerance.
+4. **Low: missing tests for what the step promises.**
+   - `openFrame(Linear, …)` reads the EXIF and, with a document, uses the document: neither is
+     tested (only the sidecar flag is). A fixture with capture EXIF, or a check that
+     `exif == readExif(path)`, would do.
+   - An unreadable sidecar in linear mode: the test checks the flag but not that
+     `planFrames(Linear, …)` reports `SidecarUnreadable`.
+   - Ignore settings on a JPEG/PNG/TIFF gives the identity (header and plan say so); untested.
+   - `toolFrame` keeps the frame's lens settings only via `negative() == negative`; since
+     `frame.with(resetState(…))` keeps the whole negative anyway, the `CopySection::Demosaic`/`Lens`
+     copy is not what makes the test pass. Fine today (the negative holds only demosaic and lens),
+     but a comment, or dropping the two sections from `ownSections`, would say what is really relied
+     on.
+5. **Nit: include order.** CLAUDE.md puts the file's own header in its own first group;
+   `ExternalToolRun.cpp` sorts `<ExternalToolRun.h>` among the other public headers. Other core
+   files do the same, so this is consistent with the code base, but not with the rule as written.
+6. **Nit: `captureFields` (anonymous namespace) has no `///` brief**, unlike its neighbours.
+
+Otherwise the step matches the plans: brightness is `log2(t·S/N²)` with non-positive or undefined
+fields treated as missing; a field no frame records is left out with the agreed warning text, one
+missing from some frames fails naming them; the darkest frame sets the common level, the headroom
+and the darkest triple (`commonExposure`) are kept for B4b/B7b; the 5 EV spread, the different
+camera (1e-4) and the focus-stack upright size checks are in place; `toolFrame` resets, keeps noise
+reduction, demosaic and lens, applies the reference's light as Custom and the frame's Exposure; the
+open shot's document is used only in apply settings and linear; the specs carry the capture group
+only, no snapshot, no filter, `Refuse`, and linear at the tool's depth (float by default, as the
+user decided). Everything is pure, with no shared state, so there is no threading or lifetime issue
+(`SidecarWatch` holds a reference to a log that outlives it by construction). Existing behaviour is
+unchanged (only the two build lists change). Size (about 570 lines of production, 530 of tests) is
+close to the plan's 550. Nothing else needs an architect's decision.
+
+## B4 — Frame modes: capture exposure, preflight and frame recipes (round 2)
+
+Scope: the same files as round 1 (`include/ExternalToolRun.h`, `src/core/ExternalToolRun.cpp`,
+`tests/test_ExternalToolRun.cpp`, the two `CMakeLists.txt`) and the plan edits in
+`docs/ideas/external-tools-hook-plan.md`. I checked them against the hook plan (B4, "White balance",
+Risks, answered questions and review resolutions), ADR 062–064 and plan-steps-2.json. I did not run
+the suites again (they pass) or check the format.
+
+**Verdict: ready to commit.** Every round 1 finding is resolved or accepted. What remains is small.
+
+Round 1 status:
+- 1 (false "beyond the range" warning): fixed. The check now compares `wanted` with the range in
+  double and prints `{:+.2f}`. A new test uses an inexact headroom (1/60 s against 1/100 s, reference
+  at +0.3) and checks for no warning. The clamped case checks "+5.50" and "set to +5.00".
+- 2 (lens-corrections notice): implemented. The plan records the decision under B4, and B8/B10
+  list the notice. The notice is a `FramePlan::warnings` entry for RAW frames of a panorama in apply
+  settings or linear, not a problem. Tests cover both modes, a PNG frame, focus stack, custom,
+  ignore settings and original.
+- 3 (As Shot white balance): the plan's "White balance" paragraph and test wording now name the
+  applied multipliers. The test compares with `temperatureForGains(appliedMultipliers)` and checks
+  that `whiteBalanceDelta` of the reference's own `toolFrame` is unity (1e-3).
+- 4 (missing tests): added. Linear reads the EXIF beside an open document (`exif-32x24.dng`). An
+  unreadable sidecar gives `SidecarUnreadable` in apply settings and linear, and none in ignore
+  settings. Ignore settings opens a PNG at the identity. The `toolFrame` lens/demosaic test now says
+  in a comment that the negative survives `resetState`.
+- 6 (`captureFields` brief): fixed.
+
+Findings, most severe first:
+
+1. **Low: the lens notice tests `lens.any()`, but vignetting causes the seams.**
+   `noteUncorrectedLenses` (`ExternalToolRun.cpp`) skips a frame when any correction is on. Risks,
+   "Frames without lens corrections", blames uncorrected vignetting ("the preset does no photometric
+   optimisation"). A frame with only distortion or lateral CA on, `vignettingAmount == 0`, therefore
+   gets no notice, yet it will seam. Fix: test `negative().lens.vignettingAmount > 0.0F`, or keep
+   `any()` and word the plan to match. Add a frame with only `distortion = true` to the test, which
+   at present only distinguishes "vignetting on" from "nothing on".
+2. **Low (accepted in round 1, recorded for B11): the As Shot round trip is exact only inside the
+   modelled range.** `referenceLight` clamps to 2000–12000 K and ±150 tint. `whiteBalanceGains`
+   would clamp anyway, so the clamp only states what rendering already does. The effect: a
+   reference whose applied light lies outside that range (very warm tungsten or candle light, strong
+   LED tints) renders as Custom with a different colour than the user saw, and so does the merge.
+   The unity test passes because the `warmwb` fixture lies inside the range. If this matters,
+   carry the reference's camera-channel gains in `FramePlan` instead of a temperature; one camera
+   makes them valid for every frame. Otherwise mention it in the B11 documentation.
+3. **Nit: `toolFrame` finds a frame by its path.** `toolFrame` looks a frame up by `lexically_normal()` path. If
+   the plan holds an absolute path and the export batch's photo a relative one, or the other way
+   round, `toolFrame` throws "not in the plan". B7 builds both from the same `ToolFrameInput`, so
+   this cannot happen today. A line in B7 ("the edit is built from the plan's own paths") would keep
+   it that way.
+4. **Nit: include order (round 1, finding 5, unchanged).** `ExternalToolRun.cpp` sorts its own
+   `<ExternalToolRun.h>` among the public headers instead of in a first group of its own. This
+   matches other core files but not CLAUDE.md as written. Leave it for a code-base-wide pass.
+5. **Nit: the plan says the architect settled the lens notice (2026-12-21).** The content is
+   sound and matches Risks. The orchestrator should confirm that the architect, and not the
+   implementer, made that call.
+
+Otherwise as in round 1. The step is pure and holds no shared state, so there is no threading or
+lifetime issue. Existing behaviour is unchanged: only the build lists and the plan change. The
+public API sits in `arraw` with `///` briefs in the agreed forms. Linear specs default to float
+through `ExternalTool::linearDepth = 32`, as the user decided. Size: about 600 lines of production
+and 640 of tests, a little over the plan's 550, which is fine for the added notice and tests. Nothing
+needs an architect's decision beyond confirming finding 5.

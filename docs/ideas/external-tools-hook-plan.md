@@ -87,13 +87,16 @@ than the darkest sits below white at the common level and develops light grey, n
 wherever no darker frame covers it (ADR 063, consequences).
 
 White balance. Every frame takes the reference's: Custom at the reference's temperature and tint,
-an As Shot reference giving its own `asShotTemperature`. With one camera this is one set of
+an As Shot reference giving the light its decode applied, its applied multipliers through
+`temperatureForGains` (as rendering resolves As Shot, so the reference's own `whiteBalanceDelta`
+stays unity), and a Custom half left unnamed likewise. With one camera this is one set of
 camera-channel gains for all frames; the linear render applies it relative to each frame's
 applied multipliers (linear-dng-plan.md, "What a linear buffer is").
 
 Per frame (`toolFrame`): `resetState` of the frame, then its own noise reduction, lens and
-demosaic (`withCopiedSettings` over `copiedSettingsOf(frame)`), then the white balance and
-Exposure above; rendered with `RenderRequest::rendering = LinearCamera` (L1) and written as a
+demosaic (`withCopiedSettings` over `copiedSettingsOf(frame)`), then the white balance above
+(Custom at the reference's applied multipliers through `temperatureForGains` when it is As Shot)
+and the Exposure; rendered with `RenderRequest::rendering = LinearCamera` (L1) and written as a
 linear TIFF (L2) with the tool's depth.
 
 Metadata. The capture group, with two overrides (B4b): `FocalLengthIn35mmFilm` from the lens facts
@@ -442,8 +445,11 @@ a review, then a commit. Each step is independently buildable.
 
 ### B4. Frame modes: capture exposure, preflight and frame recipes (risky: exposure and colour semantics)
 
-To settle by the architect before B4: the notice for frames without lens corrections promised in
-Risks has no step or test yet (`docs/reviews/claude-opus-5-5_2026-12-20_external-tools-hook-implementation.md`, first section, finding 7).
+Settled in B4 (architect, 2026-12-21): `planFrames` adds one entry to `FramePlan::warnings`, never
+a problem, naming the RAW frames without lens corrections of a panorama in linear or apply settings
+(Risks, "Frames without lens corrections"); not for ignore settings or original, where they cannot
+be turned on per frame, not for focus stacks or custom tools, whose frames share their vignetting,
+and not for JPEG, PNG or TIFF frames.
 
 - `include/ExternalToolRun.h` (first part), `src/core/ExternalToolRun.cpp`:
   - `CaptureExposure {exposureTime, fNumber, iso, brightness}` and
@@ -469,7 +475,11 @@ Risks has no step or test yet (`docs/reviews/claude-opus-5-5_2026-12-20_external
   - "A JPEG fails linear preflight; frames of two cameras fail it";
   - "A spread over 5 EV fails; a focus stack of two sizes fails";
   - "A linear frame keeps its own noise reduction, lens corrections and demosaic";
-  - "Every linear frame takes the reference's white balance; As Shot becomes its temperature";
+  - "Every linear frame takes the reference's white balance; As Shot becomes its temperature"
+    (the applied multipliers' temperature; the reference's own frame keeps a unity
+    `whiteBalanceDelta`);
+  - "A result's Exposure within the range gives no warning, whatever its headroom";
+  - "A panorama frame without lens corrections gives a notice, not a problem";
   - "Tone, crop, spots, masks and the frame's own Exposure are dropped from a linear frame";
   - "ignore-settings reads no sidecar and ignores the open shot's document; apply-settings uses
     the active state; neither filters by marks";
@@ -624,7 +634,8 @@ Risks has no step or test yet (`docs/reviews/claude-opus-5-5_2026-12-20_external
     `--mode` (a token the tool accepts; default the tool's); `--reference` (one of the inputs;
     default the first); `--keep-workdir`; device flags through
     `addDeviceOptions`/`parseDeviceOptions`/`policyOf`; the result's path on stdout, progress and
-    notices through the log; preflight problems listed one per line;
+    notices through the log; preflight problems listed one per line, and `FramePlan::warnings`
+    (which already include B4's notice of panorama frames without lens corrections) as notices;
   - exit codes: 0 success; 1 the run failed (preflight included); 2 usage (an unknown tool,
     missing programs, a mode the tool does not accept, too few inputs, an input given twice).
 - **Tests** (`tests/test_Cli.cpp`, `[cli][tools]`, `ARRAW_CONFIG_DIR` holding a fake-tool tool):
@@ -664,7 +675,8 @@ Risks has no step or test yet (`docs/reviews/claude-opus-5-5_2026-12-20_external
   shot's pending edit is finished and the shot is passed as its document. A tool that accepts one
   mode runs at once; one that accepts more opens `ExternalToolRunDialog` (the mode, the default
   selected and a line saying what each means; the reference; Run). A preflight failure lists the
-  frames and reasons.
+  frames and reasons; `FramePlan::warnings` (which already include B4's notice of panorama frames
+  without lens corrections) are listed as notices.
 - The status line shows "Merging 5 shots with Hugin panorama: running cpfind (2 of 7)…" with
   Cancel. On success: `refreshFolder()`, then `setActive(result)`. On failure: a warning with the
   failed step and **Show Log**.
