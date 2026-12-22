@@ -130,6 +130,18 @@ QString noticeName(Notice notice) {
         return QStringLiteral("ExternalToolUnusable");
     case Notice::ExternalToolsUnreadable:
         return QStringLiteral("ExternalToolsUnreadable");
+    case Notice::ExternalToolProgress:
+        return QStringLiteral("ExternalToolProgress");
+    case Notice::ExternalToolFrameRejected:
+        return QStringLiteral("ExternalToolFrameRejected");
+    case Notice::ExternalToolFailed:
+        return QStringLiteral("ExternalToolFailed");
+    case Notice::ExternalToolWarning:
+        return QStringLiteral("ExternalToolWarning");
+    case Notice::ExternalToolProgramsMissing:
+        return QStringLiteral("ExternalToolProgramsMissing");
+    case Notice::ExternalToolWorkdirKept:
+        return QStringLiteral("ExternalToolWorkdirKept");
     }
     return {};
 }

@@ -653,9 +653,16 @@ and not for JPEG, PNG or TIFF frames.
   - "The top-level help lists tool".
 - `tests/cli/ExpectExit.cmake`: an unknown tool exits 2 and loads no platform.
 - Size: about 500 lines.
+- Note (review finding 6): B8 also touched `include/Diagnostics.h`, `src/core/Diagnostics.cpp`,
+  `src/cli/StreamDiagnostics.cpp` and `src/app/DebugLog.cpp`. It added six notices:
+  `ExternalToolProgress`, `ExternalToolFrameRejected`, `ExternalToolFailed` (the subject is the
+  log; the second value is `cancelled` when cancelled), `ExternalToolWarning`,
+  `ExternalToolProgramsMissing` and `ExternalToolWorkdirKept`. B9 and B10 reuse these notices
+  instead of adding new ones.
 
 ### B9. App: the run on a worker
 
+- Decided here: the behaviour of a second Ctrl+C (review finding 3).
 - Unchanged: `src/app/ExternalToolQueue.{h,cpp}` (`arraw-app-core`): one worker thread and one job
   at a time, others queued; the app's policy and factory in each job; `enqueue(job) -> id`,
   `cancel(id)`; results and progress through callbacks on the worker, as `ExportQueue`'s.

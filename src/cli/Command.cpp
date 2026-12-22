@@ -7,6 +7,7 @@
 #include "InfoCommand.h"
 #include "LensesCommand.h"
 #include "TerminalStyle.h"
+#include "ToolCommand.h"
 
 #include <QCommandLineParser>
 #include <QString>
@@ -27,7 +28,7 @@ namespace {
 /// prints an apology. Listing them means someone who types what the
 /// documentation promised is told the feature is coming, not that they
 /// mistyped -- and the names stay visibly taken.
-constexpr std::array<Command, 6> table = {{
+constexpr std::array<Command, 7> table = {{
     {"export", "Render images through their develop settings and write them out.",
      &runExportCommand},
     {"export-preset", "List and show the saved export presets.", &runExportPresetCommand},
@@ -35,6 +36,8 @@ constexpr std::array<Command, 6> table = {{
     {"info", "Show camera metadata and edit state, read-only.", &runInfoCommand},
     {"lenses", "List the lenses of the lens database.", &runLensesCommand},
     {"preset", "List, show, and apply saved presets.", nullptr},
+    {"tool", "List, show and run external tools, such as panorama and focus stacking.",
+     &runToolCommand},
 }};
 
 } // namespace

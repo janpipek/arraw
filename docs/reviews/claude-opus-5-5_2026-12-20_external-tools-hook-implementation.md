@@ -1569,3 +1569,238 @@ No important findings.
 
 Verdict: ready to commit. 1 and 2 are small test additions worth doing now; 3 and 5 are optional;
 4 is a question for the user.
+
+## B8 — CLI: tool list | show | run (round 1)
+
+Scope: `src/cli/ToolCommand.{h,cpp}` (new), `Command.cpp`, `CMakeLists.txt`, `tests/test_Cli.cpp`,
+`tests/CMakeLists.txt`, plus files outside the step's list: `include/Diagnostics.h`,
+`src/core/Diagnostics.cpp`, `src/app/DebugLog.cpp`, `src/cli/StreamDiagnostics.cpp`,
+`src/core/ExternalToolsJson.{h,cpp}`. The exit codes, the option set, the order of the checks
+(the tools file is read and the arguments are checked before any platform loads), the lifetime of
+`found` (it points into `catalog`, which outlives it) and the synchronous progress callback are
+correct. No correctness bug found. About 420 + 32 lines of code and 230 of tests; within "about 500".
+
+1. **A catch-all public notice, `Notice::ExternalToolRunNote`, carrying free text (design; outside
+   the step's files).** Every other notice is one specific event with structured values (ADR 006).
+   This one carries progress, each preflight problem, the run's failure, the log's path, the kept
+   working folder and the result's warnings, all as one sentence, so a `--log-format json` reader
+   cannot tell "the log is …" from "step 2" except by parsing English. `list` also puts a tool's
+   *name* in `subject`, which is a file path: the JSON line says `"file": "Fake merge"`.
+   Options: (a) a few specific notices, e.g. `ExternalToolProgress` (Info: phase, index, count,
+   label), `ExternalToolFrameRejected` (Error, subject = frame, detail), `ExternalToolFailed`
+   (Error: reason, then log path and working folder as values), `ExternalToolWarning`,
+   `ExternalToolProgramsMissing` (tool, programs; no subject); (b) keep one notice but make its
+   first value a stable kind token; (c) keep it for this step and record the debt for B9/B10,
+   which need the same events. I lean to (a); a user decision, since it touches the public header.
+
+2. **Promised behaviour without a test.** Nothing tests (a) `--keep-workdir`: the folder remains
+   after a success and its path is reported; (b) `FramePlan::warnings` and the result's warnings
+   coming out as notices (the plan names this explicitly; the warning loop in `runTool` is never
+   run in the suite); (c) a linear-mode run through the CLI (result `.dng`, application kind not
+   Core). A fake tool accepting `linear` over two copies of `linear-32x24-neutral.dng`, one with
+   a sidecar giving a different Exposure or none of the capture metadata a warning needs, would
+   cover (b) and (c) in one case.
+
+3. **The preflight test can pass without the problem lines.** It asserts that stderr contains
+   `b.dng`, but opening `b.dng` with an unreadable `b.xmp` already logs a sidecar notice naming it,
+   whether or not `runTool` prints `result.problems`. Assert the problem's detail text (or, with
+   `--log-format json`, an error-severity line with `"file"` ending in `b.dng`). The final check,
+   that `a-merged.tif` does not exist, depends on the extension; check that no `a-merged*` exists.
+
+4. **The duplicate and `--reference` checks reimplement core's path comparison.** `sameFile`
+   (`equivalent`, else `lexically_normal`) differs from core's `pathKey`/`sameFileIn`
+   (`weakly_canonical`), which the CLI target can already include (`"PathKeys.h"`, private
+   `src/core`). Example: a missing `a.dng` and `/abs/dir/a.dng` pass the CLI's check and then make
+   `runExternalTool` throw after the platform has started (still exit 2, but by the fallback). Use
+   `sameFileIn`/`pathKey` for both checks and drop `sameFile`.
+
+5. **Progress lines say too little.** Each Info line is only `progress.label`: a frame's file name
+   or a step's program (`/usr/bin/enfuse`), with no phase or position. Suggest "handing over 2/5:
+   b.dng", "step 3/4: enfuse", "importing". `export` and `info` have `--quiet`; `tool run` does
+   not, so the progress cannot be silenced short of discarding stderr (optional).
+
+6. **Device options are silently ignored in original mode** (nit). `--device gpu --mode original`
+   parses, starts Qt Core and uses no device. `Notice::OptionIgnored` exists for this.
+
+7. **`externalToolToJson` has no unit test of its own** (nit). The CLI round trip compares steps,
+   modes and suffix only; compare name, kind and default mode too (or the whole tool), and add a
+   case in `tests/test_ExternalToolsJson.cpp` next to `toolEntry`.
+
+8. **`list` details untested** (nit): the shadowed marker and the stderr report of unusable entries
+   of the file, both implemented and documented in the header.
+
+9. **Help text** (nit): the string split around `ignore-settings\n` produces one ~95-column line
+   among 80-column ones in `tool --help`.
+
+10. **Small inconsistencies** (nit): `show` starts a Core application only to print text it has
+    already got; `list` starts before reading while `show`/`run` read first. Harmless; either
+    start after reading everywhere or say why `show` needs it.
+
+Style: includes, groups and quoting follow CLAUDE.md; helpers have verb-form briefs, `RunRequest`
+and the new notice noun-form; everything is in `arraw`/`arraw::cli`.
+
+Verdict: ready to commit after 2 and 3 (test additions) and 4 (small); 1 is a question for the
+user, best settled before B9 reuses the run's reporting; 5 to 10 optional.
+
+## B8 — CLI: tool list | show | run (round 2)
+
+Scope: the uncommitted diff (`src/cli/ToolCommand.{h,cpp}`, `Command.cpp`, `CMakeLists.txt`,
+`tests/test_Cli.cpp`, `tests/CMakeLists.txt`) plus the files outside the step's list:
+`include/Diagnostics.h`, `src/core/Diagnostics.cpp`, `src/app/DebugLog.cpp`,
+`src/cli/StreamDiagnostics.cpp`, `src/core/ExternalToolsJson.{h,cpp}`.
+
+Round 1 status: 1 done with option (a) (six specific notices); 2 done (`--keep-workdir`, warnings
+and a linear run through the CLI are tested); 3 done (JSON `external_tool_frame_rejected`, no
+`a-merged*`); 4 done (`sameFileIn`/`pathKey`); 5 done for the text, no `--quiet` (it was optional);
+7 covered by the CLI round trip comparing every field; 6, 8, 9 open (below); 10 now only `list`
+starts before reading, harmless. New since round 1: Ctrl+C turns into a cancel (plan, open item 2
+of the B5 review). No correctness bug found in the exit codes, the order of the checks (the tools
+file and the arguments before any platform), the lifetime of `found` (points into `catalog`, which
+outlives it) or the mode used to pick the application kind.
+
+1. **The interrupt handling has a formal data race and a thread it does not need (medium,
+   simplification).** `interrupted` is a `volatile std::sig_atomic_t` written by the handler and
+   read by the watcher `jthread`. `volatile sig_atomic_t` is only safe between a handler and the
+   thread it interrupted; here the handler may run on any thread (POSIX delivers a process signal
+   to any thread that does not block it, e.g. the watcher or a QProcess helper; the Windows CRT
+   runs it on a thread of its own), so the cross-thread read is a data race under the C++ memory
+   model. `ProgressChannel::cancel()` is a relaxed store to a lock-free `std::atomic<bool>`, which
+   is signal-safe ([support.signal]). Options: (a) a `std::atomic<ProgressChannel*>` set by
+   `InterruptCancel` and cleared in its destructor, the handler calling `->cancel()` directly: no
+   thread, no 20 ms polling, no `<thread>`/`<chrono>`; (b) keep the watcher but make the flag a
+   `std::atomic<bool>` (static_assert `is_always_lock_free`). I lean to (a). Note `<atomic>` is
+   included today but not used.
+
+2. **The Ctrl+C test passes even if the step is not stopped, and depends on timing (medium,
+   test).** The run checks `checkCancelled()` before each step, so if `runToolStep` ignored the
+   cancel, the 30 s sleep would end, step 2 would be refused, and the result would still say
+   `cancelled`: the test only gets slower. Assert an elapsed bound (e.g. under 10 s). Separately,
+   the signal is raised after a fixed 1.5 s; if the run has not installed its handler by then
+   (loaded CI, sanitizers), `SIG_IGN` swallows it and the test fails after 30 s. Raise in a loop
+   until the run returns, or wait for a marker the fake tool writes when it starts.
+
+3. **A second Ctrl+C does nothing on POSIX, and the platforms differ (low).** glibc's
+   `std::signal` keeps the handler installed, so while a hand-over render or the 2 s
+   terminate-then-kill is in progress a second Ctrl+C is ignored; the Windows CRT resets SIGINT to
+   `SIG_DFL` before calling the handler, so there the second one kills arraw at once (leaving the
+   step running and the working folder behind). Options: (a) restore the previous disposition on
+   the first interrupt on every platform (`sigaction` with `SA_RESETHAND` on POSIX), accepting the
+   orphaned step on a forced quit; (b) keep the handler and document that one Ctrl+C is a cancel
+   that finishes within seconds. Also, restoring with `std::signal` drops the previous handler's
+   `sigaction` flags (Catch2's handler uses an alternate stack); `sigaction` save/restore keeps
+   them. Decide before B9, which needs the same story for the app's destruction.
+
+4. **A failed step is reported with its paths twice, and as prose (low).** `result.error` from
+   core already holds "step N (program) failed: …", the log tail, and "The working folder … is
+   kept; the log is …". The CLI then records it with the log as subject and adds
+   `ExternalToolWorkdirKept`, so the text log names the log and the folder twice, and the JSON
+   `external_tool_failed` value is a multi-line sentence with the tail and the paths inside it,
+   which round 1's split into structured notices meant to avoid. Options: (a) core keeps the
+   paths and the tail out of `error` (they are `log`, `workdir` and a tail field); (b) the CLI
+   leaves it as is and the review records it for B10, whose dialog shows the same text.
+
+5. **Device options are still silently ignored in original mode** (round 1 nit 6). `--device gpu
+   --mode original` starts Core and uses no device; `Notice::OptionIgnored` exists and `export`
+   uses it.
+
+6. **The six new public notices are not in the plan** (docs). B2 recorded
+   `ExternalToolsUnreadable` in the plan; B8's file list in `external-tools-hook-plan.md` names
+   none of `include/Diagnostics.h`, `src/core/Diagnostics.cpp`, `DebugLog.cpp`,
+   `StreamDiagnostics.cpp`, `ExternalToolsJson.{h,cpp}`. Round 1 called option (a) a user
+   decision since it touches the public header; record it (plan's answered questions or the
+   review resolution), so B9/B10 reuse the notices rather than add more.
+
+7. **Nits.** `list`'s shadowed marker and its report of unusable entries are still untested
+   (round 1 nit 8). One help line is 87 columns ("each shot's own settings) and linear
+   (camera-space frames; the result is a linear DNG).") among ~82-column ones (round 1 nit 9).
+   `externalToolToJson` is documented to throw but is called outside any `try` in `show`;
+   unreachable today (only valid tools are found), worth a comment.
+
+Style: includes, groups and quoting follow CLAUDE.md (apart from the unused `<atomic>`); briefs are
+verb forms for functions, noun forms for `RunRequest`, `InterruptCancel` and the notices;
+everything is in `arraw`/`arraw::cli`. Size about 510 lines of code and 330 of tests, within the
+step's estimate.
+
+Verdict: ready to commit after 1 (small) and 2 (test); 3 and 6 are decisions to record before
+B9; 4, 5 and 7 optional.
+
+## B8 — CLI: tool list | show | run (round 3)
+
+Scope: the uncommitted diff (`src/cli/ToolCommand.{h,cpp}`, `Command.cpp`, `CMakeLists.txt`,
+`tests/test_Cli.cpp`, `tests/CMakeLists.txt`, `include/Diagnostics.h`, `src/core/Diagnostics.cpp`,
+`src/app/DebugLog.cpp`, `src/cli/StreamDiagnostics.cpp`, `src/core/ExternalToolsJson.{h,cpp}`,
+the plan note).
+
+Round 2 status: 1 done (`std::atomic<ProgressChannel*>`, the handler calls the lock-free
+`cancel()` directly; no thread, `static_assert`s on lock-freedom); 2 done (raised in a loop under
+`SIG_IGN`, elapsed bound of 10 s, restored disposition checked); 3 deferred and recorded ("B9:
+Decided here: the behaviour of a second Ctrl+C"); 6 done (plan note on the six notices); 4, 5 and
+7 still open (below). Checked again with no problem found: exit codes and the order of the checks
+(tools file, mode, input count, duplicates, reference, programs, all before any platform starts;
+the `ExpectExit` test proves it for an unknown tool), the lifetime of `found` (into `catalog`) and
+of the channel (outlives `InterruptCancel`; the handler is restored before the target is cleared),
+the `std::invalid_argument` catch in `runTool` (only `runExternalTool`'s own entry checks can reach
+it: `ToolRun::run` catches every exception from the stages, so an internal `invalid_argument` cannot
+turn into exit 2), and the application kind (Core for original, otherwise by the device options).
+About 500 lines of code, 330 of tests: within the estimate. No important findings.
+
+1. **The Ctrl+C test does not show that the step had started (low, test).** The interrupter raises
+   from 100 ms on. If the cancel lands during the hand-over (slow CI, sanitizers), the run stops at
+   `checkCancelled()` before step 1 and the test passes without exercising `runToolStep`'s cancel:
+   the comment "The 30 s step was stopped, not merely skipped" holds only when the timing is
+   favourable. It never fails falsely, but it can pass vacuously. Options: (a) assert
+   `ContainsSubstring("step 1 of 2")` in `err` (cheap, still racy between the report and the spawn);
+   (b) have the fake tool's `sleep` write a marker file first and start raising only once it
+   exists (exact). I lean to (b).
+
+2. **On Windows, Ctrl+C also reaches the step itself (low, platform).** POSIX steps lead their own
+   process group (`ToolProcess.cpp`, `setpgid(0, 0)`); on Windows nothing sets
+   `CREATE_NEW_PROCESS_GROUP`, so the console delivers CTRL_C_EVENT to the tool too. The run then
+   races between "step N failed" (the tool exited with STATUS_CONTROL_C_EXIT) and "cancelled", and
+   may exit 1 with a failure message and a kept working folder instead of a cancel. The test is
+   `#ifndef _WIN32`, so nothing notices. Options: (a) set `CREATE_NEW_PROCESS_GROUP` via
+   `QProcess::setCreateProcessArgumentsModifier` (with the Job object of the B5 open item 1);
+   (b) record it as a Windows open item next to that one.
+
+3. **A SIGINT that was ignored is taken over (low).** `InterruptCancel` installs its handler even
+   when the inherited disposition is `SIG_IGN`. A non-interactive shell ignores SIGINT for
+   background jobs (`arraw-cli tool run … &` in a script) precisely so that Ctrl+C on the script
+   does not reach them; arraw would cancel the run anyway. Conventional fix: if `std::signal`
+   returns `SIG_IGN`, put it back and do not listen. (The test's own `SIG_IGN` prelude would then
+   need a no-op handler instead.)
+
+4. **A failed step still names the log and the folder twice, in prose (low; round 2 item 4).**
+   `result.error` from core holds "step N (program) failed: …", the log tail and "The working
+   folder … is kept; the log is …"; the CLI records it with the log as subject and then adds
+   `ExternalToolWorkdirKept`. The JSON `external_tool_failed` message is multi-line with the paths
+   inside. Either move the tail and paths out of `error` in core (B7a) or accept and leave it to
+   B10, whose dialog shows the same text. Decide before B9/B10 reuse the notices.
+
+5. **Device options are still silently ignored where they do nothing (nit; round 1 nit 6, round 2
+   item 5).** `--device gpu --mode original` starts Core and uses no device; `tool list --device
+   gpu` and `tool show … --gpu-adapter …` are accepted without a word. `export` uses
+   `Notice::OptionIgnored` for the same case. `--mode`/`--reference`/`--keep-workdir` outside
+   `run` are refused, so the device options are the odd ones out.
+
+6. **Smaller test gaps (nit).** Still untested: `list`'s shadowed marker and its stderr report of
+   unusable entries (round 1 nit 8); `show` of an unusable entry and of a tool in an unreadable
+   file (two distinct messages in `findTool`); `--mode` given to `list`/`show`; an unreadable
+   folder among the inputs exiting 1. In the preflight test, the last assertion checks
+   `result.err` for `b.xmp` after the JSON block; it reads like a slip for `json.err` (harmless,
+   but move it up beside the text-mode checks).
+
+7. **Small text points (nit).** `externalToolToJson` is documented to throw but is called outside
+   a `try` in `show` (unreachable for a found tool; a one-line comment would say so; round 2
+   nit). The help and the header do not say that Ctrl+C cancels the run and exits 1, which is now
+   promised behaviour. An `ExternalToolFrameRejected` line reads "…/b.dng: b.dng …" because the
+   detail already names the frame and `withoutSubject` only strips a full-path prefix (cosmetic).
+   `extern "C" onInterrupt` is fine; `<RenderDevice.h>` looks unused in `ToolCommand.cpp` (check
+   with the compiler before removing).
+
+Style: includes, groups and quoting follow CLAUDE.md; briefs are verb forms for functions and noun
+forms for `RunRequest`, `InterruptCancel`, `interruptTarget` and the notices; everything is in
+`arraw`/`arraw::cli`. No over-engineering: the interrupt handling is now the minimum (one atomic
+pointer, an RAII guard).
+
+Verdict: ready to commit. 1 is a small test improvement worth doing now; 2 and 3 are short and
+should at least be recorded as open items; 4 and 5 are decisions for B9/B10; 6 and 7 optional.

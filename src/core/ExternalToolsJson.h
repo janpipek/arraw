@@ -87,4 +87,10 @@ struct ParsedTools {
 /// @throws std::invalid_argument when the name or the tool is not valid.
 [[nodiscard]] ToolEntry toolEntry(const ExternalTool& tool, const ToolEntry* previous);
 
+/// @brief Writes a tool as an entry of the tools file, indented.
+/// @param tool The tool to encode.
+/// @return The entry's JSON text; pasted between the brackets of `tools`, it reads back.
+/// @throws std::invalid_argument when the name or the tool is not valid.
+[[nodiscard]] std::string externalToolToJson(const ExternalTool& tool);
+
 } // namespace arraw

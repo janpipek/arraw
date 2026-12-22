@@ -22,6 +22,7 @@
 #include <EffectsSettings.h>
 #include <ExifInfo.h>
 #include <ExportPresets.h>
+#include <ExternalTools.h>
 #include <ImageExport.h>
 #include <ImageImport.h>
 #include <LensDatabase.h>
@@ -51,7 +52,10 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
+#include <csignal>
 #include <cstdint>
 #include <filesystem>
 #include <format>
@@ -63,6 +67,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -4208,7 +4213,13 @@ TEST_CASE("The export preset notices have stable names in the JSON log", "[cli][
         {Notice::ExportPresetUnusable, "export_preset_unusable"},
         {Notice::ExportPresetsUnreadable, "export_presets_unreadable"},
         {Notice::ExternalToolUnusable, "external_tool_unusable"},
-        {Notice::ExternalToolsUnreadable, "external_tools_unreadable"}};
+        {Notice::ExternalToolsUnreadable, "external_tools_unreadable"},
+        {Notice::ExternalToolProgress, "external_tool_progress"},
+        {Notice::ExternalToolFrameRejected, "external_tool_frame_rejected"},
+        {Notice::ExternalToolFailed, "external_tool_failed"},
+        {Notice::ExternalToolWarning, "external_tool_warning"},
+        {Notice::ExternalToolProgramsMissing, "external_tool_programs_missing"},
+        {Notice::ExternalToolWorkdirKept, "external_tool_workdir_kept"}};
     for (const auto& [notice, name] : names) {
         CAPTURE(name);
         std::ostringstream json;
@@ -4776,4 +4787,330 @@ TEST_CASE("export-preset show prints a linear preset", "[cli][export][linear]") 
     const auto help = invoke({"export", "--help"});
     REQUIRE_THAT(help.out, ContainsSubstring("camera-linear"));
     REQUIRE_THAT(help.out, ContainsSubstring("dng"));
+}
+
+namespace {
+
+#ifndef ARRAW_FAKE_TOOL
+#error "ARRAW_FAKE_TOOL must name the arraw-fake-tool executable; see tests/CMakeLists.txt"
+#endif
+
+/// @brief Makes a custom tool of the fake program, that merges by taking the first frame.
+ExternalTool fakeTool(std::string name = "Fake merge") {
+    ExternalTool tool;
+    tool.name = std::move(name);
+    tool.steps = {ToolStep{{ARRAW_FAKE_TOOL, "merge", "{output}", "{first}"}}};
+    tool.resultSuffix = "-merged";
+    tool.defaultMode = FrameMode::ApplySettings;
+    tool.modes = {FrameMode::Original, FrameMode::ApplySettings};
+    return tool;
+}
+
+/// @brief Runs `tool run` over a configuration directory, without a GPU.
+Invocation runTool(const test::TempDir& config, const std::string& name,
+                   std::vector<std::string> more) {
+    std::vector<std::string> arguments{
+        "tool", "run", name, "--config-dir", config.path().string(), "--device", "cpu"};
+    arguments.insert(arguments.end(), more.begin(), more.end());
+    return invoke(arguments);
+}
+
+/// @brief Copies the linear RAW fixture to a folder.
+std::string shotIn(const test::TempDir& folder, const char* name) {
+    const auto path = folder.file(name);
+    std::filesystem::copy_file(test::fixture("linear-32x24-neutral.dng"), path);
+    return path.string();
+}
+
+} // namespace
+
+TEST_CASE("tool list shows the built-ins and the file's tools with their modes", "[cli][tools]") {
+    const test::TempDir config;
+    ExternalToolStore(config.path()).save(fakeTool());
+    const auto listed = invoke({"tool", "list", "--config-dir", config.path().string()});
+    REQUIRE(listed.code == cli::Success);
+    REQUIRE_THAT(listed.out, ContainsSubstring("hugin-panorama (built-in)  modes: linear*\n"));
+    REQUIRE_THAT(listed.out, ContainsSubstring("enfuse-focus-stack (built-in)"));
+    REQUIRE_THAT(listed.out, ContainsSubstring("Fake merge  modes: original apply-settings*\n"));
+    REQUIRE_THAT(listed.err, !ContainsSubstring("Fake merge"));
+
+    // A tool whose program is missing is reported on stderr, not on stdout.
+    ExternalTool lost = fakeTool("Lost");
+    lost.steps = {ToolStep{{"arraw-no-such-program", "{output}"}}};
+    ExternalToolStore(config.path()).save(lost);
+    const auto again = invoke({"tool", "list", "--config-dir", config.path().string()});
+    REQUIRE_THAT(again.err, ContainsSubstring("arraw-no-such-program"));
+    REQUIRE_THAT(again.out, !ContainsSubstring("arraw-no-such-program"));
+}
+
+TEST_CASE("tool show prints a tool as JSON that reads back", "[cli][tools]") {
+    const test::TempDir config;
+    ExternalToolStore(config.path()).save(fakeTool());
+    const auto shown =
+        invoke({"tool", "show", "fake MERGE", "--config-dir", config.path().string()});
+    REQUIRE(shown.code == cli::Success);
+
+    // The text is an entry of a tools file: put in a file of its own, it reads back equal.
+    const test::TempDir other;
+    std::ofstream(other.file("external-tools.json"))
+        << R"({"arraw": "external-tools", "version": 1, "tools": [)" << shown.out << "]}";
+    const auto found = ExternalToolStore(other.path()).load("Fake merge");
+    REQUIRE(found);
+    REQUIRE(found->steps.size() == 1);
+    REQUIRE(found->steps[0].argv == fakeTool().steps[0].argv);
+    REQUIRE(found->modes == fakeTool().modes);
+    REQUIRE(found->resultSuffix == "-merged");
+    REQUIRE(found->name == "Fake merge");
+    REQUIRE(found->kind == fakeTool().kind);
+    REQUIRE(found->defaultMode == FrameMode::ApplySettings);
+
+    const auto builtIn =
+        invoke({"tool", "show", "hugin-panorama", "--config-dir", config.path().string()});
+    REQUIRE(builtIn.code == cli::Success);
+    REQUIRE_THAT(builtIn.out, ContainsSubstring("pto_gen"));
+}
+
+TEST_CASE("tool run prints the result's path and writes it beside the first input",
+          "[cli][tools]") {
+    const test::TempDir config;
+    ExternalToolStore(config.path()).save(fakeTool());
+    const test::TempDir shots;
+    const std::string first = shotIn(shots, "a.dng");
+    const std::string second = shotIn(shots, "b.dng");
+    const auto result = runTool(config, "Fake merge", {first, second});
+    INFO(result.err);
+    REQUIRE(result.code == cli::Success);
+    const std::filesystem::path printed(result.out.substr(0, result.out.size() - 1));
+    REQUIRE(result.out.ends_with("\n"));
+    REQUIRE(printed.parent_path() == shots.path());
+    REQUIRE(printed.filename().string().starts_with("a-merged"));
+    REQUIRE(std::filesystem::exists(printed));
+    REQUIRE(result.started.size() == 1);
+}
+
+TEST_CASE("--mode picks an accepted mode; one the tool does not accept is a usage error",
+          "[cli][tools]") {
+    const test::TempDir config;
+    ExternalToolStore(config.path()).save(fakeTool());
+    const test::TempDir shots;
+    const std::string first = shotIn(shots, "a.dng");
+
+    const auto original = runTool(config, "Fake merge", {"--mode", "original", first});
+    INFO(original.err);
+    REQUIRE(original.code == cli::Success);
+    // Original needs no graphics stack.
+    REQUIRE(original.started == std::vector{cli::ApplicationKind::Core});
+
+    const auto linear = runTool(config, "Fake merge", {"--mode", "linear", first});
+    REQUIRE(linear.code == cli::UsageError);
+    REQUIRE_THAT(linear.err, ContainsSubstring("does not accept the mode linear"));
+    REQUIRE_THAT(linear.err, ContainsSubstring("original, apply-settings"));
+    REQUIRE(linear.started.empty());
+
+    const auto nonsense = runTool(config, "Fake merge", {"--mode", "sepia", first});
+    REQUIRE(nonsense.code == cli::UsageError);
+    REQUIRE_THAT(nonsense.err, ContainsSubstring("sepia"));
+}
+
+TEST_CASE("--reference must be one of the inputs", "[cli][tools]") {
+    const test::TempDir config;
+    ExternalToolStore(config.path()).save(fakeTool());
+    const test::TempDir shots;
+    const std::string first = shotIn(shots, "a.dng");
+    const std::string second = shotIn(shots, "b.dng");
+    const std::string other = shotIn(shots, "c.dng");
+
+    const auto chosen = runTool(config, "Fake merge", {"--reference", second, first, second});
+    INFO(chosen.err);
+    REQUIRE(chosen.code == cli::Success);
+    // The result goes beside the first input, whichever frame the others follow.
+    REQUIRE_THAT(chosen.out, ContainsSubstring("a-merged"));
+
+    const auto stranger = runTool(config, "Fake merge", {"--reference", other, first, second});
+    REQUIRE(stranger.code == cli::UsageError);
+    REQUIRE_THAT(stranger.err, ContainsSubstring("--reference"));
+    REQUIRE(stranger.started.empty());
+}
+
+TEST_CASE("Too few inputs, or an input given twice, is a usage error", "[cli][tools]") {
+    const test::TempDir config;
+    const test::TempDir shots;
+    const std::string first = shotIn(shots, "a.dng");
+    const std::string second = shotIn(shots, "b.dng");
+
+    const auto few = runTool(config, "hugin-panorama", {first});
+    REQUIRE(few.code == cli::UsageError);
+    REQUIRE_THAT(few.err, ContainsSubstring("at least 2"));
+
+    const auto twice = runTool(config, "hugin-panorama", {first, second, first});
+    REQUIRE(twice.code == cli::UsageError);
+    REQUIRE_THAT(twice.err, ContainsSubstring("given twice"));
+    REQUIRE(twice.started.empty());
+
+    ExternalToolStore(config.path()).save(fakeTool());
+    const auto spelled = runTool(config, "Fake merge", {first, shots.path().string() + "/./a.dng"});
+    REQUIRE(spelled.code == cli::UsageError);
+    REQUIRE_THAT(spelled.err, ContainsSubstring("given twice"));
+
+    REQUIRE(invoke({"tool", "run", "--config-dir", config.path().string()}).code ==
+            cli::UsageError);
+    REQUIRE(invoke({"tool", "run", "Fake merge", "--config-dir", config.path().string()}).code ==
+            cli::UsageError);
+}
+
+TEST_CASE("An unknown tool, or one whose programs are missing, is a usage error naming them",
+          "[cli][tools]") {
+    const test::TempDir config;
+    const test::TempDir shots;
+    const std::string first = shotIn(shots, "a.dng");
+
+    const auto unknown = runTool(config, "Nope", {first});
+    REQUIRE(unknown.code == cli::UsageError);
+    REQUIRE_THAT(unknown.err, ContainsSubstring("'Nope'"));
+    REQUIRE_THAT(unknown.err, ContainsSubstring("tool list"));
+    REQUIRE(unknown.started.empty());
+    REQUIRE(invoke({"tool", "show", "Nope", "--config-dir", config.path().string()}).code ==
+            cli::UsageError);
+
+    ExternalTool lost = fakeTool("Lost");
+    lost.steps = {ToolStep{{"arraw-no-such-program", "{output}"}}};
+    ExternalToolStore(config.path()).save(lost);
+    const auto missing = runTool(config, "Lost", {first});
+    REQUIRE(missing.code == cli::UsageError);
+    REQUIRE_THAT(missing.err, ContainsSubstring("arraw-no-such-program"));
+    REQUIRE(missing.started.empty());
+}
+
+TEST_CASE("A preflight failure exits 1 and names the frames", "[cli][tools]") {
+    const test::TempDir config;
+    ExternalToolStore(config.path()).save(fakeTool());
+    const test::TempDir shots;
+    const std::string first = shotIn(shots, "a.dng");
+    const std::string second = shotIn(shots, "b.dng");
+    std::ofstream(shots.file("b.xmp")) << "this is not xml <<<";
+
+    const auto result = runTool(config, "Fake merge", {first, second});
+    REQUIRE(result.code == cli::Failed);
+    REQUIRE(result.out.empty());
+    REQUIRE_THAT(result.err, ContainsSubstring("b.dng"));
+    // Nothing was written beside the frames, whatever the extension.
+    for (const auto& entry : std::filesystem::directory_iterator(shots.path())) {
+        CAPTURE(entry.path());
+        REQUIRE_FALSE(entry.path().filename().string().starts_with("a-merged"));
+    }
+
+    // The problem is reported as itself: its own sentence, or its name and reason in JSON.
+    const auto json = runTool(config, "Fake merge", {"--log-format", "json", first, second});
+    REQUIRE(json.code == cli::Failed);
+    REQUIRE_THAT(json.err, ContainsSubstring("external_tool_frame_rejected"));
+    REQUIRE_THAT(json.err, ContainsSubstring("sidecar"));
+    REQUIRE_THAT(json.err, ContainsSubstring("b.dng"));
+    REQUIRE_THAT(result.err, ContainsSubstring("b.xmp"));
+}
+
+TEST_CASE("--keep-workdir keeps the working folder of a success and reports it", "[cli][tools]") {
+    const test::TempDir config;
+    ExternalToolStore(config.path()).save(fakeTool());
+    const test::TempDir shots;
+    const auto result = runTool(config, "Fake merge",
+                                {"--keep-workdir", "--log-format", "json", "--mode", "original",
+                                 shotIn(shots, "a.dng"), shotIn(shots, "b.dng")});
+    INFO(result.err);
+    REQUIRE(result.code == cli::Success);
+    REQUIRE(result.out.ends_with("\n"));
+    REQUIRE(std::filesystem::exists(result.out.substr(0, result.out.size() - 1)));
+    // The notice's subject is the folder, which is still there.
+    std::filesystem::path kept;
+    std::istringstream lines(result.err);
+    for (std::string line; std::getline(lines, line);) {
+        const auto object = QJsonDocument::fromJson(QByteArray::fromStdString(line)).object();
+        if (object["notice"].toString() == "external_tool_workdir_kept") {
+            kept = std::filesystem::path(object["file"].toString().toStdU16String());
+        }
+    }
+    REQUIRE_FALSE(kept.empty());
+    REQUIRE(std::filesystem::is_directory(kept));
+    std::filesystem::remove_all(kept);
+}
+
+TEST_CASE("A linear run through the CLI writes a DNG beside the first input", "[cli][tools]") {
+    const test::TempDir config;
+    ExternalTool tool = fakeTool("Linear merge");
+    tool.defaultMode = FrameMode::Linear;
+    tool.modes = {FrameMode::Linear};
+    ExternalToolStore(config.path()).save(tool);
+    const test::TempDir shots;
+    const auto result =
+        runTool(config, "Linear merge", {shotIn(shots, "a.dng"), shotIn(shots, "b.dng")});
+    INFO(result.err);
+    REQUIRE(result.code == cli::Success);
+    const std::filesystem::path printed(result.out.substr(0, result.out.size() - 1));
+    REQUIRE(printed.parent_path() == shots.path());
+    REQUIRE(printed.extension() == ".dng");
+    REQUIRE(printed.filename().string().starts_with("a-merged"));
+    REQUIRE(std::filesystem::exists(printed));
+    // Frames that record no capture facts are assumed equal, which the user is told.
+    REQUIRE_THAT(result.err, ContainsSubstring("assumed equal"));
+    REQUIRE_THAT(result.err, ContainsSubstring("handing over frame 2 of 2: b.dng"));
+    REQUIRE_THAT(result.err, ContainsSubstring("step 1 of 1:"));
+}
+
+#ifndef _WIN32
+TEST_CASE("Ctrl+C cancels a run and exits 1", "[cli][tools]") {
+    const test::TempDir config;
+    ExternalTool slow = fakeTool("Slow");
+    slow.steps = {ToolStep{{ARRAW_FAKE_TOOL, "sleep", "30"}},
+                  ToolStep{{ARRAW_FAKE_TOOL, "merge", "{output}", "{first}"}}};
+    ExternalToolStore(config.path()).save(slow);
+    const test::TempDir shots;
+    const std::string first = shotIn(shots, "a.dng");
+
+    // Ignored until the run installs its own handler, so an early signal cannot end the suite.
+    const auto before = std::signal(SIGINT, SIG_IGN);
+    // Raised repeatedly until the run returns; extra raises are ignored again afterwards.
+    std::atomic<bool> done{false};
+    std::thread interrupter([&done] {
+        while (!done) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            std::raise(SIGINT);
+        }
+    });
+    const auto started = std::chrono::steady_clock::now();
+    const auto result = runTool(config, "Slow", {"--mode", "original", first});
+    const auto elapsed = std::chrono::steady_clock::now() - started;
+    done = true;
+    interrupter.join();
+    // The 30 s step was stopped, not merely skipped.
+    REQUIRE(elapsed < std::chrono::seconds(10));
+    // The previous disposition is back after the run.
+    REQUIRE(std::signal(SIGINT, before) == SIG_IGN);
+    INFO(result.err);
+    REQUIRE(result.code == cli::Failed);
+    REQUIRE(result.out.empty());
+    REQUIRE_THAT(result.err, ContainsSubstring("cancelled"));
+}
+#endif
+
+TEST_CASE("A failing tool exits 1 and names the log", "[cli][tools]") {
+    const test::TempDir config;
+    ExternalTool failing = fakeTool("Failing");
+    failing.steps = {ToolStep{{ARRAW_FAKE_TOOL, "fail", "3", "2"}},
+                     ToolStep{{ARRAW_FAKE_TOOL, "merge", "{output}", "{first}"}}};
+    ExternalToolStore(config.path()).save(failing);
+    const test::TempDir shots;
+    const auto result = runTool(config, "Failing", {shotIn(shots, "a.dng")});
+    REQUIRE(result.code == cli::Failed);
+    REQUIRE(result.out.empty());
+    REQUIRE_THAT(result.err, ContainsSubstring("failing with code 3"));
+    REQUIRE_THAT(result.err, ContainsSubstring("tool.log"));
+}
+
+TEST_CASE("The top-level help lists tool", "[cli][tools]") {
+    REQUIRE_THAT(invoke({"--help"}).out, ContainsSubstring("tool"));
+    const auto help = invoke({"tool", "--help"});
+    REQUIRE(help.code == cli::Success);
+    REQUIRE_THAT(help.out, ContainsSubstring("--reference"));
+    REQUIRE_THAT(help.out, ContainsSubstring("--mode"));
+    REQUIRE_THAT(help.out, ContainsSubstring("--keep-workdir"));
+    REQUIRE_THAT(help.out, ContainsSubstring("--device"));
 }

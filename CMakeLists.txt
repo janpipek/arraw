@@ -776,7 +776,9 @@ add_library(arraw-cli-core STATIC
         src/cli/StreamDiagnostics.h
         src/cli/TerminalStyle.h
         src/cli/TerminalText.h
-        src/cli/TerminalText.cpp)
+        src/cli/TerminalText.cpp
+        src/cli/ToolCommand.cpp
+        src/cli/ToolCommand.h)
 arraw_enable_warnings(arraw-cli-core)
 target_include_directories(arraw-cli-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/cli
         PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/core)

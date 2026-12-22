@@ -330,6 +330,12 @@ ToolEntry toolEntry(const ExternalTool& tool, const ToolEntry* previous) {
     return entry;
 }
 
+std::string externalToolToJson(const ExternalTool& tool) {
+    const ToolEntry entry = toolEntry(tool, nullptr);
+    return utf8(
+        QString::fromUtf8(QJsonDocument(entry.raw.toObject()).toJson(QJsonDocument::Indented)));
+}
+
 ParsedTools readExternalTools(std::string_view text, DiagnosticLog& log,
                               const std::optional<std::filesystem::path>& subject) {
     ParsedTools parsed;

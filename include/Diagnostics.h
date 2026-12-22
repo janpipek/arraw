@@ -183,6 +183,31 @@ enum class Notice {
     /// never written over: the reason.
     ExternalToolsUnreadable,
 
+    /// @brief A run of an external tool has got to a part of its work: the phase (`handing-over`,
+    /// `running` or `importing`), the position of the frame or step from 1 (0 when importing), how
+    /// many there are in the phase, then the label (a frame's file name or a step's program).
+    ExternalToolProgress,
+
+    /// @brief A frame cannot go into a run of an external tool, so nothing was written: the reason
+    /// (a token, such as `not-raw`), then a sentence. The subject is the frame's path.
+    ExternalToolFrameRejected,
+
+    /// @brief A run of an external tool failed or was cancelled: the failed step from 1 (empty
+    /// when none), then the sentence that says what failed, or `cancelled`. The subject is the
+    /// tool's log when there is one.
+    ExternalToolFailed,
+
+    /// @brief A run of an external tool has something to tell that did not stop it: the sentence.
+    ExternalToolWarning,
+
+    /// @brief An external tool needs programs that are not found: the tool's name, then the
+    /// programs, joined by `, `.
+    ExternalToolProgramsMissing,
+
+    /// @brief The working folder of a run of an external tool remains, for its log and files. The
+    /// subject is the folder.
+    ExternalToolWorkdirKept,
+
     /// @brief Part of a photograph's snapshot list cannot be used and was left out or repaired
     /// when read: the position in the list (from 1, empty when about the list), the snapshot's
     /// id (empty when unreadable), then why in words. The sidecar keeps what it holds until a

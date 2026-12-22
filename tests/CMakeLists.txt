@@ -347,6 +347,14 @@ add_test(NAME arraw-cli.unknown-export-preset-is-a-usage-error
         -- $<TARGET_FILE:arraw-cli> export -o ${CMAKE_CURRENT_BINARY_DIR}
         --config-dir ${CMAKE_CURRENT_BINARY_DIR} --export-preset no-such-preset
         ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/testcard-61x41-srgb8.png)
+# An unknown tool is a usage error that loads no platform: the tools file is read before any
+# application is made.
+add_test(NAME arraw-cli.unknown-tool-is-a-usage-error
+        COMMAND ${CMAKE_COMMAND} -DEXPECTED_EXIT=2 -DEXPECTED_ERR=no-such-tool -P ${arraw_expect_exit}
+        -- $<TARGET_FILE:arraw-cli> tool run no-such-tool --config-dir ${CMAKE_CURRENT_BINARY_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/linear-32x24-neutral.dng)
+set_tests_properties(arraw-cli.unknown-tool-is-a-usage-error
+        PROPERTIES ENVIRONMENT ${arraw_no_platform})
 # A float export that is not camera-linear is a usage error, not a failed input.
 add_test(NAME arraw-cli.float-without-linear-is-a-usage-error
         COMMAND ${CMAKE_COMMAND} -DEXPECTED_EXIT=2 -DEXPECTED_ERR=camera-linear -P ${arraw_expect_exit}
