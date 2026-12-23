@@ -610,6 +610,8 @@ add_library(arraw-app-core STATIC
         src/app/DisplayImage.h
         src/app/ExportQueue.cpp
         src/app/ExportQueue.h
+        src/app/ExternalToolQueue.cpp
+        src/app/ExternalToolQueue.h
         src/app/PhotoLoader.cpp
         src/app/PhotoLoader.h
         src/app/PreviewRenderer.cpp

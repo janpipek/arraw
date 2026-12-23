@@ -75,6 +75,7 @@ add_executable(arraw-tests
         test_ExifInfo.cpp
         test_ExportMetadata.cpp
         test_ExportQueue.cpp
+        test_ExternalToolQueue.cpp
         test_ConfigDirectory.cpp
         test_LinearDng.cpp
         test_LinearDngRoundTrip.cpp

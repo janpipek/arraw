@@ -1804,3 +1804,148 @@ pointer, an RAII guard).
 
 Verdict: ready to commit. 1 is a small test improvement worth doing now; 2 and 3 are short and
 should at least be recorded as open items; 4 and 5 are decisions for B9/B10; 6 and 7 optional.
+
+## B9 — App: the run on a worker (round 1)
+
+Scope: the uncommitted diff (`src/app/ExternalToolQueue.{h,cpp}` new, `tests/test_ExternalToolQueue.cpp`
+new, `CMakeLists.txt`, `tests/CMakeLists.txt`, the B9 note in `docs/ideas/external-tools-hook-plan.md`).
+
+Checked and found correct: the lifetime of the per-run `ProgressChannel` (`running_` is cleared
+under the lock before the channel goes out of scope; the `stop_callback` is declared after the
+channel and so destroyed before it, and its destructor waits for a callback in flight); the
+window between publishing `running_` and registering the `stop_callback` (a stop requested in
+between fires the callback at once in its constructor); `cancel` racing the end of a run (returns
+true and the run reports its real result, as documented); callbacks always called outside
+`mutex_`, so `onResult`/`onProgress` may call `enqueue`/`cancel`; report order (running run, then
+the runs dropped while it ran, then the next queued run); nothing escapes the thread
+(`runExternalTool`'s entry `invalid_argument`s and anything else are turned into `error`); the
+queue's policy and factory replace the job's (tested both ways); the frame mode is passed through
+untouched, so linear runs need nothing here. Matches `ExportQueue`'s shape (one `jthread`,
+`condition_variable_any` with the stop token, `dropped_` list) without inventing new machinery.
+Includes, groups, quoting, Doxygen briefs (noun forms for the class, aliases and fields, verb forms
+for methods) and the `arraw::app` namespace follow CLAUDE.md. About 310 lines of code plus 330 of
+tests: within the estimate. No important findings.
+
+1. **Two documented promises are untested (low, test).** (a) "Those cancel dropped before still
+   do [report]" on destruction: the destroy test never cancels a waiting run before `reset()`, so
+   the `reportDropped()` in the stop branch of `run` is not exercised. Add: enqueue sleeper + two
+   waiting runs, `cancel` one waiting, destroy; expect exactly that one id reported as cancelled.
+   (b) A throwing `onResult`/`onProgress` does not end the worker: one run with throwing callbacks
+   followed by one whose result is collected would show it. Both are a few lines each.
+
+2. **Destruction can block the interface thread for a whole frame render (low, design).** The
+   hand-over is cancelled only between files (`runExportBatch` checks the channel per item), so
+   closing the window during a full-resolution CPU render of a large RAW waits for that frame
+   (seconds), then up to 2 s for a deaf tool. That is what the plan note proposes ("the frame being
+   handed over, then terminate and kill after 2 s"), so not a bug; B10 should either show a
+   "Stopping the tool…" state before destroying the queue, or `cancel` the running id when the
+   close is requested so the wait has already started. Worth one sentence in the B10 notes.
+
+3. **A run that finished as the destructor started is not reported, though its result was placed
+   (nit).** `if (!stop.stop_requested()) report(...)` drops a completed success too, leaving a
+   `-merged` file and its sidecar beside the source that the app never learned of. Harmless at app
+   exit (the next folder scan shows it) and consistent with the header ("a run the destructor cuts
+   off ... does not"), but the header could say "including one that had just succeeded".
+
+4. **The callbacks must not destroy the queue (nit, doc).** Destroying the queue from `onResult`
+   or `onProgress` (both on the worker) would `join` the worker from itself and throw
+   `std::system_error` from a destructor, i.e. terminate. Unlikely with Qt marshalling, but the
+   constructor's `@param` notes could say "must not destroy the queue", as they say "must not throw".
+
+5. **The queue records none of B8's run notices (nit, scope).** `log_` reaches only the frames'
+   diagnostics; `ExternalToolFailed`, `ExternalToolWarning`, `ExternalToolWorkdirKept` are left to
+   whoever receives the result (B10). Fine, and it keeps the queue thin, but B8 round 3 item 4 (the
+   failed step naming the log and the folder twice in `error`) is still to be decided before B10
+   shows that text.
+
+6. **Plan note wording (nit).** "On POSIX a second one is ignored": with `std::signal` the handler
+   stays installed on glibc and macOS (BSD semantics), but POSIX leaves `signal()`'s reset
+   behaviour implementation-defined; strictly it is "on Linux and macOS". A second SIGINT just
+   cancels the already cancelled channel, so "has no further effect" is the more exact phrase. The
+   note is marked as a proposal the user may overrule; that is correct per the plan.
+
+7. **Small test points (nit).** The refused-run test does not check that nothing was written
+   (`emptyFolder(root)` and no `a-merged*.tif` before the second run), which is what the comment
+   claims. `emptyFolder` is a one-line wrapper of `fs::is_empty`; and `const auto queue =
+   std::make_unique<...>` in the first test could be a plain local, as in the others.
+
+Verdict: ready to commit. 1 is worth doing now (cheap, covers the two code paths no test reaches);
+2 goes into the B10 notes; the rest optional.
+
+## B9 — App: the run on a worker (round 2)
+
+Scope: the same uncommitted diff after round 1's fixes (`src/app/ExternalToolQueue.{h,cpp}`,
+`tests/test_ExternalToolQueue.cpp`, `CMakeLists.txt`, `tests/CMakeLists.txt`, the B9 and B10
+notes in `docs/ideas/external-tools-hook-plan.md`).
+
+Round 1 follow-up: 1 (two tests added: "Runs cancelled before the queue is destroyed still report",
+"A callback that throws does not stop the queue"), 2 (B10 note), 3 and 4 (header), 6 (plan
+wording) and the `namesIn` part of 7 are done. Checked again and still correct: the channel and
+`stop_callback` lifetimes, a stop between publishing `running_` and registering the callback,
+`cancel` racing the end of a run, callbacks always outside `mutex_`, the report order, nothing
+escaping the thread, the queue's policy and factory replacing the job's. Checked as well: the
+hand-over's `Renderer` uses `currentDeviceEnvironment()` and the process lens database (what the
+app's `ExportQueue` uses by default), so leaving out `ExportQueue`'s environment and lens-database
+parameters changes nothing the app does; a cancel during import never removes a placed result
+(`importResult` checks only before placing); the frame mode, linear included, is passed through
+untouched, as B9 promised. ADR 063 ("The same applies when the owner of a worker is destroyed")
+is met: destruction cancels, then waits for the step's end and the working folder's clean-up.
+Includes, groups, quoting, Doxygen briefs and `arraw::app` follow CLAUDE.md. No important findings.
+
+1. **The B10 note asks for something a blocking destructor can't do (low, plan).** The new
+   B10 line says "Closing the window cancels the running run first and shows a 'stopping' state:
+   `ExternalToolQueue`'s destructor may wait for a frame render plus up to 2 s". If the window
+   just destroys the queue in its destructor or `closeEvent`, the interface thread blocks in
+   `join()`, so no "stopping" state ever paints. The hand-over is cancelled only between files
+   (`ExportBatch.cpp`: "the batch is cancelled between files"), so the wait can be a full CPU
+   render of a large RAW. Options for B10: (a) in `closeEvent`, when a run is active, `cancel(id)`,
+   ignore the event, show "Stopping…", and close again when the cancelled result arrives, after
+   which the destructor returns at once (recommended); (b) accept a frozen window for a few
+   seconds and drop the "stopping" state from the note; (c) later, have `runExportBatch` hand its
+   channel to the frame's render so a cancel lands between rows (a core change, outside B9).
+   Rewording the note now saves B10 from going down the wrong road.
+
+2. **"Ends within seconds" in the Ctrl+C proposal is optimistic, and it leaves out the escape
+   hatch (low, plan).** With the handler kept installed, a second Ctrl+C on Linux and macOS does
+   nothing, and the first one waits for the frame being handed over (same reason as 1). That can
+   be well over a few seconds for a large RAW on the CPU, or a decode from a slow network share.
+   The proposal is marked as the implementer's and up to the user, which is right. It should
+   still say "after the frame being handed over" and name the way out (Ctrl+\ / SIGQUIT, or
+   `kill`). The alternative for the user to weigh: the handler sets SIG_DFL after the first
+   interrupt, so a second Ctrl+C ends arraw at once. That orphans the step's process group,
+   which is why (b) was proposed.
+
+3. **The stop branch's `reportDropped()` is still not exercised (nit, test).** The new test
+   "Runs cancelled before the queue is destroyed still report" passes through the top-of-loop
+   `reportDropped()`: the cut-off run returns, its report is skipped, and the loop's first line
+   reports the dropped run. The call in the `stop.stop_requested()` branch is reached only if a
+   `cancel` drops a run between that line and the wait, a window too narrow to test. The code
+   there is correct and cheap, and the promise in the header is covered, so leave it. Maybe add
+   a comment that it covers only that race.
+
+4. **A run that fails while the destructor waits keeps its working folder and reports nothing
+   (nit, doc).** The header covers a run that had "just finished". A step that fails while
+   destruction is under way (it crashes as it gets SIGTERM, for example) is a failure, so
+   `finish()` keeps the working folder, and the app never hears of it. That's harmless at exit
+   (the temporary folder), but the header could say "whatever its outcome".
+
+5. **Callbacks must not wait on the thread that destroys the queue (nit, doc for B10).** The
+   destructor joins the worker. A callback that blocks on the interface thread, such as a
+   `Qt::BlockingQueuedConnection` or a wait for a reply, deadlocks when the interface thread is
+   the one destroying the queue. The constructor's `@param` notes say "must not destroy the
+   queue". "Must not wait for the thread that destroys it" belongs beside that, and B10 should
+   marshal with a plain queued `invokeMethod` whose context is the window. Posted calls are then
+   dropped once the window is gone.
+
+6. **Small code and test points (nit).**
+   - In `run`'s `catch` blocks, `result = {};` does nothing: `result` is still
+     default-constructed when `runExternalTool` throws.
+   - `Pending::id` and `Pending::job` have no `///` briefs, though every other field does.
+   - In "A callback that throws does not stop the queue", `CHECK(queue == nullptr)` after
+     `queue.reset()` is always true. The second run's result already proves the worker lived on,
+     and the join is proved by `reset()` returning, so drop the check or the comment's claim.
+   - In the tests, `Collector::results()`/`steps()` and `Step`'s fields have no briefs, unlike
+     the rest of the file.
+
+Verdict: ready to commit. Fix 1 (B10 note wording) and 2 (proposal wording) now, since both are
+one-line plan edits that steer B10 and the user's decision. The rest is optional.

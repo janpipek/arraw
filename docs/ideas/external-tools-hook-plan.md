@@ -662,7 +662,15 @@ and not for JPEG, PNG or TIFF frames.
 
 ### B9. App: the run on a worker
 
-- Decided here: the behaviour of a second Ctrl+C (review finding 3).
+- Decided here: the behaviour of a second Ctrl+C (review finding 3). *(proposed by B9's
+  implementer, 2026-12-22; the user may overrule)* The app never orphans a step: destroying
+  `ExternalToolQueue` cancels the run and waits for it (the frame being handed over, then
+  terminate and kill after 2 s, then the working folder's clean-up). The CLI keeps option (b):
+  the handler stays installed, one Ctrl+C is a cancel that ends within seconds, and on Linux and
+  macOS a second one has no further effect. The Windows CRT resets SIGINT before the handler, so
+  there a second Ctrl+C still ends arraw at once; that goes with the Windows open items (process
+  tree, group).
+  No CLI change in B9.
 - Unchanged: `src/app/ExternalToolQueue.{h,cpp}` (`arraw-app-core`): one worker thread and one job
   at a time, others queued; the app's policy and factory in each job; `enqueue(job) -> id`,
   `cancel(id)`; results and progress through callbacks on the worker, as `ExportQueue`'s.
@@ -689,6 +697,8 @@ and not for JPEG, PNG or TIFF frames.
 - The status line shows "Merging 5 shots with Hugin panorama: running cpfind (2 of 7)…" with
   Cancel. On success: `refreshFolder()`, then `setActive(result)`. On failure: a warning with the
   failed step and **Show Log**.
+- Closing the window cancels the running run first and shows a "stopping" state:
+  `ExternalToolQueue`'s destructor may wait for a frame render plus up to 2 s.
 - A seam, `setExternalToolPrompts`, lets tests skip the message boxes and the dialog.
 - **Tests** (`tests/test_MainWindowExternalTools.cpp`, `[app][window][tools]`):
   - "Merge lists the tools, the built-ins first";
