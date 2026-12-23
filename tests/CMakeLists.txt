@@ -16,6 +16,7 @@ include(Catch)
 add_executable(arraw-tests
         main.cpp
         support/ImageCompare.cpp
+        support/SyntheticScenes.cpp
         support/TestImages.cpp
         test_AppSettings.cpp
         test_BrushBench.cpp
@@ -88,6 +89,7 @@ add_executable(arraw-tests
         test_ExportSettings.cpp
         test_ExternalTools.cpp
         test_ExternalToolRun.cpp
+        test_ExternalToolsReal.cpp
         test_ExternalToolStore.cpp
         test_ExternalToolsJson.cpp
         test_ResultPlacement.cpp

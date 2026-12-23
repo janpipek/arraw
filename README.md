@@ -24,6 +24,12 @@ build reads the same capture information — see
 provides lens profiles; it is optional in a development build and required in a Linux release
 ([ADR 050](docs/adr/050-lens-corrections-are-a-stage-between-noise-reduction-and-the-chain.md)).
 
+The built-in merges (panorama, focus stack) run **Hugin's tools** (`hugin-tools` on Ubuntu,
+`hugin` on Fedora), **enblend** and **enfuse**; they are optional and found in the folders the tools file lists, then
+on the `PATH` (see
+[ADR 063](docs/adr/063-external-tools-run-on-exported-frames-and-their-result-is-imported.md)).
+The tests that run them skip without them; Linux CI sets `ARRAW_REQUIRE_MERGE_TOOLS=1`.
+
 ```bash
 just build     # configure and build (Debug)
 just test      # build and run the suite
@@ -65,6 +71,8 @@ arraw-cli export photo.arw -o out/ --rotate 90 --crop 0.1,0.2,0.8,0.9
 arraw-cli export photo.arw -o out/ --device gpu --gpu-backend vulkan   # no CPU fallback
 arraw-cli info photo.arw                  # includes the snapshots of its sidecar and their IDs
 arraw-cli export photo.arw -o out/ --snapshot 2   # render the settings of snapshot 2 (see `info`)
+arraw-cli tool list                       # external tools: Hugin panorama, enfuse focus stack, your own
+arraw-cli tool run hugin-panorama a.arw b.arw c.arw   # frames go to Hugin; a linear DNG comes back
 arraw-cli gpu-test                        # check the GPU backend works on this machine
 ```
 

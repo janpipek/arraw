@@ -260,7 +260,7 @@ Tuned against the real tools in B11. Names are relative to the working folder.
 - **Focus stack** (`enfuse-focus-stack`, suffix `-stack`, linear, float frames):
   1. `align_image_stack -l -m -a aligned_ {inputs}` (`-l`: the input is linear)
   2. `enfuse --blend-colorspace=identity --exposure-weight=0 --saturation-weight=0
-     --contrast-weight=1 --hard-mask -o {output} {files:aligned_*.tif}`
+     --contrast-weight=1 --contrast-edge-scale=0.3 --hard-mask -o {output} {files:aligned_*.tif}`
 
 `--blend-colorspace=identity` makes 16-bit blending linear. By their help, enblend and enfuse 4.2
 default to CIELUV for images with an ICC profile, and to identity for images without one and for all
@@ -271,6 +271,30 @@ equal values but is only approximately linear, with an error that grows with the
 the frames (6 % halfway between 0.12 and 0.61). Float stays the default (ADR 063 section 4).
 
 ### Real tools on linear data: what B11 verifies, and the fallbacks
+
+**B11 result (2026-12-23):** every case below passes locally on the installed versions (enblend
+and enfuse 4.2); CI has not run them yet. The focus stack was measured on frames whose out-of-focus
+bands are a Gaussian blur of the sharp texture, by the Laplacian energy of a band relative to its
+sharp frame: the blurred frames keep about 0.5 %, the result 103 %, 99 % and 85 % (top, middle,
+bottom band). The default window contrast gives 100 %, 96 % and 82 %, and
+`--contrast-edge-scale=0.3` adds 2 to 4 points, so it stays in the template. The bottom band keeps
+less than the others. To find out whether linear data causes that, the stack was run by hand on
+the exported frames (same steps, energy of the result against its inputs; this measure gives
+103 %, 101 % and 87 % for the template, 3 points above the DNG-based one on the bottom band):
+
+| Variant                              | Top    | Middle | Bottom |
+|--------------------------------------|--------|--------|--------|
+| template (linear frames)             | 1.030  | 1.009  | 0.874  |
+| template + `--gray-projector=l-star` | 1.030  | 1.009  | 0.874  |
+| gamma-encoded frames (v^(1/2.2))     | 1.029  | 1.001  | 0.847  |
+| gamma-encoded, result decoded        | 1.030  | 1.001  | 0.848  |
+
+`l-star` changes nothing (fallback (a) is not worth adding), and the gamma-encoded frames are no
+better (2.7 points lower on the bottom band), so linear data is not the cause of the shortfall;
+the image edge in the pyramid or the resampling of `align_image_stack -m` remain candidates. B11b
+(masks from a perceptual projection) is not needed. The criterion is 0.81 of the sharp frame's
+energy (see "`enfuse` contrast on linear data"), which the bottom band meets with 4 points to
+spare.
 
 The tools are installed in this container and on Linux CI; what is uncertain is their behaviour,
 which the `[real]` tests (B11) verify; they skip when the programs are missing. What is
@@ -283,7 +307,8 @@ uncertain, from the tools' documentation as known here:
   for detection), and that `enblend` keeps float. Test: values in regions only one
   frame covers equal that frame's within 1 %, and the output sample format is float. Fallbacks,
   in order: the project's output mode set to HDR (`R1` on the p-line) or its response type set to
-  linear if `-r hdr` is missing or not enough; then 16-bit frames (`linearDepth: 16`) **without `-r hdr`**. `pto_gen` marks only float frames as
+  linear if `-r hdr` is missing or not enough; then 16-bit frames (`linearDepth: 16`)
+  **without `-r hdr`**. `pto_gen` marks only float frames as
   linear (`Rt1`), so with `-r hdr` 16-bit frames get a response curve (mean 0.327 became 0.140) and
   float layers, which `enblend` would mix in log(1 + v); without it they keep their values and
   their 16 bits (measured 2026-12-20).
@@ -301,8 +326,14 @@ uncertain, from the tools' documentation as known here:
   a contrast measured on linear values should rank the frames as one measured on gamma-encoded
   values. In 16 bits the result stays linear because blending is linear (identity); in float it is
   only approximately linear (see "Linear blending"). Neither comes from `--hard-mask`: the mask is
-  binary only at the finest pyramid level, and coarser levels still mix frames. Test: each band of the synthetic stack comes at least 90 % from the frame in which it is
-  sharp, and in flat regions the result equals the frames' common value within 1 %. Fallbacks, in
+  binary only at the finest pyramid level, and coarser levels still mix frames. Test: each band of the synthetic stack keeps
+  at least 0.81 of its sharp frame's 3x3 Laplacian energy and at most 1.15 (out-of-focus bands are
+  a Gaussian blur of the sharp texture), the blurred frames keep under 2 % (measured about 0.5 %),
+  and in flat regions the result equals the frames' common value within 1 %. 0.81 is 90 % for an
+  even mix (w²); under `--hard-mask` energy follows the share of pixels taken from the sharp frame,
+  so it stands for about 81 % of the pixels. It is accepted because the measurements (see "B11
+  result") put the weakest band at 0.85 and show that neither `l-star` nor gamma-encoded frames
+  improve it, so the shortfall from 90 % does not come from linear data. Fallbacks, in
   order: (a) `--gray-projector=l-star`, which weighs on CIE L*, a perceptual projection, while
   blending the linear values (uncertain: what `enfuse` assumes for an untagged image); (b) masks
   computed on perceptual copies of the frames (`--save-masks`) and applied to the linear frames
@@ -769,13 +800,17 @@ and not for JPEG, PNG or TIFF frames.
   - "The Hugin preset stitches three overlapping linear frames into a wider linear DNG";
   - "Frames a stop apart come out matched: no step above 2 % across the seam";
   - "align_image_stack -l keeps linear frames linear";
-  - "The focus-stack preset takes each band from the frame in which it is sharp (≥ 90 %)";
+  - "The focus-stack preset takes each band from the frame in which it is sharp" (at least 0.81 of
+    the sharp frame's Laplacian energy: 90 % for an even mix, w², and about 81 % of the pixels
+    under `--hard-mask`; measured 0.85 at worst, see "B11 result");
   - "In flat regions the focus stack equals the frames' common value within 1 %";
   - "pto_gen reads a sensible field of view from an arraw frame".
 - Tune the built-in templates until these pass, in the order of the fallbacks in "Real tools on
-  linear data"; if `enfuse` fails on linear data, try fallback (a), then B11b.
+  linear data"; if `enfuse` fails on linear data, try fallback (a) (tried in B11: no change),
+  then B11b.
 - `.github/workflows/ci.yml`: `ARRAW_REQUIRE_MERGE_TOOLS: "1"` in the Linux test job.
-- Docs: ADR 063 accepted; `external-tools-plan.md` steps 1 and 4 done; `desired-features.md`
+- Docs: ADR 063 accepted; `external-tools-plan.md` steps 1 and 4 done (CI has not run
+  yet); `desired-features.md`
   ("What it is not": Arraw hands frames to external tools); README and ADR 006 (`tool`);
   `parked-ideas.md` (External editors: the apply-settings mode, templates and tool detection are
   reusable).

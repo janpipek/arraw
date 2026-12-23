@@ -2534,3 +2534,537 @@ they are a safeguard.
   enumerator. Nothing switches on it or stores the value (checked with grep), so this is harmless.
 - Size: 640 lines of production code (header plus source) and 372 lines of tests, against "about
   550". Acceptable for what rounds 1 and 2 asked for.
+
+## B11 — Real tools, CI and docs (round 1)
+
+Reviewed `git diff HEAD` plus the untracked `tests/support/SyntheticScenes.{h,cpp}` and
+`tests/test_ExternalToolsReal.cpp`. I ran `ARRAW_REQUIRE_MERGE_TOOLS=1 arraw-tests "[real]"`
+(container-debug): 10 cases, 296 assertions, all pass in about 12 s. The panorama is 1007 by 401;
+the focus stack takes 99.2 % to 99.7 % of each band from its sharp frame. The template change
+(`--contrast-edge-scale=0.3`) is small, appears identically in the code, the unit test, ADR 063
+and both plans, and no other behaviour changes. CI sets the variable and `install-deps.sh`
+installs `hugin-tools enblend enfuse`; the `[slow]` ctest discovery runs these tests on CI.
+No production-code bugs found. All findings are about test strength and docs.
+
+### Findings, most severe first
+
+1. **The "5 % apart" float check is circular, so it can never fail** (`test_ExternalToolsReal.cpp`,
+   section "two values 5 % apart have the linear mean within 1 %"). It picks the pixel whose
+   *linear* weight is closest to 0.5, then checks that this pixel's value is within 1 % of the
+   linear mean. By construction such a pixel is within `best * 0.02` of 0.41, so once
+   `best < 0.1` the check passes whatever the blend space is. The plan wants the midpoint of the
+   *mixing* weight. Fixes: (a) pick the pixel by its log(1 + v) weight (the actual mixing
+   weight; that is what the other sections establish) and compare its value with the linear
+   mean; or (b) use the geometric middle of the seam blended with a three-channel pair, as the
+   0.12/0.61 case does. Also, all three channels are equal here, so the channel-agreement idea
+   used elsewhere does not apply.
+2. **The versions are never logged.** "The tools on PATH accept the options…" puts the version
+   line in `INFO(...)` followed by `SUCCEED()`. Catch2 prints INFO only with a failing assertion
+   (or `-s`), so a normal CI log has no versions. I checked: with no `-s`, the output has none.
+   The plan says "versions logged", and the ADR/plan notes depend on knowing which enblend/enfuse
+   CI ran. Fixes: `WARN(program << ": " << header)`, which always prints; or write them with
+   `std::cout`/`UNSCOPED_INFO` plus a reporter flag in CI. Also, reading the *second* line of
+   the log assumes `runToolStep`'s one-line header. A comment should say so, or the code should
+   look for a line containing a digit.
+3. **"Frames a stop apart come out matched: no step above 2 % across the seam" is not tested
+   as planned.** The Hugin test compares the two flat *ends* (frame 1 alone and frame 3 alone).
+   That catches a gain mismatch, but nothing checks for a step across the seams in the overlaps,
+   which is what the plan names. Fixes: (a) a separate case (or a section) whose scene is flat
+   across an overlap between a normal frame and the dark one. Then check that neighbouring
+   columns differ by at most 2 % along a row through the seam. (b) Add the same check to the
+   existing case by making the 2-3 overlap flat in the synthetic scene.
+4. **The panorama width bound is too loose to show three frames were stitched.**
+   `size.width > panoramaFrameWidth + 100` (700) also accepts a stitch that dropped one frame
+   (about 800); the real result is 1007. Use something like `> 0.9 * 1000` (scene width), or
+   derive it from `panoramaOffsets.back() + panoramaFrameWidth`.
+5. **"Linear DNG" is only checked through its extension and values.** The Hugin case checks
+   `.dng` and the levels but not that the result is the linear (LinearRaw / `CameraNative`)
+   DNG that B7b produces. A one-line check of the encoding (`std::holds_alternative<CameraNative>`
+   on the read metadata, or the photometric tag) would pin the "result follows the mode" promise
+   in a real run. Similarly, the enblend "keeps float" path checks `bits == 32` but not
+   `SAMPLEFORMAT_IEEEFP` (the nona case does both).
+6. **The `align_image_stack -l` check is a mean within 1 %.** It is enough to catch a gamma
+   or response curve (the mean would move by tens of percent), but it has no control. A
+   per-pixel check on a pixel well inside the frame would be stronger and cost nothing. Minor.
+7. **ADR 063 says "accepted … the real-tool tests of step B11 passed" before CI has run them.**
+   They pass in the container, which installs the same Ubuntu packages, so this is very likely
+   true. But the plan's acceptance is "passes on Linux CI". Either word it as "passed in the
+   container; required on Linux CI", or flip the status after the first green CI run. The status
+   line is also now about 150 characters; wrap it like the rest of the file.
+8. **`desired-features.md` says the result is always "a linear DNG".** That is true for the
+   built-in presets (linear mode). A custom tool in apply-settings or original mode gives a
+   TIFF/other result. Suggest "imports their result (a linear DNG for the built-in merges)".
+9. **Style nits (CLAUDE.md):**
+   - Briefs on functions should be verb forms: `searchPath` ("Folders of the `PATH`"),
+     `sampleAt` ("One channel of a pixel…"), `meanOf` ("Mean of a channel…") are noun forms.
+     `sampleTypeOf` has no comment. In `SyntheticScenes.cpp`, `makeFrame` says "Writes a
+     frame" but it only builds one in memory.
+   - `SyntheticScenes.cpp` includes `"Fixtures.h"`; every other user (and CLAUDE.md's example)
+     spells `"support/Fixtures.h"`.
+   - `<tiffio.h>` sits in the public-arraw group. clang-format's case-insensitive
+     `^<[A-Z]…\.h>$` category puts it there, and `test_ExternalToolRun.cpp` already does the
+     same, so this follows existing practice. Fixing it needs `CaseSensitive: true` in
+     `.clang-format` (out of scope here; worth a separate change).
+   - `ARRAW_REQUIRE_MERGE_TOOLS_OR_SKIP` copies the shape of `ARRAW_REQUIRE_LENSFUN_OR_SKIP`.
+     That is fine while there are two; a third gate would argue for one
+     `requireOrSkip(envVar, missing)` helper in `tests/support`.
+10. **Size:** about 850 new lines (604 test, ~250 scenes) against "about 450". This is test code
+    and mostly earns its keep. `support/ImageCompare` works on 8-bit `QImage`s, so it does not
+    already provide the float pixel helpers (`sampleAt`, `meanOf`, `checkCovered`). If later tests
+    need them, move them to `tests/support`; there is no need now.
+
+### Not findings (checked)
+
+- Writing `FocalLengthIn35mmFilm` with Exiv2 after `exportImage` rather than through
+  `CaptureOverrides::focalLength35mm` is justified: the override is written only when the source
+  has none, and `exif-32x24.dng` has one. A one-line comment saying so would help the next
+  reader.
+- The float log(1 + v) behaviour is documented (ADR 063 section 4, hook plan) and tested (the
+  0.12/0.61 case: log weights agree within 0.001, 3 % to 9 % below the linear mean), as the user
+  decided on 2026-12-20. Not raised as an open question.
+- Matching to the darkest frame ("the ends are the dark frame's values") agrees with the
+  `writePanoramaFrames` comment and B4's capture-exposure matching.
+- ADR 006 note, README commands and the CLI's usage-error behaviour for missing programs match
+  `src/cli/ToolCommand.cpp`.
+- B11b is correctly declared unnecessary in the hook plan, `external-tools-plan.md` and ADR 063.
+
+### B11 round 2
+
+Applied: the 5 % case now picks the pixel by its log(1 + v) weight; the version case uses `WARN`;
+the Hugin test requires a width above 900 px, a linear DNG (photometric 34892), and has the
+"Frames a stop apart come out matched: no step above 2 % across the seam" section (the panorama
+scene is now flat in a band through its middle rows, and every neighbouring column pair of the
+middle row is checked per channel); the focus-stack test checks the linear DNG; the float enblend
+case checks `SAMPLEFORMAT_IEEEFP`; ADR 063 status and `desired-features.md` reworded; doc briefs
+and the `FocalLengthIn35mmFilm` comment added. Left as asked: the `<tiffio.h>` grouping and the
+per-pixel `align_image_stack -l` check. Deviation: `SyntheticScenes.cpp` keeps `"Fixtures.h"`,
+because `tests/` is not an include directory, so `"support/Fixtures.h"` does not compile from
+there. The `[real]` cases and the full `[tools]` group pass with `ARRAW_REQUIRE_MERGE_TOOLS=1`.
+
+## B11 — Real tools, CI and docs (round 2)
+
+Reviewed `git diff HEAD` plus the untracked `tests/support/SyntheticScenes.{h,cpp}` and
+`tests/test_ExternalToolsReal.cpp`, after the round-1 fixes. Rebuilt (container-debug) and ran
+`ARRAW_REQUIRE_MERGE_TOOLS=1 arraw-tests "[real]"`: 10 cases, 3252 assertions, all pass. The only
+production change is still `--contrast-edge-scale=0.3` in the focus-stack template. It matches
+the unit test, ADR 063 and the hook plan. There are no threading or lifetime concerns: the
+tests are single-threaded and each uses its own `TempDir`. The round-1 items are applied as the
+round-1 resolution says. The float log(1 + v) mixing is documented and tested as the user
+decided (2026-12-20), so it is not raised again here.
+
+### Findings, most severe first
+
+1. **Hugin's version is still not logged** (`"The tools on PATH accept the options…"`). The
+   `WARN` output in this container is `enblend 4.2` and `enfuse 4.2`, but for `nona`,
+   `align_image_stack` and `pto_gen` it is `unrecognized option '--version'`. Hugin's programs
+   have no `--version` option. They print `<program> version 2025.0.1…` as the second or third
+   line of `--help`, which the test already runs. Because of this the plan's "versions logged"
+   is only half met, and CI would not record the Hugin version the ADR's measurements depend on.
+   Fixes: (a) for every program, `WARN` the first line of the `--help` output that contains
+   `version`, and drop the `--version` loop; (b) keep `--version` for enblend/enfuse and use
+   (a) for the Hugin programs.
+2. **The "no step above 2 % across the seam" section checks the gradient, not the step.** It
+   requires neighbouring columns of the flat middle row to differ by at most 2 % of the
+   expected value. enblend spreads a seam over a multi-resolution transition, which is many tens
+   of pixels wide in a flat region. A full one-stop mismatch (0.075 against 0.15) spread over
+   100 px is about 0.5 % per column, so this section alone would pass it. Today the flat-ends
+   check catches a frame-3 mismatch, but nothing would catch a mismatch of the middle frame.
+   Fix, simpler and stronger: since the whole middle row is flat by construction, require
+   `|value - expected| <= 0.02 * expected` for every column (or check that the row's max minus
+   min is at most 2 %). This makes the section a real level check across both overlaps.
+3. **The focus-stack "≥ 90 % from the sharp frame" counts the nearest frame, not the source.**
+   A pixel counts as "from the sharp frame" when its value is closer to that frame than to the
+   other two. That holds whenever the sharp frame's weight is above about one half. A soft
+   blend (for example, without `--hard-mask`, or with masks that mix 60/40) would still score
+   near 100 %. That is a weaker claim than the plan's "comes at least 90 % from". Fixes:
+   (a) also require the value to be within a small tolerance of the sharp frame, for example
+   `distance(k) <= 0.25 * others`, which bounds the other frames' weight at about 25 %;
+   (b) recover a per-pixel weight against the nearest other frame and require at least 0.9.
+   Either one still passes with the 98–99 % measured.
+4. **Doxygen briefs (CLAUDE.md): two functions still have noun briefs.** `panoramaLevel` in
+   `SyntheticScenes.cpp` ("Level of the panorama scene at a pixel.") should read "Gives the level
+   …". `weightsOf` in `test_ExternalToolsReal.cpp` ("Weight of the first frame …") should read
+   "Recovers the weight …". Round 1 named a similar set, and these two were missed.
+5. **`external-tools-plan.md` line 76–78 still sketches the focus-stack `enfuse` without
+   `--contrast-edge-scale=0.3`.** The paragraph calls itself illustrative and defers to the hook
+   plan, so this is harmless. But the same file's step 4 now says the option "is in the
+   template", so adding it costs nothing. (Round 1 said it appears "in both plans"; it does
+   not in this sketch.)
+6. **The `5 %` float section is now correct but can hardly fail.** At 0.40/0.42, the
+   log(1 + v) midpoint is 0.40996, against a linear mean of 0.41 (0.01 %). The 1 % tolerance
+   also accepts any pixel with a weight between about 0.3 and 0.7. This is the plan's
+   documenting check ("small differences are nearly linear"), so it is acceptable. A comment
+   with the expected 0.40996 would make its purpose clear. Nit.
+7. **Nits, unchanged by choice:** `<tiffio.h>` sits in the public-arraw include group (the
+   `.clang-format` category, as round 1 explained). `"Fixtures.h"` without `support/` in
+   `SyntheticScenes.cpp` is justified because `tests/` is not an include directory. ADR 063's
+   status line (121 characters) is still unwrapped, but the file already has longer lines.
+
+### Not findings (checked)
+
+- The test frames are tagged with the fixture camera "Arraw Fixture One / Fixture 35mm F2.8",
+  which lensfun does not know. So CI's `-DARRAW_WITH_LENSFUN=ON` cannot add a lens correction
+  that the container build (also lensfun ON) lacks, and the geometry and levels are the same on
+  both.
+- CI: only the Linux job sets `ARRAW_REQUIRE_MERGE_TOOLS`. `tools/ci/install-deps.sh` installs
+  the programs. `ctest -j` is safe because each case works in its own temporary folders.
+- The 16-bit linearity checks (enblend seam, enfuse weights) use agreement of the per-channel
+  linear weights within 0.005. A log or gamma blend fails that, so they are real tests of the
+  identity blend space.
+- The built-ins are not stored in `external-tools.json` (the store refuses their names and
+  takes them from `builtInExternalTools()`). So the template change reaches existing users
+  without a migration.
+
+## B11 round 3
+
+Tests and docs only. Version logging now uses `--help` for nona, align_image_stack and pto_gen
+(first line containing "version"; all three print nona's version line, enblend/enfuse 4.2). The
+seam check also checks the level per channel (worst deviation, 2 %); it passes on the installed
+tools. The focus-stack check now counts a pixel as sharp only if it is nearest and within 0.25 of
+the distance to the other frames (threshold stays 90 %): bands 0 and 1 pass, band 2 FAILS with
+fromSharp 11597 / total 15677 (74 %). Neither the factor nor the threshold was changed; the
+decision is open. `[tools]`: 138 cases (137 passed, 1 failed), 1777 assertions (1 failed).
+
+## B11 — Real tools, CI and docs (round 3)
+
+Reviewed `git diff HEAD` plus the untracked `tests/support/SyntheticScenes.{h,cpp}` and
+`tests/test_ExternalToolsReal.cpp`, after the round-2 fixes. Ran `arraw-tests "[real]"`
+(container-debug, tools installed): 10 cases, 303 assertions, all pass, but in **3 min 44 s**
+(round 1: about 12 s). The production change is still only `--contrast-edge-scale=0.3`, and the
+unit test, ADR 063 and both plans match it. There are no threading or lifetime concerns. Without
+the programs (`PATH=/nonexistent`), ctest reports the `[real]` cases as Skipped, not Failed. The
+float log(1 + v) mixing is documented and tested as the user decided, so it is not raised again.
+
+### Findings, most severe first
+
+1. **`runTool` returns the accumulated log of every earlier call, so the option checks and the
+   version lines are wrong** (`test_ExternalToolsReal.cpp`, `runTool` and "The tools on PATH
+   accept the options…"). `runToolStep` opens the log with `QIODevice::Append`
+   (`ToolProcess.cpp:264`), and `runTool` always uses `folder/tool.log`. In one `TempDir`, each
+   `help(program)` therefore returns its own help *plus everything before it*. So:
+   - The round-3 note says "all three print nona's version line". That is not Hugin's
+     behaviour; it is this bug. `align_image_stack --help` prints `align_image_stack version
+     2025.0.1…` and `pto_gen --help` prints `pto_gen version …`. The test finds the first
+     "version" line in the accumulated text, which is always nona's. The CI log then mislabels
+     two of the five versions.
+   - The `enfuse` option checks run against a text that also contains `enblend --help`, so
+     `--blend-colorspace` would pass for enfuse even if only enblend had it. `align_image_stack`'s
+     `-l ` check runs against nona, enblend and enfuse help as well. The checks do not test what
+     their names say.
+   - In the other tests, the failure `INFO` dumps earlier programs' output too, which is noise
+     only.
+
+   Fixes: (a) in `runTool`, `fs::remove(log)` before the call; (b) use a log per call, named
+   after the program and a counter; (c) give `runToolStep` a truncate option (production
+   change, not needed).
+2. **The Hugin test takes about 214 s, because `sampleAt` converts the whole panorama on every
+   sample.** `sampleAt` calls `toRgbaF32(image)` whenever the image is not `RgbaF32`. The
+   `loadImage(run.result)` of the DNG is not `RgbaF32`, and the round-2 per-column section calls
+   `sampleAt` about 9000 times on a 1007 by 401 image (`--durations yes`: 214.2 s in the
+   section, 221.7 s for the case). That adds about 3.5 min to every Linux CI run in Debug, and
+   more on slower runners. It works within ctest's default 1500 s, but the margin is shrinking.
+   Fix: `const ImageBuffer result = toRgbaF32(loadImage(run.result));` as the focus-stack test
+   already does. Better still, make `sampleAt` require `RgbaF32` (`REQUIRE(image.format() ==
+   PixelFormat::RgbaF32)`) so that the slow path cannot come back. The enblend/nona tests then
+   convert once after `readTiff`.
+3. **The focus-stack criterion is still effectively "nearest", and the docs' 83 % / 98 % rely
+   on it.** A pixel counts when it is nearest to the sharp frame *and* `distance(k) <= 0.5 *
+   others`. Take a blend `w·sharp + (1−w)·other` against the nearest other frame: the second
+   condition means `w >= 0.5`, which "nearest" already implies. So round-2 finding 3 (bound the
+   other frames' weight) is not addressed; only the wording changed. The round-3 note shows why
+   it matters: at 0.25 (other frames' weight ≤ 25 %), band 2 scored 74 %. In the bottom band,
+   enfuse gives the sharp frame often less than three quarters of the weight. ADR 063, the hook
+   plan and `external-tools-plan.md` report "98 % of a band's pixels came from the frame in which
+   it is sharp", which overstates this. The figure covers only the *informative* pixels (frames
+   differ by ≥ 0.01) and uses a majority-weight test. This is the open decision the round-3 note
+   names. Options:
+   (a) keep 0.5, drop the redundant clause, and reword the docs as "for 98 % of the pixels that
+   tell the frames apart, the sharp frame has the larger weight";
+   (b) keep 0.25 and investigate band 2. It is the band nearest the bottom edge. Pyramid edge
+   effects and `align_image_stack -m` cropping or resampling are candidates: compare against the
+   aligned TIFFs in the kept work folder rather than the source DNGs;
+   (c) tighten the synthetic out-of-focus frames (a true blur of the sharp texture rather than
+   fewer octaves renormalised by a different weight sum, which also changes the contrast of the
+   coarse octaves) and re-measure.
+   Whichever you choose, the 83 % comparison in the docs should say which metric it used.
+4. **"In flat regions the focus stack equals the common value" checks three pixels.** The plan
+   asks about flat regions. The test reads `x = 15` at rows 20, 150 and 280 only. A loop over the
+   flat strip away from its edge (`x < focusFlatWidth - 10`, all rows) costs nothing once the
+   result is converted (finding 2) and also catches a border or pyramid artefact. Minor.
+5. **`searchPath()` duplicates what `findPrograms` already does.** `findPrograms` tries the given
+   folders "first, in order, then `PATH`" (`ExternalTools.h:164`), so the test searches `PATH`
+   twice. Pass `{}` and delete `searchPath()` together with the four Qt includes it needs.
+   Simplification.
+6. **`align_image_stack -l` has no control.** The test compares means within 1 %, so it would
+   pass just as well without `-l` if the program treated float input as linear anyway. Naming
+   the test after `-l` claims more than it shows. Accept as documentation, or rename it to
+   "align_image_stack keeps linear float frames linear". Nit (round 1 item 6, left as asked).
+7. **Doc nits.** ADR 063's status line was rewrapped into one line of about 120 characters
+   followed by a short one. The new `desired-features.md` sentence ends in a line of about 115
+   characters. The ADR 063 status says "Linux CI runs them": true of the workflow, but no CI run
+   has happened yet (the change is uncommitted). The round-1 suggestion "required on Linux CI"
+   is more accurate until the first green run.
+8. **Unchanged by choice (not raised again):** `<tiffio.h>` in the public-arraw group (a
+   `.clang-format` category limitation); `"Fixtures.h"` in `SyntheticScenes.cpp` (`tests/` is
+   not an include directory).
+
+### Not findings (checked)
+
+- The plan's twelve test cases are all present. The two focus-stack cases are merged into one
+  `TEST_CASE`, and "frames a stop apart" is a `SECTION` of the Hugin case, which still runs once.
+- The panorama level check now covers the whole flat middle row across both overlaps, so it
+  catches a gain mismatch of any frame. The per-column step check on its own is weak (round-2
+  item 2), but it is harmless.
+- Matching to the darker frame (`0.5 * sceneLevel * channelFactor`) agrees with the
+  `SyntheticScenes.h` comment. `autooptimiser` runs without `-m`, so the match comes from Arraw's
+  capture-exposure matching, not from Hugin's photometric optimisation.
+- `missingMergeTools()` covers every program of both built-ins, and `ARRAW_REQUIRE_MERGE_TOOLS=0`
+  or an empty value behaves as unset.
+
+## B11 — Real tools, CI and docs (round 1)
+
+(A fresh pass by a new review run, after the three rounds above. It is titled "round 1" as the
+workflow asked.) Reviewed `git diff HEAD` plus the untracked `tests/support/SyntheticScenes.{h,cpp}`
+and `tests/test_ExternalToolsReal.cpp`. I ran `ARRAW_REQUIRE_MERGE_TOOLS=1 arraw-tests "[real]"
+--durations yes` (container-debug): 10 cases pass in about 7 s in all (Hugin 1.8 s, focus stack
+1.7 s). With an empty `PATH` all 10 skip (exit 4); with the variable set they fail. The ctest
+registration carries `SKIP_RETURN_CODE 4`, so "skips cleanly here" holds. The round-3 items are
+fixed: `runTool` removes the log first, `sampleAt` requires `RgbaF32`, `searchPath()` is gone, and
+the flat strip is checked over all rows. The only production change is still
+`--contrast-edge-scale=0.3`, and the unit test, ADR 063 and both plans match it. There are no
+threading or lifetime concerns. The float log(1 + v) mixing is documented and tested as the user
+decided (2026-12-20), so it is not raised again.
+
+### Findings, most severe first
+
+1. **The focus-stack criterion moved from "≥ 90 % from the sharp frame" to "≥ 80 % of its
+   Laplacian energy", and the plan still states the old one.** The hook plan says "each band of
+   the synthetic stack comes at least 90 % from the frame in which it is sharp" ("Real tools on
+   linear data", line 312), and B11's test list says "(≥ 90 %)" (line 780). The new "B11 result"
+   paragraph says "every case below passes". The test checks `kept >= 0.8 * sharp` on energy,
+   and the bottom band is at 85 %. Round 3 saw the bottom band fail (74 %) under a weight-bound
+   metric. The metric was then changed, not the template, and fallback (a)
+   (`--gray-projector=l-star`), which the plan requires before declaring B11b unnecessary, is not
+   reported as tried. The new metric is defensible. Energy goes with the square of the sharp
+   frame's weight: a uniform weight w keeps w², and a blurred frame adds almost nothing (0.5 %).
+   So "90 % weight" corresponds to about 81 % energy. Options:
+   (a) set the threshold to `0.81` (0.9²) with a comment that derives it, and rewrite lines 312
+   and 780 of the plan to state the energy criterion;
+   (b) keep 0.8 but say in the plan that it was relaxed, and why;
+   (c) try `--gray-projector=l-star` on the bottom band and record the result. That is cheap with
+   `keepWorkdir`, and it closes the plan's condition for skipping B11b.
+2. **The energy metric can be inflated by artefacts.** The top band keeps 103 % of the sharp
+   frame's energy. Something other than the sharp frame adds high frequencies, most likely mask
+   seams or pyramid ringing of `--hard-mask`. Those same artefacts can hide a partly blurred band,
+   because a seam-laden band that is 25 % blurred could still reach 80 %. Options: (a) cap `kept`
+   at the sharp energy, or also check that `kept <= 1.1 * sharp`, so that an excess shows up;
+   (b) add a correlation check against the sharp frame, i.e. the normalised dot product of the
+   two Laplacians at least 0.9. This tells "the sharp frame's detail" apart from "some detail".
+   (b) is the stronger fix.
+3. **ADR 063 leaves the bottom band's shortfall "not looked into".** This is honest, but it is
+   the one measured weakness of a built-in preset on linear data. Either name a candidate (the
+   bottom image edge in the pyramid, or `align_image_stack -m` resampling: compare against the
+   aligned TIFFs in the kept work folder), or record it in "Open questions" of
+   `external-tools-plan.md` so that it is not lost once the branch merges.
+4. **About 1.2 million assertions per `[real]` run.** `sampleAt` now does `REQUIRE(format ==
+   RgbaF32)` on every call, and the Laplacian loops call it millions of times. It fixed the
+   round-3 slowness, but the per-sample assertion adds Debug time and makes the counts in the
+   output meaningless. Options: (a) check the format once per image (in `detail` and at the
+   start of each test) and make `sampleAt` a plain indexed read, perhaps with an `assert`; (b)
+   take a `std::span<const float>` and a width.
+5. **The option check does not cover all the Hugin options the panorama uses.** `cpfind
+   --multirow`, `autooptimiser -p -l -s` and `pano_modify --canvas=AUTO --crop=AUTO` are not
+   checked against `--help`. The Hugin preset run would fail if one were missing, but with a
+   less direct message. The `nona` check `find("hdr")` matches any mention of "hdr". Low; add
+   them to the list, or accept the end-to-end run as the check.
+6. **The CI log shows the versions only on failure.** `WARN` always prints in Catch's console
+   output, but ctest captures it unless it runs with `-V` or `--output-on-failure` and fails.
+   So a green CI run does not record which enblend or Hugin it ran, which the plan asks for
+   ("records the versions"). Options: (a) a separate CI step `enblend --version; enfuse
+   --version; nona --help | head -3` (simplest); (b) run this one case with `-V` in CI.
+7. **README says the programs are "found on the `PATH`".** `findPrograms` tries the tools
+   file's `searchPaths` first (`ExternalTools.h:164`), so "found on the `PATH` or in the folders
+   the tools file names" is accurate. Nit.
+8. **Doc-comment nits (CLAUDE.md):**
+   - The `writeLayer` brief says "covering the columns `[from, to)` only when @p to is below
+     the width". The alpha covers `[from, to)` in every case. Suggest "Writes a flat frame with
+     alpha, opaque in the columns `[from, to)`".
+   - The `SampleType` fields `bits` and `format` have no `///<` comments.
+   - The plan's test names "nona keeps float…", "The focus-stack preset takes each band…" and
+     "In flat regions…" are merged into one case, whose name no longer carries "(≥ 90 %)". That
+     is fine once finding 1 updates the plan.
+9. **ADR 063 status "accepted" before the first CI run.** It now says so explicitly ("no CI run
+   has happened yet"), which is acceptable. The plan's acceptance ("passes on Linux CI") stays
+   open until the first green run. This is a reminder, not a defect.
+
+### Not findings (checked)
+
+- `SKIP` returns 4. Catch2's `catch_discover_tests` adds `SKIP_RETURN_CODE 4` to the
+  `arraw-tests` `[slow]` registration, so a machine without the tools reports Skipped. The
+  `[slow]` label keeps them out of `just test-fast`, but CI's `ctest --preset debug` runs them.
+- `tools/ci/install-deps.sh` installs `hugin-tools enblend enfuse`. Only the Linux job sets
+  `ARRAW_REQUIRE_MERGE_TOOLS`.
+- `FocalLengthIn35mmFilm` written with Exiv2 is justified: `CaptureOverrides::focalLength35mm`
+  is written only when the source lacks the tag (`MetadataEmbedding.cpp:253`), and the comment
+  says so.
+- The Gaussian-blurred out-of-focus frames address round-3 option (c). The blurred frames keep
+  about 0.5 % of the energy, so the frames are clearly told apart (`blurredBest < 0.2 * sharp`).
+- ADR 006, README and the CLI help agree: `tool list|show|run`, the result is placed beside the
+  first input, and missing programs are a usage error (2).
+- Unchanged by choice, not raised again: `<tiffio.h>` in the public-arraw group (a
+  `.clang-format` category limitation); `"Fixtures.h"` in `SyntheticScenes.cpp` (`tests/` is not
+  an include directory); `align_image_stack -l` has no control (documented in the test).
+
+## B11 — Real tools, CI and docs (round 2)
+
+(Second round of the fresh review series that starts at the second "round 1" above.) Reviewed
+`git diff HEAD` plus the untracked `tests/support/SyntheticScenes.{h,cpp}` and
+`tests/test_ExternalToolsReal.cpp`. Ran `ARRAW_REQUIRE_MERGE_TOOLS=1 arraw-tests "[real]"
+--durations yes` (container-debug, binary newer than the sources): 10 cases and 298 assertions
+pass in about 5 s. The Laplacian energy kept is 102.9 %, 99.5 % and 84.7 % (top, middle and bottom
+band). The production change is still only `--contrast-edge-scale=0.3`. The unit test, ADR 063,
+the hook plan and `external-tools-plan.md` (now including its sketch) all match it. There are no
+threading or lifetime concerns. The float log(1 + v) mixing is documented and tested as the user
+decided (2026-12-20), so it is not raised again.
+
+Round-1 (fresh) items fixed: the threshold is now 0.81 with a derivation, and plan lines 312 and 782
+state the energy criterion; there is an upper cap of 1.15; the bottom band's shortfall is in "Open
+questions" with candidates named; `sampleAt` is a plain read with an `assert`; the README names
+the tools file's folders; `writeLayer` and the `SampleType` fields have briefs.
+
+### Findings, most severe first
+
+1. **The 0.81 energy threshold equals "90 % from the sharp frame" only for a uniform soft mix,
+   not for the binary selection that `--hard-mask` produces.** The test comment derives 0.81 from
+   a band that is `w` sharp plus `(1 - w)` blurred everywhere, whose energy is `w²`. With
+   `--hard-mask` the finest pyramid level, which holds almost all of the 3x3 Laplacian energy,
+   picks one frame per pixel. Then energy is close to the *share of pixels* taken from the sharp
+   frame. So 0.81 accepts a band in which only about 81 % of the pixels come from the sharp frame.
+   The bottom band (84.7 %) is in that range. It is consistent with round 3's 74 % under a weight
+   bound, and below the plan's 90 % under the pixel reading. The plan's sentence "comes at least
+   90 % from the frame in which it is sharp", next to the new "(0.9²)", therefore claims more than
+   the test shows. Options:
+   (a) state both readings in the plan and the test comment: "≥ 81 % energy, which is 90 % weight
+   for a soft mix and about 81 % of the pixels for a hard mask". Then record that the bottom band
+   meets the first reading and not the second;
+   (b) measure the pixel share directly. The Laplacian energy in small windows (for example 7x7),
+   compared with each source frame's, gives a per-window winner; require ≥ 90 % of windows;
+   (c) try fallback (a) `--gray-projector=l-star` on the bottom band (cheap with `keepWorkdir`) and
+   record the number, so that the decision to skip B11b rests on a measurement.
+2. **ADR 063 says the tests "confirm `align_image_stack -l`", but the test says it does not.** The
+   ADR's section 4 reads "The real-tool tests … confirm `nona -r hdr`, `align_image_stack -l`, the
+   identity blend space …". The test's own comment says "the aligner leaves the values alone with
+   or without `-l` … so this guards the values, not the option". Reword the ADR as "confirm that
+   `align_image_stack` leaves linear float values alone (with or without `-l`)", or rename the
+   test so that it does not imply a control.
+3. **The energy metric has a 15 % allowance for artefacts and no check that the detail comes from
+   the sharp frame.** The top band is at 103 %, so something adds high-frequency energy (mask seams
+   or pyramid ringing). The cap at 1.15 bounds that, but a band with, say, 75 % of its pixels from
+   the sharp frame plus 8 points of seam energy still reaches 0.81. Round-1 (fresh) option (b), a
+   normalised correlation of the result's Laplacian with the sharp frame's (≥ 0.9), would tell
+   "the sharp frame's detail" apart from "some detail". It is about 10 lines in `detail`. Low,
+   because the measured values are not near that case.
+4. **The `blurredBest < 0.2 * sharp` guard does not protect the comment's derivation.** The
+   comment relies on the blurred frames holding "under 1 %". The cross term
+   `2w(1 - w)·<L_sharp, L_blurred>` is negligible only then. At 20 % it can add up to about 8
+   points at `w = 0.9` and break the `w²` equivalence. The measured value is 0.5 %, so tighten the
+   guard to `< 0.02 * sharp` to match what the comment assumes. Nit.
+5. **The versions are still not in a green CI log** (round-1 fresh item 6, not addressed). `WARN`
+   prints `enblend 4.2` and `nona/align_image_stack/pto_gen version 2025.0.1…` (verified), but ctest
+   shows the output only for failing tests. The plan asks B11 to record the versions on CI. The
+   simplest fix is a CI step before Test: `enblend --version | head -1; enfuse --version | head -1;
+   nona --help 2>&1 | grep -m1 version`.
+6. **Status claims ahead of CI.** `external-tools-plan.md` marks steps 1 and 4 "(done,
+   2026-12-23)", and the hook plan says "every case below passes on the installed versions". Both
+   are true locally. The acceptance criterion "passes on Linux CI" is still open (the ADR status
+   says so; the plans do not). Add "(CI pending)" or flip the marks after the first green run.
+   Nit.
+7. **Unwrapped Markdown lines.** The new sentence in the hook plan's "B11 result" paragraph (line
+   280, about 330 characters), the long line in ADR 063 section 4 ("the bottom band keeps less …",
+   about 170), the plan's test-list line 782 and the README line "`hugin` on Fedora) …" (about
+   135) break the wrapping of the surrounding text. Nit.
+8. **Still open by choice (not raised again):** the `--help` checks do not cover `cpfind
+   --multirow`, `autooptimiser -p -l -s` or `pano_modify --canvas/--crop`, and `nona`'s `"hdr"`
+   match is loose (the end-to-end Hugin run is the check); `<tiffio.h>` sits in the public-arraw
+   group (a `.clang-format` limitation); `"Fixtures.h"` in `SyntheticScenes.cpp` (`tests/` is not
+   an include directory); `ARRAW_REQUIRE_MERGE_TOOLS_OR_SKIP` duplicates the lensfun gate's shape.
+
+### Not findings (checked)
+
+- Includes and briefs in the new files follow CLAUDE.md (apart from the items above). Test helpers
+  are in `arraw::test`, and nothing new enters the public API.
+- `install-deps.sh` installs `hugin-tools enblend enfuse`; only the Linux job sets
+  `ARRAW_REQUIRE_MERGE_TOOLS`. The `[slow]` registration runs these tests in CI and skips them
+  without the programs.
+- The panorama level check scans the whole flat middle row, so it catches a gain mismatch of any
+  frame. The flat ends agree with matching to the darker frame (`0.5 * sceneLevel`).
+- The `pto_gen` probe uses a custom tool with the fake merge step, so it exercises the real frame
+  export and EXIF (the 200 mm `FocalLengthIn35mmFilm` written with Exiv2, as the comment explains).
+
+## B11 — Real tools, CI and docs (round 3)
+
+(Third round of the fresh review series that starts at the second "round 1" above.) Reviewed
+`git diff HEAD` plus the untracked `tests/support/SyntheticScenes.{h,cpp}` and
+`tests/test_ExternalToolsReal.cpp`, against the hook plan (B11 and "Real tools on linear data"),
+ADR 063 and the B11 step entry. The only production change is still `--contrast-edge-scale=0.3`
+in the focus-stack template, and the unit test, ADR 063 and both plans match it. There are no
+threading or lifetime concerns: the tests are single-threaded and each uses its own `TempDir`. The
+float log(1 + v) mixing is documented and tested as the user decided (2026-12-20), so it is not
+raised again.
+
+Round-2 items fixed: both readings of 0.81 (90 % for an even mix, about 81 % of the pixels under
+`--hard-mask`) are in the test comment, ADR 063 and the plan; `--gray-projector=l-star` and
+gamma-encoded frames were measured and recorded (no improvement), which settles the plan's
+condition for skipping B11b; ADR 063 no longer claims the tests confirm `-l`; the blurred-frame
+guard is `< 0.02 * sharp`; a CI step prints the versions; the plans say "CI has not run yet".
+I checked locally that the CI step's `head -n 3` contains the version line of each program
+(`enblend 4.2`, `enfuse 4.2`, `nona version 2025.0.1…`, `align_image_stack version 2025.0.1…`).
+
+### Findings, most severe first
+
+No correctness bugs, no broken promises. All remaining items are low or nits.
+
+1. **The CI comments now sit above the wrong step** (`.github/workflows/ci.yml`). The comment
+   block about `arraw-gpu-tests`, lavapipe, `ARRAW_REQUIRE_LENSFUN` and `ARRAW_REQUIRE_MERGE_TOOLS`
+   describes the `Test` step, but the new `Merge tool versions` step was put between that block and
+   `Test`. Its own two comment lines are mixed into the block. A reader sees the GPU and lensfun
+   notes as if they described the version step. Fix: move `Merge tool versions` with its own two
+   lines above the block, so the block stays directly above `Test`. Low.
+2. **Unused include.** `test_ExternalToolsReal.cpp` includes `"support/Fixtures.h"` but uses
+   nothing from it. `fixture()` is called only in `SyntheticScenes.cpp`, which includes the header
+   itself. Remove the include. Nit.
+3. **Round-2 item 3 (where the detail comes from) is still open.** The energy check is bounded
+   from 0.81 to 1.15, but it does not check that the detail is the sharp frame's. A normalised
+   correlation of the result's Laplacian with the sharp frame's (for example ≥ 0.9) in `detail`
+   would cost about 10 lines. The measurements (the blurred frames keep 0.5 %, the result is 0.85
+   to 1.03) are far from a case where this would matter, so accepting it as is is reasonable.
+   If you do accept it, say so, and it will not be raised again. Low.
+4. **Doxygen nits (CLAUDE.md).** The `ARRAW_REQUIRE_MERGE_TOOLS_OR_SKIP` comment has no `@brief`,
+   unlike every other comment in the file. `seamWidth`, `seamFrom`, `seamTo` and `seamRow` have no
+   briefs, although `linearRawPhotometric` and the `SyntheticScenes.h` constants do. Nit.
+5. **Markdown wrapping.** These new lines break the wrapping of the text around them: the README
+   line "`hugin` on Fedora), **enblend** and **enfuse**; they are optional and found in the
+   folders…" (118 characters), the hook plan's "binary only at the finest pyramid level, and
+   coarser levels still mix frames. Test: …" (125), and the B11 "Docs:" bullet, which now breaks
+   after "(CI has not run" / "yet); `desired-features.md`" / "(\"What it is not\"…". `just format`
+   does not cover Markdown. Nit (round-2 item 7, partly fixed).
+6. **Still open by choice (not raised again):** `<tiffio.h>` in the public-arraw include group (a
+   `.clang-format` category limitation, as in `test_ExternalToolRun.cpp`); `"Fixtures.h"` without
+   `support/` in `SyntheticScenes.cpp`; the `--help` checks do not cover `cpfind --multirow`,
+   `autooptimiser -p -l -s` or `pano_modify`, and the `nona` `"hdr"` match is loose; there is no
+   control for `align_image_stack -l` (the test and ADR say so); the "5 %" float section only
+   documents behaviour (its comment says so).
+
+### Not findings (checked)
+
+- The plan's twelve test cases are present. "Frames a stop apart" is a `SECTION` of the Hugin
+  case, which still runs once, and checks both the step and the level along the whole flat middle
+  row.
+- `install-deps.sh` installs `hugin-tools enblend enfuse`, and only the Linux job sets
+  `ARRAW_REQUIRE_MERGE_TOOLS`. The `|| true` on each version line covers the whole pipeline, so a
+  tool that changes its output or exits non-zero on `--help` cannot fail the job.
+- ADR 006's `tool` note agrees with `ToolCommand.cpp`: missing programs are reported by name as a
+  usage problem, and the result is placed beside the first input.
+- The built-ins are not stored in `external-tools.json`, so the template change reaches existing
+  users without a migration.
+- The new code is in `arraw::test` and adds nothing to the public API.

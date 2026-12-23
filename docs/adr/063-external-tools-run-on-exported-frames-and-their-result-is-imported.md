@@ -1,17 +1,19 @@
 # External tools run on exported frames and their result is imported
 
-Status: proposed, 2026-12-19, branch `external-tools`; **revised 2026-12-20** for the user's
-decisions of that day (frame modes, the linear round trip first, capture-exposure matching, a
-linear DNG result) and the first review round
-(`docs/reviews/claude-opus-5-5_2026-12-19_external-tools-hook-implementation.md`); the second
-round (`docs/reviews/claude-opus-5-5_2026-12-20_linear-dng-plan.md`) is resolved in
+Status: accepted, 2026-12-23 (the real-tool tests of step B11 pass locally; the workflow runs them
+on Linux with `ARRAW_REQUIRE_MERGE_TOOLS=1`, but no CI run has happened yet), branch
+`external-tools`; proposed 2026-12-19; **revised 2026-12-20** for the user's decisions of that day
+(frame modes, the linear round trip first, capture-exposure matching, a linear DNG result) and the
+first review round
+(`docs/reviews/claude-opus-5-5_2026-12-19_external-tools-hook-implementation.md`); the second round
+(`docs/reviews/claude-opus-5-5_2026-12-20_linear-dng-plan.md`) is resolved in
 [linear-dng-plan.md](../ideas/linear-dng-plan.md), "Review resolution". The plan is
 [external-tools-hook-plan.md](../ideas/external-tools-hook-plan.md), steps 1 and 4 of
-[external-tools-plan.md](../ideas/external-tools-plan.md). It is built on the export batch and
-the renderer of [ADR 062](062-exports-go-through-one-renderer-and-one-export-batch-in-the-library.md)
-and on the linear render, linear TIFF and linear DNG of
-[ADR 064](064-linear-exports-stay-in-camera-space-and-a-linear-dng-reads-back-as-a-raw.md). The
-user's answers of 2026-12-19 and 2026-12-20 are part of this decision.
+[external-tools-plan.md](../ideas/external-tools-plan.md). It is built on the export batch and the
+renderer of [ADR 062](062-exports-go-through-one-renderer-and-one-export-batch-in-the-library.md)
+and on the linear render, linear TIFF and linear DNG of [ADR
+064](064-linear-exports-stay-in-camera-space-and-a-linear-dng-reads-back-as-a-raw.md). The user's
+answers of 2026-12-19 and 2026-12-20 are part of this decision.
 
 `docs/desired-features.md` ("What it is not") says Arraw does not do panoramas, HDR merging or
 layered compositing, and the engine keeps that stance. The photographer still wants a panorama
@@ -135,7 +137,7 @@ The built-in templates (tuned in B11):
   --canvas=AUTO --crop=AUTO`, `nona -r hdr -m TIFF_m` (HDR output: float layers, and no response
   curve for float frames), `enblend --blend-colorspace=identity`.
 - Focus stack (`-stack`): `align_image_stack -l -m`, then `enfuse --blend-colorspace=identity`
-  with contrast weight only and `--hard-mask`.
+  with contrast weight only, `--contrast-edge-scale=0.3` and `--hard-mask`.
 
 Identity blend space makes 16-bit blending linear. By their help, enblend and enfuse 4.2 already
 default to it for float images and for images without an ICC profile, which Arraw's linear frames
@@ -146,9 +148,27 @@ grows with the difference between the frames (6 % halfway between 0.12 and 0.61)
 presets' default because Hugin is understood to treat it as linear and it avoids quantisation.
 `--hard-mask` does not make a blend linear, as coarser pyramid levels still mix frames.
 `nona -r hdr` keeps the values of float frames and writes float layers (measured 2026-12-20); it
-applies a response curve to 16-bit frames, so a 16-bit fallback leaves the option out. Still
-unverified are `align_image_stack -l` and contrast weighting on linear data; the real-tool tests
-check all of these, and the plan names the fallbacks.
+applies a response curve to 16-bit frames, so a 16-bit fallback leaves the option out. The real-tool
+tests (`[tools][real]`, step B11) confirm `nona -r hdr`, the identity blend space and the float
+log(1 + v) mixing above, and run both presets on synthetic frames. They check that
+`align_image_stack -l -m` keeps linear values; the values are the same with or without `-l`, so
+the test does not show what `-l` itself does.
+Contrast weighting was measured on a synthetic focus stack whose out-of-focus bands are a Gaussian
+blur of the sharp texture (sigma 2.5 pixels one band away, 5 pixels two bands away). The measure is
+the energy of the 3x3 Laplacian inside a band, relative to the same band in its sharp frame: the
+blurred frames keep about 0.5 % of it, and the result keeps 103 %, 99 % and 85 % in the top,
+middle and bottom band. Enfuse's default contrast window gives 100 %, 96 % and 82 %, and
+`--contrast-edge-scale=0.3` (in the template) adds 2 to 4 points. The test requires 0.81 of the
+sharp frame's energy: that is 90 % for an even mix (w²), and under `--hard-mask`, where energy
+follows the share of pixels taken from the sharp frame, about 81 % of the pixels. The bottom band
+is the weakest, and the cause was looked for by running the stack by hand on the exported frames
+(top, middle, bottom band: 1.030, 1.009, 0.874): with `--gray-projector=l-star` the numbers are
+the same, and on gamma-encoded frames (v^(1/2.2)) they are 1.029, 1.001 and 0.847, so linear
+data is not the cause (the image edge in the pyramid or the resampling by `align_image_stack -m`
+remain candidates). An earlier measure (98 % against 83 % of the pixels nearest to the sharp
+frame) used out-of-focus frames that only lacked the finest octaves of the texture and is not
+comparable. The tests need the programs: they skip without them, and fail on Linux CI
+(`ARRAW_REQUIRE_MERGE_TOOLS=1`).
 
 ### 5. The working folder
 

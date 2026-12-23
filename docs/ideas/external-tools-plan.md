@@ -38,7 +38,7 @@ keeps that stance: Arraw hands the frames to external tools and imports the resu
 
 ## Steps
 
-### 1. The external-tool hook
+### 1. The external-tool hook (done, 2026-12-23; CI has not run it yet)
 
 Detailed plan: [external-tools-hook-plan.md](external-tools-hook-plan.md) (steps B0 to B11, with
 B4b, B7a/B7b/B7c, B10b and the contingent B11b), after step (b)'s
@@ -76,8 +76,8 @@ Hugin's lens correction is turned off because Arraw has already applied it.
 Focus-stacking preset:
 `align_image_stack -l -m` (corrects the magnification change between frames, i.e. focus
 breathing) → `enfuse --exposure-weight=0 --saturation-weight=0 --contrast-weight=1
---blend-colorspace=identity --hard-mask`. These sketches are illustrative; the hook plan's
-"Built-in templates" are authoritative.
+--contrast-edge-scale=0.3 --blend-colorspace=identity --hard-mask`. These sketches are
+illustrative; the hook plan's "Built-in templates" are authoritative.
 
 Alternatives considered: OpenCV `cv::Stitcher` linked as a library (weaker, heavy), and
 writing our own stitcher or stacker (out of scope).
@@ -113,7 +113,7 @@ rejected as too heavy, and float TIFF or EXR with a sidecar as readable only by 
 
 Linear DNG is also an ordinary export format for a single shot.
 
-### 4. The presets on linear data
+### 4. The presets on linear data (done, 2026-12-23; CI has not run the real-tool tests yet)
 
 Folded into the hook (2026-12-20): the built-in presets are linear only from the start
 (external-tools-hook-plan.md, "Built-in templates" and "Real tools on linear data", B7b, B11,
@@ -126,9 +126,19 @@ B11b). What was planned:
   which is binary only at the finest pyramid level. **To verify:** enfuse measures contrast
   on the data it gets, and that may be less reliable on linear data than on gamma-encoded
   data. Tested on a synthetic stack on Linux CI (B11), with fallbacks named in the hook plan.
+  **Result (B11):** on a synthetic stack with Gaussian-blurred out-of-focus bands, the result
+  keeps 85 to 103 % of the sharp frame's fine detail (Laplacian energy) per band, against 0.5 % in
+  the blurred frames; the default contrast window gives 82 to 100 %, and
+  `--contrast-edge-scale=0.3` (in the template) adds 2 to 4 points. The criterion is 0.81 (90 % for
+  an even mix; about 81 % of the pixels under `--hard-mask`). On the bottom band, the weakest,
+  `--gray-projector=l-star` changes nothing (0.874 either way) and gamma-encoded frames are no
+  better (0.847), so linear data does not cause its shortfall.
 
 ## Open questions
 
 None for the proposal; the 2026-12-19 and 2026-12-20 rounds answered them. The questions the
 detailed plans raise are listed at the end of `external-tools-hook-plan.md` (all of them) and
 `linear-dng-plan.md` (its own).
+
+Open, not a blocker: why the bottom band of the focus stack keeps less detail (85 %) than the
+others (see ADR 063); it is not linear data (gamma-encoded frames and `l-star` do not help).

@@ -171,5 +171,8 @@ without touching the edits.
 
 It is not a digital asset manager. There is no catalogue, no cross-folder search, no
 keyword hierarchy, no collections — culling is per-folder triage while you edit. It does
-not do panoramas, HDR merging, or layered compositing.
+not do panoramas, HDR merging, or layered compositing itself: it hands frames, prepared well
+(lens corrected, exposure and white balance matched, linear), to external tools such as Hugin,
+`enblend` and `enfuse`, and imports their result (a linear DNG with the built-in presets) so
+you can keep developing it.
 

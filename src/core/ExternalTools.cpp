@@ -171,8 +171,8 @@ const std::vector<ExternalTool>& builtInExternalTools() {
         stack.steps = {
             step({"align_image_stack", "-l", "-m", "-a", "aligned_", "{inputs}"}),
             step({"enfuse", "--blend-colorspace=identity", "--exposure-weight=0",
-                  "--saturation-weight=0", "--contrast-weight=1", "--hard-mask", "-o", "{output}",
-                  "{files:aligned_*.tif}"}),
+                  "--saturation-weight=0", "--contrast-weight=1", "--contrast-edge-scale=0.3",
+                  "--hard-mask", "-o", "{output}", "{files:aligned_*.tif}"}),
         };
 
         std::vector<ExternalTool> result{std::move(pano), std::move(stack)};

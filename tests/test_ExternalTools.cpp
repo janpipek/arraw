@@ -269,7 +269,8 @@ TEST_CASE("The built-in presets run the planned commands", "[tools]") {
     const std::vector<Strings> stack{
         {"align_image_stack", "-l", "-m", "-a", "aligned_", "{inputs}"},
         {"enfuse", "--blend-colorspace=identity", "--exposure-weight=0", "--saturation-weight=0",
-         "--contrast-weight=1", "--hard-mask", "-o", "{output}", "{files:aligned_*.tif}"},
+         "--contrast-weight=1", "--contrast-edge-scale=0.3", "--hard-mask", "-o", "{output}",
+         "{files:aligned_*.tif}"},
     };
     for (const auto& [tool, expected] :
          {std::pair{&tools[0], &pano}, std::pair{&tools[1], &stack}}) {

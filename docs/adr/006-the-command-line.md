@@ -299,3 +299,19 @@ are dropped quietly. A source that is not a RAW fails as an input (1).
 arraw-cli export <input>... -o <dir> --format dng
 arraw-cli export <input>... -o <dir> --format tiff --encoding camera-linear --bit-depth 32
 ```
+
+## Note, 2026-12-23: `tool`
+
+`tool` runs an external program chain on frames made from the inputs and imports the result
+(ADR 063):
+
+```
+arraw-cli tool list
+arraw-cli tool show hugin-panorama
+arraw-cli tool run hugin-panorama a.arw b.arw c.arw
+```
+
+`list` and `show` print the built-in and the user's tools and where their programs were found;
+`run` hands the inputs over in the tool's frame mode (linear by default for the built-ins), runs
+the steps, and places the result beside the first input with a sidecar. A tool whose programs are
+missing fails as a usage problem naming them.
