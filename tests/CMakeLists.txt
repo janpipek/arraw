@@ -204,6 +204,7 @@ add_executable(arraw-widget-tests
         test_MainWindowView.cpp
         test_MainWindowCopy.cpp
         test_MainWindowExport.cpp
+        test_ExternalToolsDialog.cpp
         test_MainWindowExternalTools.cpp
         test_MainWindowPasteShots.cpp
         test_MainWindowCrop.cpp

@@ -2271,3 +2271,266 @@ which B8 defines and the CLI records.
   stop. Rewrap the line and drop one of the two.
 - The size is about 860 lines of production code plus 464 lines of tests, against "about 600".
   That is acceptable given the close and notice handling added in rounds 1 and 2.
+
+## B10b — App: the custom-tool dialog (round 1)
+
+Scope: the uncommitted changes (`src/app/ui/ExternalToolsDialog.{h,cpp}` new,
+`src/app/ui/MainWindow.cpp` **Manage Tools…**, `tests/test_ExternalToolsDialog.cpp`, the two
+CMake lists), checked against plan step B10b, plan-steps-2.json, ADR 063/064 and CLAUDE.md.
+
+What is fine: the dialog writes only through `ExternalToolStore`, so the lock, the Newer and
+Unreadable refusals, the built-in protection and the unknown keys of a replaced entry all come
+from B3b. Built-ins and shadowed tools are read-only and can be duplicated. A Newer or
+Unreadable file makes everything read-only and shows a notice. `validateTool` messages block
+Save, and a missing program is listed but does not block Save. The menu action catches
+`standard()` throwing, and the dialog is window-modal with `WA_DeleteOnClose`, so there is no
+lifetime issue. No threads are involved. Includes, the namespace and the briefs mostly follow
+CLAUDE.md. The size (about 550 lines with tests) matches the plan.
+
+### 1. (Medium) Saving under a name that another custom tool already has replaces that tool without asking
+
+`ExternalToolStore::save` replaces whatever entry has the same folded name. That is right for
+the store, but the dialog uses it for every Save (`ExternalToolsDialog.cpp:502-516`):
+- Add, name it "Foo" while a custom "Foo" exists, then Save: the old "Foo" is overwritten.
+  Pressing Add twice and saving "New tool" twice does the same, and so does duplicating "X"
+  twice ("X copy").
+- Renaming "A" to "B" while "B" exists: `save` overwrites B, then `remove("A")` deletes A, so two
+  tools become one. B's steps are lost and nothing says so.
+
+Fix options: (a) before saving, refuse when `catalog_` has a different entry with the same folded
+name (`originalName_` empty, or not alike) and say "a tool named B already exists"; (b) ask before
+replacing; (c) make Duplicate and Add pick a free name ("X copy 2"). (a) plus (c) is about 20
+lines. Add a test: Add plus "Foo" twice keeps one tool and shows the refusal, and renaming onto an
+existing name leaves both tools.
+
+### 2. (Medium) A rename loses the entry's unknown keys and its place in the file, and is not atomic
+
+A rename is `save(new)` then `remove(old)`. Because the new name matches no entry,
+`toolEntry(clean, nullptr)` makes a fresh entry. So the unknown keys of the renamed tool are
+dropped, even though B2 and B3b keep them on every other write. The tool also moves to the end
+of the file. The two calls take the lock separately. If `remove` fails (Busy, WriteFailed), both
+tools are left in the file, the list is not reloaded, and the error appears under an editor that
+no longer matches the file.
+Options: (a) add a store operation `rename(old, tool)` (or `save(tool, std::optional<name>
+replacing)`) that replaces the old entry in place, keeping its raw JSON, under one lock. That is
+the cleanest fix and adds a few lines to B3b's store and its test. (b) Keep two calls, but
+`reload()` after a partial failure and name the leftover. Add a test where the file's tool has an
+unknown key and is renamed in the dialog.
+
+### 3. (Medium, plausible) Return in a line edit presses **Add** and discards the edits
+
+All the buttons are `QPushButton`s in a `QDialog`, so they are auto-default. When the dialog is
+shown, `QDialog::setVisible` makes the first auto-default button after the focus widget in the
+focus chain the default. Here the list has focus first, so that button is **Add**
+(`toolAddButton`, created right after `list_`). `QLineEdit` does not take Return, so pressing it in
+Name, Result suffix or Result extension clicks Add: `startDraft` replaces the edited tool with
+"New tool", with no prompt. Not verified by running it; a widget test with
+`QTest::keyClick(name, Qt::Key_Return)` after `show()` would confirm it. Fix: call
+`setAutoDefault(false)` on Add, Duplicate and Remove, and make Save the default
+(`save_->setDefault(true)`).
+
+### 4. (Low) The proposed suffix `-<slug>` is missing, so a new tool starts invalid
+
+The plan says "suffix (proposed `-<slug>`)". A new draft has an empty suffix, which
+`validateTool` rejects (`ExternalTools.cpp:315`). Every new tool therefore opens with an error,
+and the user has to work out what a suffix should look like. Suggestion: while the suffix is
+empty or still the previous proposal, fill it from the name (lower case, runs of
+non-`[a-z0-9]` turned into `-`). A duplicate keeps the source's suffix. That is right, but say so
+in the code or the plan.
+
+### 5. (Low) Edits are discarded without asking; Remove does not confirm
+
+Selecting another row, Add, Duplicate or Close drops unsaved edits. The class brief says this
+("Selecting another tool discards unsaved edits"), but the plan does not decide it. Remove deletes
+from the file at once, with no confirmation and no undo. Options: a dirty flag with a
+Save/Discard/Cancel question on row change and close (`currentRowChanged` would need to undo the
+selection), or at least a confirmation on Remove. A user decision; list it as *(proposed)* in the
+plan if it stays as it is.
+
+### 6. (Low) The steps editor cannot hold some arguments, and changes them without saying so
+
+One argument per line, with a blank line between steps. An empty or all-blank argument (for
+example `""` passed to a program that wants one) cannot be written, and an argument with a newline
+cannot either. Opening and saving a hand-written tool that has one drops it without a word.
+Trailing spaces typed after an argument are kept (`stepsOfText` does not trim), so `enblend `
+becomes a program that is "not found", and the space is invisible. Options: show a problem when a
+line has leading or trailing white space; or note the limit in the placeholder text and in the
+docs. A test that a tool with an empty argument either round-trips or is refused would pin down
+the behaviour.
+
+### 7. (Low) Stale text in the problems label
+
+`refresh()` returns early for a read-only editor without clearing `problems_`, and `showEntry`
+sets it only for unusable, shadowed and built-in entries. When the file is Newer or Unreadable, a
+plain custom tool (and a draft from `startDraft`) therefore shows the previous tool's problems
+or reasons. Clear `problems_` in `showTool`, or in the early return of `refresh()`.
+
+### 8. (Low) Tests are weaker than the plan's names
+
+- "A new tool is saved and appears in Merge" reads the store and never opens the Merge menu.
+  `test_MainWindowExternalTools.cpp` already points the config directory at a temporary one
+  (`configDirectoryVariable`). A MainWindow test could save through the dialog, or the store,
+  then check that `fillMergeMenu` lists the tool and has `manageToolsAction`. Nothing at all
+  tests the new **Manage Tools…** action.
+- Not covered: a shadowed tool (read-only, Duplicate enabled, Remove enabled); an unusable entry
+  (reason shown, removable); a Newer or Unreadable file (notice shown, Add and Save disabled);
+  the default mode and linear depth reaching the store (`toolMode_linear` plus
+  `toolDepthCombo` 16 → `linearDepth == 16`, `defaultMode`); the depth combo disabled without
+  linear; findings 1 and 2.
+- `existingProgram()`'s comment says "the test executable itself", but it returns
+  `ARRAW_FAKE_TOOL`.
+- The floating `/// The custom-tool dialog, …` at the top of the test file documents nothing.
+  Use `//`, or put it on a declaration.
+
+### 9. (Nit) Small code points
+
+- `updateDefaultModes` uses `modes_[3]` to mean Linear. Look the mode up in `allModes`, or name
+  the index, so that reordering the array cannot break it.
+- `toQString` uses `generic_u16string`, so Windows paths in the Programs line have forward
+  slashes. `QDir::toNativeSeparators`, or `u16string()`, shows them as Windows users expect.
+- `showTool` enables Duplicate and disables Remove, and `showEntry` then sets both again. One
+  place would be clearer.
+- Unusable entries are always listed after the usable ones, whatever their order in the file.
+  That is fine, but a nameless unusable entry shows as "(unnamed) (unusable)" with Remove
+  enabled, and `remove("")` can only fail with NotFound. Disable Remove when the name is empty,
+  or say "edit the file to remove it".
+
+## B10b — App: the custom-tool dialog (round 2)
+
+Scope: the same files as round 1, plus the new `ExternalToolStore::save(tool, replacing)`,
+`ExternalToolProblem::NameTaken` and their store test, and the *(proposed)* decisions added to
+plan step B10b.
+
+Round 1, resolved: 1 (`nameTaken` blocks Save, and `freeName` proposes "X 2" and "X copy 2");
+2 (the rename is one `save(tool, replacing)` under one lock and keeps the entry's place and
+unknown keys; there are store and dialog tests); 3 (Add, Duplicate and Remove are not
+auto-default, Save is the default, and there is a test); 4 (the `-<slug>` suffix follows the name
+until the suffix is edited); 5 and 6 (written in the plan as *(proposed)*); 7 (`refresh()` clears
+the label); 9 (`linearIndex`, native separators, Remove disabled for a nameless entry). The menu
+action, the window-modal `WA_DeleteOnClose` dialog and the Merge menu that is filled on
+`aboutToShow` are fine. No threads are involved.
+
+### 1. (Medium) Opening and saving a tool that has an empty or blank argument splits its step in two
+
+The plan's note says an empty argument "cannot be written". The actual effect is worse than
+that. `textOfSteps` writes `["prog", "", "x"]` (or `" "`) as `prog\n\nx`, and `stepsOfText` reads
+a blank line as a step break. A hand-written tool `[["enfuse", "", "{inputs}"]]` therefore
+becomes two steps, `["enfuse"]` and `["{inputs}"]`. Change only its suffix and Save, and the file
+now holds a tool that runs `{inputs}` as a program. `validateTool` may or may not catch it,
+depending on the arguments. An argument that contains a newline is likewise split into several
+arguments. Nothing tells the user. Options: (a) when the tool cannot be shown faithfully
+(`stepsOfText(textOfSteps(t.steps)) != t.steps`), show it read-only with "edit the tools file
+to change this tool", and keep Duplicate; about 10 lines. (b) Show a problem and block Save
+while the text no longer round-trips the loaded steps. Add a test that opens such a tool and
+checks that it is not rewritten.
+
+### 2. (Low) After saving a name with outer spaces or in a non-NFC form, the wrong row is selected
+
+`save()` calls `reload(QString::fromStdString(tool.name))` with the name as typed, but the store
+writes `normalizedPresetName(name)`: trimmed and NFC. `reload` compares with exact `==`. So for
+" Foo " the saved "Foo" is not found and row 0 (a built-in) is selected. That looks as if the
+save went somewhere else. Fix: select by `normalizedPresetName(tool.name).value_or(tool.name)`,
+or compare with `presetNamesEqual`.
+
+### 3. (Low) Tests still miss the Merge menu, the new action and several states
+
+- "A new tool is saved and appears in Merge" still reads only `store.read()`. No test opens
+  the Merge menu or triggers `manageToolsAction`. `test_MainWindowExternalTools.cpp` already
+  points the config directory at a temporary one, so a test that saves through the store or the
+  dialog and then checks that `fillMergeMenu` lists the tool and has `manageToolsAction` is cheap.
+- Still not covered: a shadowed entry (read-only, Duplicate and Remove enabled, Remove deletes the
+  file entry and not the built-in); an unusable entry (its reason shown, removable, Duplicate
+  disabled); a Newer or Unreadable file (notice shown, editor read-only, Save disabled);
+  accepted modes, the default mode, the linear depth and the kind reaching the store; the depth
+  combo disabled without linear; a store error during Save (for example the entry removed by
+  hand, which gives NotFound) shown in the label.
+
+### 4. (Nit) Small points
+
+- When Save fails (NotFound, Busy, NewerFile), the error is shown but the list is not reloaded,
+  so a tool removed outside the dialog stays listed. Reload on NotFound and NewerFile, keeping
+  the editor's text, or at least say "reopen the dialog".
+- `refresh()` runs `findPrograms` (PATH lookups) on every keystroke. That is fine locally, but it
+  can stall on a slow network PATH. A short `QTimer` debounce would avoid that, if it ever
+  matters.
+- "a tool named X already exists" is built in English outside `tr()`, unlike the other dialog
+  text. `validateTool`'s messages are English too, so this is consistent with them, but the
+  dialog's own text should use `tr()`.
+- Duplicate copies the saved tool, not the edits shown, when a custom tool with unsaved edits is
+  selected. That follows the documented "edits are dropped" rule, but it may surprise; consider
+  `toolOfEditor()` whenever the editor is editable.
+- Briefs are missing on `Entry::tool`, `Entry::unusable`, `editable_` and `loading_`. Close is
+  connected to `accept` although it is a RejectRole button; that is harmless.
+- Size: 618 lines of production code (header plus source) and 331 lines of tests, against
+  "about 550". That is acceptable for what round 1 asked for.
+
+## B10b — App: the custom-tool dialog (round 3)
+
+Scope: the same uncommitted files as round 2 (`src/app/ui/ExternalToolsDialog.{h,cpp}`,
+`MainWindow.cpp` **Manage Tools…**, `ExternalToolStore::save(tool, replacing)` with
+`ExternalToolProblem::NameTaken`, the store and dialog tests, and the *(proposed)* decisions in
+plan step B10b), checked against the plan, plan-steps-2.json, ADR 062/063/064 and CLAUDE.md.
+
+Round 2, resolved: 1 (a tool whose steps do not round-trip is shown read-only with a reason, and
+Duplicate is disabled; a test covers an empty argument, a blank one and one with a newline, and
+checks that the file is not touched); 2 (the row is selected by the normalized name, and there is
+a test). The proposed decisions are written in the plan. `just format-check` is clean. No threads
+are involved, and the window-modal `WA_DeleteOnClose` dialog has no lifetime issue.
+
+### 1. (Medium) Remove on a "duplicate name" unusable row deletes the usable tool
+
+When the file has two entries whose names fold alike, the parser keeps the first and marks the
+second unusable with "duplicate name" (`ExternalToolsJson.cpp:442`). The dialog lists that second
+entry as "X (unusable)" and enables Remove for it. `remove()` then calls
+`store_.remove(entries_[row].tool.name)`, and `ExternalToolStore::remove` deletes the *first*
+entry whose name folds alike (`findEntry`). That is the good tool. The broken duplicate stays,
+and after the reload it is the only "X", still unusable. The same file blocks editing the good X:
+`save(tool, "X")` finds the duplicate as a rival and throws NameTaken ("a tool named 'X' already
+exists"), while the dialog's `nameTaken` ignores every name that folds like `except`, so Save is
+enabled until the click fails. Options: (a) in the dialog, disable Remove for an unusable entry
+whose name folds like an earlier entry, and say "edit the file to remove the duplicate" (a few
+lines); (b) give the store a way to remove by index or by "the unusable entry named X"
+(`remove(name, unusableOnly)`), which B3b's tests would need too; (c) in `save` with
+`replacing`, skip unusable duplicates of the replaced name in the rival check. Add a dialog test
+with a duplicated name in the file.
+
+### 2. (Low; third round) "A new tool is saved and appears in Merge" still does not look at Merge, and **Manage Tools…** is untested
+
+The test reads only `store.read()`. Nothing opens the Merge menu after a save, and nothing
+triggers `manageToolsAction`: `grep` finds no use of `manageToolsAction` or
+`ExternalToolsDialog` outside the dialog's own tests. `test_MainWindowExternalTools.cpp` already
+points the config directory at a temporary one. One test there could save a tool through the
+store, fill the Merge menu, check that the tool and `manageToolsAction` are listed, and trigger the
+action to check that an `externalToolsDialog` child opens. Still not covered either: a shadowed
+entry (read-only, Remove deletes the file entry and leaves the built-in); an unusable entry (reason
+shown, Duplicate disabled); a Newer or Unreadable file (notice, read-only editor, Save disabled);
+the accepted modes, default mode, linear depth and kind reaching the store; a store error on Save
+shown in the label.
+
+### 3. (Low) With a Newer or Unreadable file, Add and Duplicate stay enabled and open read-only drafts
+
+`startDraft` passes `fileUsable` as `editable`, so the draft cannot be edited or saved, but the
+buttons that start one look active, and the list loses its selection. Disable Add and Duplicate
+when the file is not usable. Only the notice at the top explains the state.
+
+### 4. (Nit) `stepsLost_` and its problem line can no longer be reached
+
+A lossy entry is never editable, and `refresh()` returns before the `stepsLost_` check for a
+read-only editor. Drafts come from Add (no steps), from Duplicate (disabled for a lossy tool), or
+from `toolOfEditor()`, whose steps always round-trip. So `stepsLost_`, its assignment in
+`showTool` and the extra problem are dead code. Remove them, or keep them with a comment that
+they are a safeguard.
+
+### 5. (Nit) Points carried over from round 2
+
+- When Save fails (NotFound, NameTaken, NewerFile, Busy), the error is shown but the list is not
+  reloaded, so a tool removed or renamed outside the dialog stays listed.
+- The dialog's own problem strings ("a tool named X already exists", "the steps have an empty
+  argument…") are built outside `tr()`.
+- `Entry::tool`, `Entry::unusable`, `editable_` and `loading_` have no briefs. Close, a RejectRole
+  button, is connected to `accept`.
+- `refresh()` runs `findPrograms` on every keystroke.
+- `ExternalToolProblem::NameTaken` is inserted before `NotUnreadable`, which renumbers that
+  enumerator. Nothing switches on it or stores the value (checked with grep), so this is harmless.
+- Size: 640 lines of production code (header plus source) and 372 lines of tests, against "about
+  550". Acceptable for what rounds 1 and 2 asked for.

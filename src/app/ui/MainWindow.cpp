@@ -14,6 +14,7 @@
 #include "DisplayImage.h"
 #include "ExportDialog.h"
 #include "ExternalToolRunDialog.h"
+#include "ExternalToolsDialog.h"
 #include "FilmStrip.h"
 #include "FolderResult.h"
 #include "HistogramPanel.h"
@@ -4802,7 +4803,17 @@ void MainWindow::fillMergeMenu(QMenu& menu, const QStringList& primaries) {
         action->setToolTip(QString::fromStdString(catalog->problem));
     }
     menu.addSeparator();
-    // Manage Tools… (the tool dialog) joins here.
+    QAction* manage = menu.addAction(tr("Manage Tools…"));
+    manage->setObjectName(QStringLiteral("manageToolsAction"));
+    connect(manage, &QAction::triggered, this, [this] {
+        try {
+            auto* dialog = new ExternalToolsDialog(ExternalToolStore::standard(), this);
+            dialog->setAttribute(Qt::WA_DeleteOnClose);
+            dialog->open();
+        } catch (const std::exception& error) {
+            statusLine_->showMessage(QString::fromUtf8(error.what()), 8000);
+        }
+    });
     QAction* edit = menu.addAction(tr("Edit Tools File…"));
     edit->setObjectName(QStringLiteral("editToolsFileAction"));
     connect(edit, &QAction::triggered, this, [this] {

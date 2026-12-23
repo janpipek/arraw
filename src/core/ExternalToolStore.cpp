@@ -190,7 +190,7 @@ std::optional<ExternalTool> ExternalToolStore::load(std::string_view name,
     return std::nullopt;
 }
 
-void ExternalToolStore::save(const ExternalTool& tool) {
+void ExternalToolStore::save(const ExternalTool& tool, std::string_view replacing) {
     const auto name = normalizedPresetName(tool.name);
     if (!name) {
         throw ExternalToolError(ExternalToolProblem::InvalidTool,
@@ -204,7 +204,32 @@ void ExternalToolStore::save(const ExternalTool& tool) {
     if (const auto problems = validateTool(clean); !problems.empty()) {
         throw ExternalToolError(ExternalToolProblem::InvalidTool, problems.front());
     }
+    if (!replacing.empty()) {
+        refuseBuiltIn(replacing);
+    }
     change(directory_, [&](ParsedTools& parsed) {
+        if (!replacing.empty()) {
+            ToolEntry* old = findEntry(parsed, replacing);
+            if (old == nullptr) {
+                throw ExternalToolError(ExternalToolProblem::NotFound,
+                                        "there is no tool '" + std::string(replacing) + "' in " +
+                                            file().string());
+            }
+            if (!old->tool) {
+                throw ExternalToolError(ExternalToolProblem::Unusable,
+                                        "the tool '" + old->name + "' in " + file().string() +
+                                            " cannot be used by this arraw (" + old->reason +
+                                            "), so it is not replaced; remove it first");
+            }
+            for (const ToolEntry& other : parsed.entries) {
+                if (&other != old && presetNamesEqual(other.name, *name)) {
+                    throw ExternalToolError(ExternalToolProblem::NameTaken,
+                                            "a tool named '" + other.name + "' already exists");
+                }
+            }
+            *old = toolEntry(clean, old);
+            return;
+        }
         if (ToolEntry* existing = findEntry(parsed, *name)) {
             if (!existing->tool) {
                 throw ExternalToolError(ExternalToolProblem::Unusable,

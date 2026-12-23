@@ -733,6 +733,14 @@ and not for JPEG, PNG or TIFF frames.
   - "An invalid template shows the reason and cannot be saved";
   - "Duplicating a built-in makes an editable copy";
   - "A missing program is marked".
+- Decided here, *(proposed by B10b's implementer, 2026-12-23; the user may overrule)*:
+  - tools whose steps the editor cannot write back (an empty argument, or one with a line break) are
+    shown read-only, with Duplicate disabled; they are changed in the tools file;
+  - unsaved edits are dropped without asking when the row changes, on Add, Duplicate and Close;
+  - Remove does not confirm;
+  - steps are edited one argument per line, with a blank line between steps, so an empty argument
+    or one containing a newline cannot be written (edit the file for those), and trailing spaces
+    are kept as typed.
 - Size: about 550 lines.
 
 ### B11. Real tools, CI and docs

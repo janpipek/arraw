@@ -210,6 +210,7 @@ enum class ExternalToolProblem {
     Busy,           ///< Another process is changing the file and did not finish in time.
     WriteFailed,    ///< The file or its directory could not be written; the old file stays.
     BuiltIn,        ///< The name is a built-in tool's, which cannot be changed.
+    NameTaken,      ///< A rename would take the name of another tool of the file.
     NotUnreadable,  ///< The file can be read, so it is not set aside: only an unreadable one is.
 };
 
@@ -269,9 +270,15 @@ public:
     load(std::string_view name, DiagnosticLog& log = discardedDiagnostics()) const;
 
     /// @brief Adds a tool, or replaces the one whose name folds alike, taking the new spelling.
+    ///
+    /// With `replacing` the call is a rename in one change: under the one lock, the entry whose
+    /// name folds alike to `replacing` takes the tool, keeping its position and its unknown keys.
+    /// @param tool Tool to write.
+    /// @param replacing Name of the entry to replace, or empty to add or replace by `tool.name`.
     /// @throws ExternalToolError InvalidTool, BuiltIn, Unusable, NewerFile, UnreadableFile, Busy
-    /// or WriteFailed.
-    void save(const ExternalTool& tool);
+    /// or WriteFailed; with `replacing` also NotFound (no such entry) and NameTaken (the new
+    /// name folds alike to another entry).
+    void save(const ExternalTool& tool, std::string_view replacing = {});
 
     /// @brief Removes a tool, usable or not.
     ///

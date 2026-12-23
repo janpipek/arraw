@@ -150,6 +150,38 @@ TEST_CASE("The file lists tools by folded name and keeps what it does not know",
     CHECK(problemOf([&] { store.remove("Nothing"); }) == ExternalToolProblem::NotFound);
 }
 
+TEST_CASE("Saving with replacing renames in place and keeps unknown keys", "[tools][store]") {
+    const test::TempDir dir;
+    ExternalToolStore store(dir.path());
+    spit(store.file(),
+         R"({"arraw": "external-tools", "version": 1, "tools": [
+             {"name": "Alpha", "suffix": "-a", "steps": [["p", "{output}"]]},
+             {"name": "Mine", "suffix": "-m", "steps": [["p", "{output}"]], "note": "yes"},
+             {"name": "Zulu", "suffix": "-z", "steps": [["p", "{output}"]]},
+             {"name": "Future", "kind": "teleport", "steps": [["x"]]}]})");
+    store.save(tool("Renamed", "-r"), "mine");
+    CHECK(userNames(store.read()) == std::vector<std::string>{"Alpha", "Renamed", "Zulu"});
+    const std::string text = slurp(store.file());
+    CHECK(text.find("\"note\"") != std::string::npos);
+    CHECK(text.find("\"Mine\"") == std::string::npos);
+    CHECK(text.find("\"Future\"") != std::string::npos);
+
+    // Only the case may change; the entry is not its own rival.
+    store.save(tool("RENAMED", "-r"), "Renamed");
+    CHECK(userNames(store.read()) == std::vector<std::string>{"Alpha", "RENAMED", "Zulu"});
+
+    const std::string unchanged = slurp(store.file());
+    CHECK(problemOf([&] { store.save(tool("alpha"), "Zulu"); }) == ExternalToolProblem::NameTaken);
+    CHECK(problemOf([&] { store.save(tool("X"), "Nothing"); }) == ExternalToolProblem::NotFound);
+    CHECK(problemOf([&] { store.save(tool("X"), builtInExternalTools().front().name); }) ==
+          ExternalToolProblem::BuiltIn);
+    CHECK(problemOf([&] { store.save(tool(builtInExternalTools().front().name), "Zulu"); }) ==
+          ExternalToolProblem::BuiltIn);
+    CHECK(problemOf([&] { store.save(tool("X"), "future"); }) == ExternalToolProblem::Unusable);
+    CHECK(problemOf([&] { store.save(tool(""), "Zulu"); }) == ExternalToolProblem::InvalidTool);
+    CHECK(slurp(store.file()) == unchanged);
+}
+
 TEST_CASE("A built-in cannot be saved over or removed", "[tools][store]") {
     const test::TempDir dir;
     ExternalToolStore store(dir.path());
