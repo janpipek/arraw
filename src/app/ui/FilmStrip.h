@@ -138,12 +138,22 @@ public:
         subfoldersLeaveGuard_ = std::move(guard);
     }
 
+    /// @brief Sets what fills the "Merge" submenu of the context menu.
+    ///
+    /// Called when the submenu is about to show, so that it lists the tools of the moment. The
+    /// shots are those the context menu acts on; the filler decides what choosing an item does.
+    /// Without one the menu has no submenu.
+    /// @param filler Fills the menu.
+    void setMergeMenuFiller(std::function<void(QMenu&, const QStringList&)> filler) {
+        mergeFiller_ = std::move(filler);
+    }
+
     /// @brief Sets what fills the "Export with Preset" submenu of the context menu.
     ///
     /// Called each time the submenu is about to show, with the menu to fill and the shots the
     /// context menu acts on; the filler decides what choosing an item does. Without one the
     /// context menu has no such submenu.
-    /// @param filler Fills the (emptied) menu.
+    /// @param filler Fills the menu.
     void setExportPresetMenuFiller(std::function<void(QMenu&, const QStringList&)> filler) {
         exportPresetFiller_ = std::move(filler);
     }
@@ -169,6 +179,14 @@ public:
     /// holds it, as its primary or a companion, arrives and becomes active (as with
     /// ::arraw::app::FilmStrip::setFolder's file to activate, which this replaces).
     void setActive(const std::filesystem::path& primary);
+
+    /// @brief Selects a shot now, or when it is listed, and leaves the active shot alone.
+    ///
+    /// For a file made after the folder was listed: the folder is checked again, and the shot
+    /// that holds the file becomes the only one selected, and is scrolled to, as soon as it is
+    /// listed. A new folder ends the wait.
+    /// @param primary Primary file of the shot to wait for.
+    void selectWhenListed(const std::filesystem::path& primary);
 
     /// @brief Leaves no shot active, and none selected, and none waiting to be.
     void clearActive();
@@ -563,6 +581,9 @@ private:
     std::function<bool()> subfoldersLeaveGuard_;
     std::function<void(QMenu&, const QStringList&)> exportPresetFiller_;
 
+    /// Fills the context menu's Merge submenu; empty for no submenu.
+    std::function<void(QMenu&, const QStringList&)> mergeFiller_;
+
     /// Whether Paste Settings is offered.
     bool pasteEnabled_ = false;
     QComboBox* starChoice_ = nullptr;
@@ -572,6 +593,9 @@ private:
     std::filesystem::path active_;
     /// File whose shot becomes active once the listing under way brings it.
     std::optional<std::filesystem::path> pendingActive_;
+
+    /// Shot to select when it is listed; see ::arraw::app::FilmStrip::selectWhenListed.
+    std::optional<std::filesystem::path> pendingSelect_;
     /// Whether ::arraw::app::FilmStrip::firstShotListed was sent for the listing under way.
     bool firstShotSent_ = false;
     /// Number of the listing under way, so that a queued first shot of an earlier one is dropped.

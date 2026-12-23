@@ -582,6 +582,7 @@ void FilmStrip::listFolder(const fs::path& folder, std::optional<fs::path> activ
     visibleTimer_.start();
     active_.clear();
     pendingActive_ = std::move(activate);
+    pendingSelect_.reset();
     firstShotSent_ = false;
     ++listingNumber_;
     // The new walk reports its own.
@@ -698,9 +699,13 @@ void FilmStrip::takeInsertedRows(int first, int last) {
     std::vector<fs::path> added;
     added.reserve(static_cast<std::size_t>(last - first + 1));
     std::optional<fs::path> found;
+    std::optional<fs::path> selected;
     for (int row = first; row <= last; ++row) {
         const Shot& shot = model_.shot(row);
         added.push_back(shot.primary);
+        if (pendingSelect_ && shot.primary == *pendingSelect_) {
+            selected = shot.primary;
+        }
         if (pendingActive_ && !found &&
             (shot.primary == *pendingActive_ ||
              std::ranges::find(shot.companions, *pendingActive_) != shot.companions.end())) {
@@ -716,6 +721,9 @@ void FilmStrip::takeInsertedRows(int first, int last) {
     if (found) {
         pendingActive_.reset();
         setActive(*found);
+    }
+    if (selected) {
+        selectWhenListed(*selected);
     }
     if (!firstShotSent_ && model_.isListing() && proxy_.rowCount() > 0) {
         firstShotSent_ = true;
@@ -864,6 +872,18 @@ void FilmStrip::setActive(const fs::path& primary) {
     list_->scrollTo(index, QAbstractItemView::PositionAtCenter);
     list_->viewport()->update();
     emit activeChanged();
+}
+
+void FilmStrip::selectWhenListed(const fs::path& primary) {
+    pendingSelect_.reset();
+    const QModelIndex index = model_.rowOf(primary) >= 0 ? proxyIndexOf(primary) : QModelIndex();
+    if (index.isValid()) {
+        list_->selectionModel()->select(index, QItemSelectionModel::ClearAndSelect);
+        list_->scrollTo(index, QAbstractItemView::PositionAtCenter);
+        return;
+    }
+    pendingSelect_ = primary;
+    refreshFolder();
 }
 
 void FilmStrip::clearActive() {
@@ -1272,6 +1292,12 @@ void FilmStrip::showContextMenu(const QPoint& position) {
         presets->setObjectName(QStringLiteral("filmStripExportWithPresetMenu"));
         connect(presets, &QMenu::aboutToShow, this,
                 [this, presets, primaries] { exportPresetFiller_(*presets, primaries); });
+    }
+    if (mergeFiller_) {
+        QMenu* merge = menu.addMenu(tr("Merge"));
+        merge->setObjectName(QStringLiteral("filmStripMergeMenu"));
+        connect(merge, &QMenu::aboutToShow, this,
+                [this, merge, primaries] { mergeFiller_(*merge, primaries); });
     }
     menu.addSeparator();
     addRefreshAction(menu);

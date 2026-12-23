@@ -204,6 +204,7 @@ add_executable(arraw-widget-tests
         test_MainWindowView.cpp
         test_MainWindowCopy.cpp
         test_MainWindowExport.cpp
+        test_MainWindowExternalTools.cpp
         test_MainWindowPasteShots.cpp
         test_MainWindowCrop.cpp
         test_MainWindowMasks.cpp
@@ -230,7 +231,9 @@ target_link_libraries(arraw-widget-tests PRIVATE arraw-app-ui arraw-trace Qt6::T
 # The painting session reads the process-wide brush coverage cache.
 target_include_directories(arraw-widget-tests PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
 target_compile_definitions(arraw-widget-tests
-        PRIVATE ARRAW_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+        PRIVATE ARRAW_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+                ARRAW_FAKE_TOOL="$<TARGET_FILE:arraw-fake-tool>")
+add_dependencies(arraw-widget-tests arraw-fake-tool)
 set_target_properties(arraw-widget-tests PROPERTIES AUTOMOC ON)
 arraw_deploy_qt_plugins(arraw-widget-tests)
 # The widget tests share one QSettings file and one thumbnail cache, so under

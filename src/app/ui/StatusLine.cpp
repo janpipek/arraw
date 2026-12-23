@@ -20,9 +20,15 @@ StatusLine::StatusLine(QToolButton* zoomButton, QWidget* parent) : QWidget(paren
     message_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     message_->setMinimumWidth(0);
     message_->installEventFilter(this);
+    cancel_ = new QToolButton(this);
+    cancel_->setObjectName(QStringLiteral("statusCancelButton"));
+    cancel_->setText(tr("Cancel"));
+    cancel_->setAutoRaise(true);
+    cancel_->hide();
     device_ = new QLabel(this);
     row->addWidget(pie_);
     row->addWidget(message_, 1);
+    row->addWidget(cancel_);
     row->addWidget(device_);
     row->addWidget(zoomButton);
     timer_.setSingleShot(true);

@@ -1949,3 +1949,325 @@ Includes, groups, quoting, Doxygen briefs and `arraw::app` follow CLAUDE.md. No 
 
 Verdict: ready to commit. Fix 1 (B10 note wording) and 2 (proposal wording) now, since both are
 one-line plan edits that steer B10 and the user's decision. The rest is optional.
+
+## B10 — App: Merge menu and the run dialog (round 1)
+
+Scope: uncommitted changes in `src/app/ui/{FilmStrip,MainWindow,StatusLine}.{h,cpp}`, the new
+`src/app/ui/ExternalToolRunDialog.{h,cpp}` and `tests/test_MainWindowExternalTools.cpp`, checked
+against plan step B10, the Risks and the review resolutions, and ADR 063.
+
+Checked and fine: worker callbacks reach the window only through queued `invokeMethod` with
+`this` as context. `externalToolQueue_` is declared after `runningSettings_` and everything it
+reports to, and before `photoLoader_`. A cancelled run that was waiting still reports, so
+`externalToolRuns_` does not leak entries. The reference rule (the open shot if selected, else
+the first) is right. `job.document` is always set, but `ExternalToolJob` uses it only in apply
+settings and linear, as the plan asks. Single-mode tools (every built-in) run without the dialog.
+Includes, the `arraw::app` namespace and the Doxygen briefs follow CLAUDE.md. The size is close to
+the ~600-line estimate.
+
+### 1. (Medium) Frame notices, above all "panorama frames without lens corrections", are effectively hidden
+
+`finishExternalTool` shows `result.warnings` only on success, as the tooltip of a status
+message that lasts 15 s, plus the debug log. A preflight refusal or a failure logs them but
+leaves them out of the message box. The Risks section ("Frames without lens corrections") says
+"the run dialog and the CLI list frames without lens corrections as a notice; the user turns them
+on or accepts it". The built-in panorama accepts linear only, so it never opens the dialog, and
+the user learns about the seams only after a long run, if at all.
+Options: (a) list the warnings in the success message itself, or in a non-modal notice with a
+"details" disclosure, and in the refusal and failure boxes too; (b) run `planFrames` before
+enqueueing, on the GUI thread or a quick worker pass, and show a confirm step with the notices
+when there are any, even for single-mode tools; (c) keep it as it is and change the Risks text to
+say "after the run". (a) is the smallest change; (b) is what the Risks describe.
+
+### 2. (Medium) The "stopping" state on close cannot be seen, and merges are cancelled even when the window stays open
+
+`closeEvent` cancels the runs, shows "Stopping the merge…" and calls `repaint()`. Then
+`QMainWindow::closeEvent` accepts at once, the window hides, and `~ExternalToolQueue` blocks
+later (for a frame render plus up to 2 s) with nothing on screen. The plan asks for a visible
+"stopping" state. Also, cancelling comes before the export question. If the user answers
+**Wait** there, the window stays open but the merges are already cancelled. That goes against the
+function's own rule that running jobs are dealt with "only once the window is certain to go".
+Options: (a) do what exports do: ignore the close, set a "close when idle" flag, and call
+`close()` from `finishExternalTool` once `externalToolRuns_` is empty (each cancelled run reports
+within seconds), with the cancel moved after the export question; (b) keep the current approach
+but cancel only on the paths where the close is accepted, and accept that the wait is invisible.
+No test covers closing during a run.
+
+### 3. (Low–medium) On success the result is selected, not opened: this departs from the plan
+
+The plan says "On success: `refreshFolder()`, then `setActive(result)`." The code calls
+`selectWhenListed(result)` instead and leaves the open photograph alone. The code comment gives
+the reason: opening the result at the end of a long run could raise the unsaved-edits question.
+plan-steps-2.json says "select the result", and the test name follows it, but the plan wins. The
+choice is reasonable. Ask the user, then update the plan's B10 text, or call `setActive` and
+accept the question.
+
+### 4. (Low) Debug-log entries do not follow the B8 notice contract
+
+- `ExternalToolFrameRejected` is recorded with no `subject` (the frame) and `values[0]` empty
+  instead of the reason token (the CLI writes both, `ToolCommand.cpp:384`). The notice's message is
+  `values[1]`, the detail, which is often empty, so the log line can say nothing at all.
+- A cancelled run records nothing. The CLI records `ExternalToolFailed` with `cancelled`, and
+  `Diagnostics.h` documents that.
+- `ExternalToolWorkdirKept` is never recorded. The kept folder appears only in the message box text.
+  Fix: share a small helper, or copy the CLI's records (reason token, frame subject, `cancelled`).
+
+### 5. (Low) Tests are missing or weak
+
+- "A failing tool shows the step and offers the log" stores `failedLog` but never checks it
+  (non-empty and the file exists). The "offers the log" half is untested.
+- Nothing tests that warnings and notices appear (see 1), in the UI or in the debug log.
+- "Cancel stops the run…" does not check that the working folder under `w.work` was removed
+  (finding 10 of the review resolution).
+- Unsaved edits are tested in apply settings against original only. Nothing shows that ignore
+  settings leaves them out, or that linear takes them. Linear may need a RAW fixture with capture
+  metadata; if so, say so in the test.
+- The preflight test does not check the reason text, only the file name.
+- Shadowed and unusable entries (disabled, with tooltips) and the film strip's context submenu are
+  untested. The strip's submenu shares the filler, so a test can call the filler set through
+  `setMergeMenuFiller`, or emit `aboutToShow` on `filmStripMergeMenu`.
+- The comment "The file's tools follow, by name" claims an order the test does not check.
+
+### 6. (Low) Status-line text and Cancel go out of step
+
+The merge text is set by `showMessage` with no timeout, so any other status message (an export,
+a render error) replaces it until the next progress report, while Cancel stays visible. When one
+of several runs ends, "Merged: …" or "Merge failed." replaces the remaining run's status for 8 to
+15 s, still with Cancel showing. Also, the plan's example ends the step with "…" ("running cpfind
+(2 of 7)…") but the code adds no ellipsis once a step is known. `waitForEnd` in the tests relies on
+"…" being absent, which is fragile.
+Option: a dedicated label or slot for the merge status beside Cancel, or re-show the merge status
+when the transient message expires.
+
+### 7. (Low) Edge cases in `FilmStrip::selectWhenListed`
+
+- If the result is listed but filtered out by the proxy (for example a star filter, since the new
+  DNG has no stars), the call refreshes the folder for nothing and `pendingSelect_` lingers until
+  the next `listFolder`. The same happens when the user has moved the strip to another folder
+  during the run.
+- `ClearAndSelect` throws away whatever the user selected during a long run. The current index is
+  not moved, so keyboard navigation continues from the old position.
+- `model_.rowOf(primary) >= 0 ? proxyIndexOf(primary) : QModelIndex()` repeats the check
+  `proxyIndexOf` already makes.
+
+### 8. (Nit) Prompts seam gaps
+
+`runExternalTool` still opens real `QMessageBox`es for missing programs and for exceptions
+("Cannot Merge"). A test that reaches either would block. Route them through `refused`, or add a
+member to `ExternalToolPrompts`.
+
+### 9. (Nit) Style
+
+- The new code is appended to `MainWindow.cpp` after `} // namespace arraw::app` in a second
+  `namespace arraw::app {` block, with its own anonymous namespace at the end of the file. Merge it
+  into the existing blocks.
+- `reasonOf` and `menuTextOf` use `QObject::tr`, which gives the "QObject" translation context.
+  Use `MainWindow::tr`, or `QCoreApplication::translate("MainWindow", …)`.
+- The `FilmStrip::setMergeMenuFiller` doc says "Fills the (emptied) menu", but the strip empties
+  nothing: the menu is new each time and the filler calls `clear()`. Reword.
+- The pending edit is finished before the mode dialog, so cancelling the dialog has already
+  committed it. This is harmless, but the doc of `runExternalTool` could say so.
+
+## B10 — App: Merge menu and the run dialog (round 2)
+
+Scope: the same uncommitted changes after the round-1 fixes, checked against plan step B10 (with
+its new "Decided here" bullet and the revised Risks text), plan-steps-2.json, ADR 063/064 and
+CLAUDE.md.
+
+Resolved since round 1: close now ignores the event, cancels the runs and closes from
+`finishExternalTool` once runs and exports are both done, and a test covers it (round-1 #2). Notices
+appear in the success box (through the `notices` seam), and in the refusal and failure texts, and
+the Risks text now says so (#1). Selecting the result instead of opening it is written into the plan
+as a proposed decision (#3). The debug log now matches the CLI: a reason token and a frame subject
+for `ExternalToolFrameRejected`, `cancelled` for a cancel, and `ExternalToolWorkdirKept` (#4). The
+tests now check the log file, the reason text, the empty working folder after a cancel, and the
+notices (#5, in part). The helpers sit in a local anonymous namespace inside the one `arraw::app`
+block, which matches the rest of the file. Threading is unchanged and fine: queued `invokeMethod`
+with `this` as context, and the queue is declared after everything it reports to. `job.document`
+is built as the single-photo export builds it. The core matches it by `pathKey` and uses it only in
+apply settings and linear (`openFrame`), as the plan asks.
+
+### 1. (Low–medium) The export "Wait" path never cancels merges, and a merge started while "stopping" holds the close open
+
+- `closeEvent` with exports running: if the user answers **Wait**, the code sets `closeWhenIdle_` and
+  returns without calling `cancelExternalTools()`. `finishExport` (and the scope guard in
+  `finishExternalTool`) then waits until `externalToolRuns_` is empty as well. A 30-minute panorama
+  keeps the window open after the exports end. The status line says nothing about closing, and the
+  question named only exports. The plan says "Closing the window cancels the running run first".
+- While "stopping", the window still works and Merge is still enabled. A merge started then is not
+  cancelled, and when it ends `closeIfWaiting` closes the window: the user did not ask for that
+  close after starting new work.
+- Options: (a) call `cancelExternalTools()` in the Wait branch too, so that Wait applies to exports
+  only. (b) Name the merges in the question ("Exports and merges are running"). (c) While
+  `closeWhenIdle_` is set, cancel any newly enqueued run, or disable the Merge actions (in
+  `fillMergeMenu` and at the top of `runExternalTool`). (a) plus (c) is the smallest change.
+
+### 2. (Low) The merge status can disappear while Cancel stays visible (round-1 #6, still open)
+
+`showExternalToolStatus` shows a permanent message. `StatusLine`'s timer clears the line when it
+expires and does not restore anything. Example: two runs are queued and the first ends, so
+"Merged: x" (or "Merge cancelled.") shows for 8 to 15 s, then the line goes blank. The second run's
+cpfind step can report no progress for minutes, so Cancel shows with no text beside it. Clicking it
+cancels a run the line does not name. The same happens after any timed message from elsewhere (a
+render error, "Cannot read the tools file"). Options: (a) a fallback text in `StatusLine` that
+`clearMessage` returns to, set by `showExternalToolStatus`. (b) A dedicated merge label beside
+Cancel. (c) Call `showExternalToolStatus()` again when the timer fires.
+
+### 3. (Low) Edge cases in `FilmStrip::selectWhenListed` (round-1 #7, still open)
+
+- The result is listed but hidden by the proxy (for example a star filter, since the new file has
+  no stars): `takeInsertedRows` calls `selectWhenListed`, which finds no proxy index, so it calls
+  `refreshAll()` again for nothing. `pendingSelect_` then stays set until the next `listFolder`.
+- `ClearAndSelect` drops whatever the user selected during a long run. The current index does not
+  move, so the arrow keys continue from the old position.
+- `model_.rowOf(primary) >= 0 ? proxyIndexOf(primary) : QModelIndex()` repeats a check that
+  `proxyIndexOf` already makes.
+- Option: when `model_.rowOf(primary) >= 0` but the proxy hides the row, drop the request (or
+  show a status note) instead of refreshing. Use `setCurrentIndex` with `ClearAndSelect` so that
+  keyboard navigation starts from the result.
+
+### 4. (Low) Gaps in the tests
+
+- Unsaved edits are compared only between apply settings and original. plan-steps-2.json asks for
+  "apply-settings and linear only". Nothing shows that ignore settings leaves the edits out, or
+  that linear takes them. The ignore-settings case costs one more `merge(...)` call in the existing
+  test. If linear is impossible with the 32x24 fixtures (no capture EXIF), say so in a comment.
+- The film strip's context submenu (`filmStripMergeMenu`, set through `setMergeMenuFiller`) is never
+  opened by a test. Neither are the shadowed and unusable entries and their tooltips, or the
+  "Unreadable" item.
+- The debug-log records fixed for round-1 #4 (reason token, frame subject, `cancelled`,
+  `ExternalToolWorkdirKept`) are not checked. `DebugLog` can be read in the test.
+- The comment "The file's tools follow, by name" claims an order that no test checks.
+- No test covers a second queued run ("(1 more)"), or that Cancel stops the shown (oldest) run and
+  not the other one.
+
+### 5. (Low) `tokenOf(FrameProblemReason)` is duplicated
+
+`MainWindow.cpp:4729` copies `ToolCommand.cpp:131`. These tokens form the log contract that B8
+defines. A future reason added to one copy and not the other would make the app and the CLI log
+different words. Move it into core next to `FrameProblemReason` (`ExternalToolRun.h`), as
+`tokenOf(FrameMode)` is in `ExternalTools.h`.
+
+### 6. (Nit) Prompts seam gaps (round-1 #8, still open)
+
+`runExternalTool` still opens real `QMessageBox`es for "needs X, which cannot be found" (programs
+gone between filling the menu and choosing the tool) and for exceptions ("Cannot Merge"). A test
+that reaches either blocks. Send both through `refused`, or add a member. Also, the missing-programs
+path records no `ExternalToolProgramsMissing`, which the CLI does record.
+
+### 7. (Nit) Style and docs
+
+- `reasonOf` and `menuTextOf` still use `QObject::tr`, which gives them the "QObject" translation
+  context (round-1 #9). Use `QCoreApplication::translate("MainWindow", …)`.
+- `menuTextOf` copies the ampersand escape and the "(unnamed)" fallback of `fillExportPresetMenu`'s
+  `add` lambda. A shared helper would keep the two menus the same.
+- `std::optional<ExternalToolStore> store;` in `fillMergeMenu` is used in a single statement. A
+  plain local inside the `try` is simpler.
+- In the plan's B10 text, "On success: `refreshFolder()`, then `setActive(result)`" still stands
+  above the new "Decided here" bullet that contradicts it. Change that line to point at the decision.
+  The plan's test list also lacks the two new tests ("Closing the window during a merge stops it,
+  then closes", "Notices of a run are shown").
+
+## B10 — App: Merge menu and the run dialog (round 3)
+
+Scope: the same uncommitted changes after the round-2 fixes (`src/app/ui/{FilmStrip,MainWindow,
+StatusLine}.{h,cpp}`, `src/app/ui/ExternalToolRunDialog.{h,cpp}`,
+`tests/test_MainWindowExternalTools.cpp`, the plan's B10 text), checked against plan step B10,
+plan-steps-2.json, ADR 063/064 and CLAUDE.md.
+
+Resolved since round 2: the export **Wait** answer now cancels the merges too, and
+`runExternalTool` refuses a new merge while the window is closing; the close test covers the
+refusal (round-2 #1). The plan's B10 text now points "On success" at the "Decided here" bullet,
+describes the Wait behaviour, defers **Manage Tools…** to B10b and lists the two new tests
+(round-2 #7, last bullet). Threading is unchanged and still fine: both worker callbacks reach the
+window only through queued `invokeMethod` with `this` as context, `externalToolQueue_` is declared
+after `runningSettings_`, the status line and the debug log, and before `photoLoader_`. The
+catalog `shared_ptr` captured by each menu action keeps the `ExternalTool&` passed to
+`runExternalTool` alive across the nested dialog. A single-mode tool leaves `job.mode` empty,
+and the core falls back to `tool.defaultMode` (`ExternalToolRun.cpp:913`), which is right.
+Includes, the namespace and the Doxygen briefs follow CLAUDE.md. No new correctness bug
+found. Every finding below is low severity or a leftover from an earlier round.
+
+### 1. (Low) The merge status can still disappear while Cancel stays visible (round-2 #2, open)
+
+Nothing changed here. With two runs, the first one ending shows "Merged: x" (8 or 15 s) or "Merge
+cancelled." (8 s). `StatusLine`'s timer then calls `clearMessage`, and the second run's status
+does not come back until its next progress report. A long `cpfind` step sends none, so Cancel sits
+beside an empty line and stops a run the line does not name. A timed message from anywhere else
+(a render error, "Cannot read the tools file") does the same. Options as before: (a) a fallback
+text in `StatusLine` that `clearMessage` returns to, set by `showExternalToolStatus`; (b) a merge
+label of its own beside Cancel; (c) call `showExternalToolStatus()` again when the timer fires.
+(a) is about ten lines.
+
+### 2. (Low) The run dialog says the wrong thing about original mode and offers a reference that does nothing
+
+- `descriptionOf(FrameMode::Original)` says "The result is a picture, not a RAW." The plan's
+  frame-mode table says the result is "what the tool writes, imported as it is". The typical
+  original-mode tool (an HDR merge of RAW files such as hdrmerge) writes a raw DNG. Suggest "Each
+  shot's file, unchanged; the result is what the tool writes."
+- The reference combo is shown and enabled for every mode, but the core reads `job.reference`
+  only in linear mode (the plan, the headroom, the encoding and the starting state). `{first}` and
+  the result's name both come from `frames.front()`. For a custom tool without linear, the choice
+  has no effect. Options: disable or hide the row unless the chosen mode is linear, or say in the
+  description that only linear uses it.
+
+### 3. (Low) Edge cases in `FilmStrip::selectWhenListed` (round-1 #7 / round-2 #3, open)
+
+Nothing changed here. The result can be listed but hidden by the proxy (a star or label filter,
+since the new file has neither). Then `takeInsertedRows` calls `selectWhenListed`, which calls
+`refreshFolder()` a second time for nothing, and `pendingSelect_` stays set until the next
+`listFolder`. The same happens when the result's name makes it a companion of an existing shot (for
+example `a-merged.dng` beside an earlier `a-merged.tif`): no row is inserted, so the request is never
+met. `ClearAndSelect` without `setCurrentIndex` leaves keyboard navigation at the old position.
+The `rowOf(primary) >= 0 ? proxyIndexOf(primary) : QModelIndex()` test repeats a check that
+`proxyIndexOf` already makes. Option: drop the request when `model_.rowOf(primary) >= 0` but the
+proxy hides the row, and use `setCurrentIndex(index, ClearAndSelect)`.
+
+### 4. (Low) Gaps in the tests (round-2 #4, mostly open)
+
+- Unsaved edits: plan-steps-2.json asks for apply settings and linear. The test compares apply
+  settings with original only. Nothing shows that ignore settings leaves the edit out (one more
+  `merge(FrameMode::IgnoreSettings) == savedIgnore` pair). Nothing shows that linear takes it, or
+  says why it cannot (the 32x24 fixtures may lack capture EXIF; if so, write that in a comment).
+- The new Wait branch of `closeEvent` (exports running: merges cancelled, the close waits for the
+  exports only) has no test. Neither does `finishExport`'s new `externalToolRuns_.empty()`
+  condition.
+- No test opens the film strip's `filmStripMergeMenu`, or checks the shadowed, unusable and
+  "tools file cannot be read" entries and their tooltips.
+- The debug-log records (reason token and frame subject for `ExternalToolFrameRejected`,
+  `cancelled`, `ExternalToolWorkdirKept`) are not checked.
+- No test runs a second queued merge, to show "(1 more)" and that Cancel stops the oldest run
+  only.
+- The comment "The file's tools follow, by name" still claims an order the test does not check.
+- In the reference test, the second `runExternalTool` call reuses `answer = {ApplySettings, 1}`,
+  so it runs with `c.dng` as the reference while the comment says "the first is the reference".
+  Only the proposed reference is checked, so the test passes. Reset `w.answer` so that the test
+  shows what its comment says.
+
+### 5. (Low) `tokenOf(FrameProblemReason)` is still duplicated (round-2 #5, open)
+
+`MainWindow.cpp` (anonymous namespace) and `ToolCommand.cpp:131` hold the same switch. Those
+tokens form B8's log contract. Move it into core next to `FrameProblemReason`
+(`ExternalToolRun.h`), as `tokenOf(FrameMode)` sits in `ExternalTools.h`.
+
+### 6. (Nit) Prompts seam gaps (round-1 #8 / round-2 #6, open)
+
+`runExternalTool` still opens real `QMessageBox`es for missing programs (programs gone between
+filling the menu and choosing the tool) and for exceptions ("Cannot Merge"). A test that reaches
+either one blocks. The missing-programs path still records no `ExternalToolProgramsMissing`,
+which B8 defines and the CLI records.
+
+### 7. (Nit) Style and docs
+
+- `reasonOf` and `menuTextOf` still use `QObject::tr`, which puts them in the "QObject" translation
+  context. Use `QCoreApplication::translate("MainWindow", …)`.
+- `std::optional<ExternalToolStore> store;` in `fillMergeMenu` is still used in one statement
+  only. A local inside the `try` is enough.
+- `menuTextOf` still copies the ampersand escape and the "(unnamed)" fallback of
+  `fillExportPresetMenu`.
+- In the plan, the edited line "Cancel. On success: `refreshFolder()`, then the result is selected
+  (see below). On failure: …" runs past 100 columns. "*(proposed by B10's implementer,
+  2026-12-23; the user may overrule)*:" follows "not made active." with a colon after a full
+  stop. Rewrap the line and drop one of the two.
+- The size is about 860 lines of production code plus 464 lines of tests, against "about 600".
+  That is acceptable given the close and notice handling added in rounds 1 and 2.

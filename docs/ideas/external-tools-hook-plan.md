@@ -695,11 +695,18 @@ and not for JPEG, PNG or TIFF frames.
   frames and reasons; `FramePlan::warnings` (which already include B4's notice of panorama frames
   without lens corrections) are listed as notices.
 - The status line shows "Merging 5 shots with Hugin panorama: running cpfind (2 of 7)…" with
-  Cancel. On success: `refreshFolder()`, then `setActive(result)`. On failure: a warning with the
+  Cancel. On success: `refreshFolder()`, then the result is selected (see below). On failure: a warning with the
   failed step and **Show Log**.
 - Closing the window cancels the running run first and shows a "stopping" state:
-  `ExternalToolQueue`'s destructor may wait for a frame render plus up to 2 s.
+  `ExternalToolQueue`'s destructor may wait for a frame render plus up to 2 s. Answering "Wait" on
+  the unfinished-exports question also cancels the merges (only the exports are waited for), and
+  no new merge starts while the window is closing.
 - A seam, `setExternalToolPrompts`, lets tests skip the message boxes and the dialog.
+- Decided here: the result is selected, not made active. *(proposed by B10's implementer,
+  2026-12-23; the user may overrule)*: on success the result is selected
+  (`FilmStrip::selectWhenListed`) and the open photograph stays open, so no unsaved-edits question
+  comes at the end of a long run.
+- Deferred to B10b: **Manage Tools…** (the menu has **Edit Tools File…** only until then).
 - **Tests** (`tests/test_MainWindowExternalTools.cpp`, `[app][window][tools]`):
   - "Merge lists the tools, the built-ins first";
   - "Merge is disabled for one shot, and a tool with missing programs is disabled with the reason";
@@ -708,7 +715,9 @@ and not for JPEG, PNG or TIFF frames.
   - "The open shot is the reference when it is selected, and goes with its unsaved edits";
   - "A preflight failure lists the frames";
   - "A failing tool shows the step and offers the log";
-  - "Cancel stops the run and leaves no result".
+  - "Cancel stops the run and leaves no result";
+  - "Closing the window during a merge stops it, then closes";
+  - "Notices of a run are shown".
 - Size: about 600 lines.
 
 ### B10b. App: the custom-tool dialog
@@ -805,8 +814,10 @@ does not fix it.
   35 mm one where Arraw knows it). Users can duplicate a built-in and adjust it. B11 pins a
   working default on synthetic frames only.
 - **Frames without lens corrections.** A panorama of frames whose vignetting was not corrected
-  shows seams, since the preset does no photometric optimisation. The run dialog and the CLI list
-  frames without lens corrections as a notice; the user turns them on or accepts it.
+  shows seams, since the preset does no photometric optimisation. The app lists frames without
+  lens corrections as a notice when the run ends (refused, failed or succeeded), since the
+  built-ins accept only linear and never open the run dialog; the CLI lists them as well. The
+  user turns the corrections on or accepts it.
 - **`enfuse` on linear data** and **Hugin on float data**: see "Real tools on linear data".
 - **Disk use.** Float linear frames are 12 bytes per pixel: a 30-frame panorama of 24 MP frames is
   8.6 GB, plus intermediates. The free-space check fails early; `workRoot` moves the folder.

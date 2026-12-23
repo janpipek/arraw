@@ -13,6 +13,7 @@
 #include "DevelopPanel.h"
 #include "DisplayImage.h"
 #include "ExportDialog.h"
+#include "ExternalToolRunDialog.h"
 #include "FilmStrip.h"
 #include "FolderResult.h"
 #include "HistogramPanel.h"
@@ -42,6 +43,8 @@
 #include <Edits.h>
 #include <ExportBatch.h>
 #include <ExportNaming.h>
+#include <ExternalToolRun.h>
+#include <ExternalTools.h>
 #include <ImageBuffer.h>
 #include <ImageImport.h>
 #include <LensResolution.h>
@@ -60,6 +63,7 @@
 #include <QCloseEvent>
 #include <QContextMenuEvent>
 #include <QDateTime>
+#include <QDesktopServices>
 #include <QDockWidget>
 #include <QEvent>
 #include <QFileDialog>
@@ -100,6 +104,7 @@
 #include <QTabWidget>
 #include <QToolButton>
 #include <QTreeView>
+#include <QUrl>
 #include <QVBoxLayout>
 #include <QWindowStateChangeEvent>
 
@@ -241,6 +246,24 @@ MainWindow::MainWindow(DebugLog& debugLog, QWidget* parent, PhotoLoader::Decoder
               // On the worker thread, after the job's last result, which is queued first.
               QMetaObject::invokeMethod(
                   this, [this, id] { finishExport(id); }, Qt::QueuedConnection);
+          }),
+      externalToolQueue_(
+          [this](std::uint64_t id, ExternalToolResult result) {
+              // On the worker thread, as the preview's.
+              QMetaObject::invokeMethod(
+                  this,
+                  [this, id, result = std::move(result)]() mutable {
+                      finishExternalTool(id, std::move(result));
+                  },
+                  Qt::QueuedConnection);
+          },
+          appDevicePolicy(runningSettings_, currentDeviceEnvironment()),
+          appDeviceFactory(runningSettings_),
+          [this](std::uint64_t id, const ToolProgress& progress) {
+              // On the worker thread; a report per frame or step, so no thinning.
+              QMetaObject::invokeMethod(
+                  this, [this, id, progress] { showExternalToolProgress(id, progress); },
+                  Qt::QueuedConnection);
           }),
       photoLoader_(
           ThumbnailCache(ThumbnailCache::defaultRoot()),
@@ -503,6 +526,20 @@ void MainWindow::buildMenu() {
     connect(exportPresetMenu_, &QMenu::aboutToShow, this, [this] {
         fillExportPresetMenu(*exportPresetMenu_,
                              [this](const ExportSettings& settings) { exportPhotoWith(settings); });
+    });
+
+    mergeMenu_ = fileMenu->addMenu(tr("&Merge"));
+    mergeMenu_->setObjectName("mergeMenu");
+    connect(mergeMenu_, &QMenu::aboutToShow, this, [this] {
+        QStringList primaries;
+        for (const std::filesystem::path& shot : filmStrip_->targets()) {
+            primaries << toQString(shot);
+        }
+        // The open photograph alone when the strip shows no folder around it.
+        if (primaries.isEmpty() && open_) {
+            primaries << toQString(open_->session.photo().path());
+        }
+        fillMergeMenu(*mergeMenu_, primaries);
     });
 
     fileMenu->addSeparator();
@@ -3019,6 +3056,15 @@ void MainWindow::buildStatusBar() {
     renderProgress_ = statusLine_->pie();
     renderProgress_->setPhotoOpen(false);
     deviceLabel_ = statusLine_->deviceLabel();
+    // Stops the merge the line shows, the oldest.
+    connect(statusLine_->cancelButton(), &QToolButton::clicked, this, [this] {
+        if (!externalToolRuns_.empty()) {
+            auto& [id, run] = *externalToolRuns_.begin();
+            run.cancelling = true;
+            (void)externalToolQueue_.cancel(id);
+            showExternalToolStatus();
+        }
+    });
 }
 
 void MainWindow::showDevice(const PreviewResult& result) {
@@ -3319,6 +3365,8 @@ void MainWindow::buildFilmStripDock() {
             exportShotsWith(primaries, settings);
         });
     });
+    filmStrip_->setMergeMenuFiller(
+        [this](QMenu& menu, const QStringList& primaries) { fillMergeMenu(menu, primaries); });
     connect(filmStrip_, &FilmStrip::sidecarChangedExternally, this,
             &MainWindow::sidecarChangedOnDisk);
     connect(filmStrip_, &FilmStrip::snapshotThumbnailReady, this,
@@ -3920,7 +3968,7 @@ void MainWindow::finishExport(std::uint64_t id) {
         exportTallies_.erase(tallyIt);
     }
     unfinishedExports_.erase(id);
-    if (unfinishedExports_.empty() && closeWhenIdle_) {
+    if (unfinishedExports_.empty() && externalToolRuns_.empty() && closeWhenIdle_) {
         close();
     }
 }
@@ -4022,7 +4070,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
         return;
     }
     if (unfinishedExports_.empty()) {
-        QMainWindow::closeEvent(event);
+        stopMergesThenClose(event);
         return;
     }
     QMessageBox box(QMessageBox::Question, tr("Exports Running"), tr("Exports are still running."),
@@ -4039,9 +4087,23 @@ void MainWindow::closeEvent(QCloseEvent* event) {
         // progress finishes and the rest report as cancelled. The other jobs are dropped without
         // a result. Each says it finished, which forgets it.
         (void)exportQueue_.cancelQueued();
+        stopMergesThenClose(event);
+        return;
+    }
+    // Only the exports are waited for; merges are always stopped on close.
+    cancelExternalTools();
+    closeWhenIdle_ = true;
+    event->ignore();
+}
+
+void MainWindow::stopMergesThenClose(QCloseEvent* event) {
+    if (externalToolRuns_.empty()) {
         QMainWindow::closeEvent(event);
         return;
     }
+    // The window stays, saying "stopping", until the runs have ended: the queue's destructor
+    // would wait for the tools as well, but without a word.
+    cancelExternalTools();
     closeWhenIdle_ = true;
     event->ignore();
 }
@@ -4631,6 +4693,399 @@ void MainWindow::updateEditingActions() {
     }
     updateZoomControls();
     updateSnapshotPanel();
+}
+
+namespace {
+
+/// @brief Names the programs a tool needs that were not found.
+QStringList missingProgramsOf(const std::vector<ProgramLocation>& programs) {
+    QStringList missing;
+    for (const ProgramLocation& program : programs) {
+        if (!program.found()) {
+            missing << QString::fromStdString(program.program);
+        }
+    }
+    return missing;
+}
+
+/// @brief Says why a frame cannot go to a tool, as a phrase.
+QString reasonOf(FrameProblemReason reason) {
+    switch (reason) {
+    case FrameProblemReason::SidecarUnreadable:
+        return QObject::tr("its settings file cannot be read, so its edits would be lost");
+    case FrameProblemReason::NotRaw:
+        return QObject::tr("it is not a RAW, so it has no camera space");
+    case FrameProblemReason::DifferentCamera:
+        return QObject::tr("its camera colour differs from the reference's");
+    case FrameProblemReason::MissingCapture:
+        return QObject::tr("it lacks a capture setting that the other shots record");
+    case FrameProblemReason::ExposureSpread:
+        return QObject::tr("it is too far in brightness from the darkest shot");
+    case FrameProblemReason::SizeMismatch:
+        return QObject::tr("its size differs from the reference's");
+    }
+    return {};
+}
+
+/// @brief Gives the token of the reason a frame cannot go, as the CLI logs it.
+std::string_view tokenOf(FrameProblemReason reason) {
+    switch (reason) {
+    case FrameProblemReason::SidecarUnreadable:
+        return "sidecar-unreadable";
+    case FrameProblemReason::NotRaw:
+        return "not-raw";
+    case FrameProblemReason::DifferentCamera:
+        return "different-camera";
+    case FrameProblemReason::MissingCapture:
+        return "missing-capture";
+    case FrameProblemReason::ExposureSpread:
+        return "exposure-spread";
+    case FrameProblemReason::SizeMismatch:
+        return "size-mismatch";
+    }
+    return "unknown";
+}
+
+/// @brief Escapes the ampersands of a name that goes into an action's text.
+QString menuTextOf(const std::string& name) {
+    QString text = QString::fromStdString(name);
+    text.replace(QLatin1Char('&'), QStringLiteral("&&"));
+    return text.isEmpty() ? QObject::tr("(unnamed)") : text;
+}
+
+} // namespace
+
+void MainWindow::fillMergeMenu(QMenu& menu, const QStringList& primaries) {
+    menu.clear();
+    menu.setToolTipsVisible(true);
+    auto catalog = std::make_shared<ExternalToolCatalog>();
+    std::optional<ExternalToolStore> store;
+    try {
+        store.emplace(ExternalToolStore::standard());
+        DebugDiagnostics log(debugLog_.diagnostics);
+        *catalog = store->read(log);
+    } catch (const std::exception& error) {
+        catalog->tools = builtInExternalTools();
+        statusLine_->showMessage(
+            tr("Cannot read the tools file: %1").arg(QString::fromUtf8(error.what())), 8000);
+    }
+    for (std::size_t index = 0; index < catalog->tools.size(); ++index) {
+        const ExternalTool& tool = catalog->tools[index];
+        QAction* action = menu.addAction(menuTextOf(tool.name));
+        const QStringList missing = missingProgramsOf(findPrograms(tool, catalog->searchPaths));
+        const auto needed = static_cast<qsizetype>(minimumFrames(tool.kind));
+        if (tool.shadowed) {
+            action->setEnabled(false);
+            action->setToolTip(tr("Hidden by the built-in tool of the same name."));
+        } else if (!missing.isEmpty()) {
+            action->setEnabled(false);
+            action->setToolTip(tr("Needs %1, which cannot be found.").arg(missing.join(", ")));
+        } else if (primaries.size() < needed) {
+            action->setEnabled(false);
+            action->setToolTip(
+                tr("Needs at least %n shot(s) selected.", nullptr, static_cast<int>(needed)));
+        } else {
+            connect(action, &QAction::triggered, this, [this, catalog, index, primaries] {
+                runExternalTool(catalog->tools[index], primaries, catalog->searchPaths,
+                                catalog->workRoot.value_or(std::filesystem::path{}));
+            });
+        }
+    }
+    for (const UnusableExternalTool& tool : catalog->unusable) {
+        QAction* action = menu.addAction(menuTextOf(tool.name));
+        action->setEnabled(false);
+        action->setToolTip(QString::fromStdString(tool.reason));
+    }
+    if (catalog->state == ExportPresetFileState::Unreadable) {
+        QAction* action = menu.addAction(tr("The tools file cannot be read"));
+        action->setEnabled(false);
+        action->setToolTip(QString::fromStdString(catalog->problem));
+    }
+    menu.addSeparator();
+    // Manage Tools… (the tool dialog) joins here.
+    QAction* edit = menu.addAction(tr("Edit Tools File…"));
+    edit->setObjectName(QStringLiteral("editToolsFileAction"));
+    connect(edit, &QAction::triggered, this, [this] {
+        try {
+            const std::filesystem::path file = ExternalToolStore::standard().file();
+            std::error_code ignored;
+            if (std::filesystem::exists(file, ignored)) {
+                QDesktopServices::openUrl(QUrl::fromLocalFile(toQString(file)));
+            } else {
+                statusLine_->showMessage(tr("There is no tools file yet: %1").arg(toQString(file)),
+                                         8000);
+            }
+        } catch (const std::exception& error) {
+            statusLine_->showMessage(QString::fromUtf8(error.what()), 8000);
+        }
+    });
+}
+
+void MainWindow::runExternalTool(const ExternalTool& tool, const QStringList& primaries,
+                                 const std::vector<std::filesystem::path>& searchPaths,
+                                 const std::filesystem::path& workRoot) {
+    if (closeWhenIdle_) {
+        statusLine_->showMessage(tr("The window is closing."), 8000);
+        return;
+    }
+    if (primaries.size() < static_cast<qsizetype>(minimumFrames(tool.kind))) {
+        statusLine_->showMessage(
+            tr("%1 needs at least %n shot(s).", nullptr, minimumFrames(tool.kind))
+                .arg(QString::fromStdString(tool.name)),
+            8000);
+        return;
+    }
+    try {
+        ExternalToolJob job;
+        job.tool = tool;
+        job.programs = findPrograms(tool, searchPaths);
+        if (const QStringList missing = missingProgramsOf(job.programs); !missing.isEmpty()) {
+            QMessageBox::warning(this, tr("Cannot Merge"),
+                                 tr("%1 needs %2, which cannot be found.")
+                                     .arg(QString::fromStdString(tool.name), missing.join(", ")));
+            return;
+        }
+        job.workRoot = workRoot;
+        for (const QString& primary : primaries) {
+            job.frames.emplace_back(primary.toStdU16String());
+        }
+        // The end of a pending edit may change what the shot is rendered with.
+        std::optional<std::size_t> open;
+        if (open_) {
+            developPanel_->finishPendingEdit();
+            const Photo& photo = open_->session.photo();
+            for (std::size_t i = 0; i < job.frames.size(); ++i) {
+                if (isSameFile(job.frames[i], photo.path())) {
+                    open = i;
+                    break;
+                }
+            }
+            if (open) {
+                // Its edits as they are now, saved or not; the modes that apply settings use them.
+                job.document = OpenDocument{.photo = photo,
+                                            .snapshots = {},
+                                            .savedBase = std::nullopt,
+                                            .unreadableSnapshots = 0};
+            }
+        }
+        job.reference = open.value_or(0);
+
+        QStringList names;
+        for (const std::filesystem::path& frame : job.frames) {
+            names << toQString(frame.filename());
+        }
+        if (tool.modes.size() > 1) {
+            std::optional<ExternalToolChoice> choice;
+            if (externalToolPrompts_.choose) {
+                choice = externalToolPrompts_.choose(tool, names, job.reference);
+            } else {
+                ExternalToolRunDialog dialog(tool, names, job.reference, this);
+                if (dialog.exec() == QDialog::Accepted) {
+                    choice = ExternalToolChoice{dialog.mode(), dialog.reference()};
+                }
+            }
+            if (!choice) {
+                return;
+            }
+            job.mode = choice->mode;
+            job.reference = choice->reference;
+        }
+
+        std::vector<std::filesystem::path> paths = job.frames;
+        const std::uint64_t id = externalToolQueue_.enqueue(std::move(job));
+        const auto count = static_cast<int>(primaries.size());
+        const QString name = QString::fromStdString(tool.name);
+        externalToolRuns_.emplace(
+            id,
+            ToolRunStatus{.text = count == 1 ? tr("Merging 1 shot with %1").arg(name)
+                                             : tr("Merging %1 shots with %2").arg(count).arg(name),
+                          .step = {},
+                          .frames = names,
+                          .paths = std::move(paths),
+                          .cancelling = false});
+        showExternalToolStatus();
+    } catch (const std::exception& error) {
+        QMessageBox::warning(this, tr("Cannot Merge"), QString::fromUtf8(error.what()));
+    }
+}
+
+void MainWindow::showExternalToolStatus() {
+    QToolButton* cancel = statusLine_->cancelButton();
+    if (externalToolRuns_.empty()) {
+        cancel->hide();
+        return;
+    }
+    const ToolRunStatus& first = externalToolRuns_.begin()->second;
+    QString text = first.text;
+    if (first.cancelling) {
+        text += tr(": stopping…");
+    } else if (!first.step.isEmpty()) {
+        text += QStringLiteral(": ") + first.step;
+    } else {
+        text += QStringLiteral("…");
+    }
+    if (externalToolRuns_.size() > 1) {
+        text += tr(" (%1 more)").arg(externalToolRuns_.size() - 1);
+    }
+    statusLine_->showMessage(text);
+    cancel->setEnabled(!first.cancelling);
+    cancel->show();
+}
+
+void MainWindow::showExternalToolProgress(std::uint64_t id, const ToolProgress& progress) {
+    const auto found = externalToolRuns_.find(id);
+    if (found == externalToolRuns_.end()) {
+        return;
+    }
+    const QString label = QString::fromStdString(progress.label);
+    switch (progress.phase) {
+    case ToolPhase::HandingOver:
+        found->second.step =
+            tr("preparing %1 (%2 of %3)").arg(label).arg(progress.index + 1).arg(progress.count);
+        break;
+    case ToolPhase::Running:
+        found->second.step =
+            tr("running %1 (%2 of %3)").arg(label).arg(progress.index + 1).arg(progress.count);
+        break;
+    case ToolPhase::Importing:
+        found->second.step = tr("saving %1").arg(label);
+        break;
+    }
+    showExternalToolStatus();
+}
+
+void MainWindow::cancelExternalTools() {
+    for (auto& [id, run] : externalToolRuns_) {
+        run.cancelling = true;
+        (void)externalToolQueue_.cancel(id);
+    }
+    showExternalToolStatus();
+}
+
+void MainWindow::finishExternalTool(std::uint64_t id, ExternalToolResult result) {
+    const auto found = externalToolRuns_.find(id);
+    if (found == externalToolRuns_.end()) {
+        return;
+    }
+    const QString what = found->second.text;
+    const QStringList frames = found->second.frames;
+    const std::vector<std::filesystem::path> paths = std::move(found->second.paths);
+    externalToolRuns_.erase(found);
+    showExternalToolStatus();
+    if (externalToolRuns_.empty()) {
+        statusLine_->clearMessage();
+    }
+    // The window waited for the runs to stop; once nothing else holds it, it goes.
+    const auto closeIfWaiting = qScopeGuard([this] {
+        if (closeWhenIdle_ && externalToolRuns_.empty() && unfinishedExports_.empty()) {
+            close();
+        }
+    });
+    DebugDiagnostics log(debugLog_.diagnostics);
+    QStringList notices;
+    for (const std::string& warning : result.warnings) {
+        notices << QString::fromStdString(warning);
+        log.record({.notice = Notice::ExternalToolWarning,
+                    .severity = Severity::Warning,
+                    .values = {warning}});
+    }
+    // The notices follow a refusal or a failure in the same message.
+    const QString noticeText =
+        notices.isEmpty() ? QString() : tr("\n\nNotices:\n%1").arg(notices.join(QLatin1Char('\n')));
+    if (!result.workdir.empty()) {
+        log.record({.notice = Notice::ExternalToolWorkdirKept,
+                    .severity = Severity::Info,
+                    .subject = result.workdir});
+    }
+
+    if (result.succeeded()) {
+        const QString file = toQString(result.result.filename());
+        QString text = tr("Merged: %1").arg(file);
+        if (!notices.isEmpty()) {
+            text += tr(" (%n notice(s))", nullptr, static_cast<int>(notices.size()));
+        }
+        statusLine_->showMessage(text, notices.isEmpty() ? 8000 : 15000,
+                                 notices.join(QLatin1Char('\n')));
+        // The strip selects the result once the folder lists it; the open photograph stays, so
+        // that no question about its edits comes at the end of a long run.
+        filmStrip_->selectWhenListed(result.result);
+        if (!notices.isEmpty()) {
+            const QString body =
+                tr("%1 was written.\n\nNotices:\n%2").arg(file, notices.join(QLatin1Char('\n')));
+            if (externalToolPrompts_.notices) {
+                externalToolPrompts_.notices(body);
+            } else {
+                QMessageBox::information(this, tr("Merged with Notices"), body);
+            }
+        }
+        return;
+    }
+    if (result.cancelled) {
+        Diagnostic cancelled{
+            .notice = Notice::ExternalToolFailed,
+            .severity = Severity::Error,
+            .values = {result.failedStep ? std::to_string(*result.failedStep + 1) : std::string(),
+                       std::string("cancelled")}};
+        if (!result.log.empty()) {
+            cancelled.subject = result.log;
+        }
+        log.record(cancelled);
+        statusLine_->showMessage(tr("Merge cancelled."), 8000);
+        return;
+    }
+    if (!result.problems.empty()) {
+        QStringList lines;
+        for (const FrameProblem& problem : result.problems) {
+            lines << tr("%1: %2").arg(problem.frame < static_cast<std::size_t>(frames.size())
+                                          ? frames[problem.frame]
+                                          : tr("shot %1").arg(problem.frame + 1),
+                                      reasonOf(problem.reason));
+            if (!problem.detail.empty()) {
+                lines.last() += QStringLiteral(" (%1)").arg(QString::fromStdString(problem.detail));
+            }
+            log.record({.notice = Notice::ExternalToolFrameRejected,
+                        .severity = Severity::Error,
+                        .subject = problem.frame < paths.size()
+                                       ? std::optional(paths[problem.frame])
+                                       : std::nullopt,
+                        .values = {std::string(tokenOf(problem.reason)), problem.detail}});
+        }
+        const QString text = tr("%1 was not run: some shots cannot be given to the tool.\n\n%2")
+                                 .arg(what, lines.join(QLatin1Char('\n'))) +
+                             noticeText;
+        statusLine_->showMessage(tr("Merge refused."), 8000);
+        if (externalToolPrompts_.refused) {
+            externalToolPrompts_.refused(text);
+        } else {
+            QMessageBox::warning(this, tr("Cannot Merge"), text);
+        }
+        return;
+    }
+    QString text = tr("%1 failed.\n\n%2").arg(what, QString::fromStdString(result.error));
+    if (!result.workdir.empty()) {
+        text += tr("\n\nThe working folder was kept: %1").arg(toQString(result.workdir));
+    }
+    text += noticeText;
+    log.record(
+        {.notice = Notice::ExternalToolFailed,
+         .severity = Severity::Error,
+         .subject = result.log.empty() ? std::nullopt : std::optional(result.log),
+         .values = {result.failedStep ? std::to_string(*result.failedStep + 1) : std::string(),
+                    result.error}});
+    statusLine_->showMessage(tr("Merge failed."), 8000);
+    if (externalToolPrompts_.failed) {
+        externalToolPrompts_.failed(text, result.log);
+        return;
+    }
+    QMessageBox box(QMessageBox::Warning, tr("Merge Failed"), text, QMessageBox::Ok, this);
+    QPushButton* showLog = nullptr;
+    if (!result.log.empty()) {
+        showLog = box.addButton(tr("Show Log"), QMessageBox::ActionRole);
+    }
+    box.exec();
+    if (showLog != nullptr && box.clickedButton() == showLog) {
+        QDesktopServices::openUrl(QUrl::fromLocalFile(toQString(result.log)));
+    }
 }
 
 } // namespace arraw::app

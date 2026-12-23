@@ -700,6 +700,8 @@ add_library(arraw-app-ui STATIC
         src/app/ui/DevelopPanel.h
         src/app/ui/ExportDialog.cpp
         src/app/ui/ExportDialog.h
+        src/app/ui/ExternalToolRunDialog.cpp
+        src/app/ui/ExternalToolRunDialog.h
         src/app/ui/HistogramPanel.cpp
         src/app/ui/HistogramPanel.h
         src/app/ui/HistogramView.cpp
