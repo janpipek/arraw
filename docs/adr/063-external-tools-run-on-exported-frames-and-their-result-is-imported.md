@@ -1,6 +1,6 @@
 # External tools run on exported frames and their result is imported
 
-Status: accepted, 2026-12-23 (the real-tool tests of step B11 pass locally; the workflow runs them
+Status: accepted by the user, 2026-12-23 (the real-tool tests of step B11 pass locally; the workflow runs them
 on Linux with `ARRAW_REQUIRE_MERGE_TOOLS=1`, but no CI run has happened yet), branch
 `external-tools`; proposed 2026-12-19; **revised 2026-12-20** for the user's decisions of that day
 (frame modes, the linear round trip first, capture-exposure matching, a linear DNG result) and the

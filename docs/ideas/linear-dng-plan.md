@@ -1,6 +1,6 @@
 # Linear camera-space export and linear DNG (external tools steps 2 and 3) — plan
 
-Status: proposed, 2026-12-20, branch `external-tools`; review findings of the same day resolved
+Status: implemented (L1 to L7, D0 to D3; D4 parked), accepted by the user 2026-12-23; proposed 2026-12-20, branch `external-tools`; review findings of the same day resolved
 (section "Review resolution"). This is the detailed plan of steps 2 and 3 of
 [external-tools-plan.md](external-tools-plan.md). It is built on the shared export layer of
 [export-batch-plan.md](export-batch-plan.md) (A1 to A14, done, ADR 062). **Order (user,

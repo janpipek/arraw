@@ -1,6 +1,6 @@
 # Exports go through one renderer and one export batch in the library
 
-Status: accepted with amendments, 2026-12-19 (revised the same day after the review
+Status: accepted by the user, 2026-12-23; accepted with amendments, 2026-12-19 (revised the same day after the review
 (`docs/reviews/claude-opus-5-5_2026-12-19_export-batch-plan.md`) and amended by the user's
 answers to the plan's open questions). The plan is
 [export-batch-plan.md](../ideas/export-batch-plan.md) (roadmap step (b)). The external-tool hook

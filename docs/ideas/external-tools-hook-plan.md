@@ -1,6 +1,6 @@
 # The external-tool hook (external tools steps 1 and 4) — plan
 
-Status: proposed, 2026-12-19, branch `external-tools`; **revised 2026-12-20** after the user's
+Status: implemented (B0 to B11; B11b not needed), accepted by the user 2026-12-23; proposed 2026-12-19, branch `external-tools`; **revised 2026-12-20** after the user's
 decisions of that day (frame modes, the linear round trip first, capture-exposure matching, a
 linear DNG result) and the B0 review of ADR 063
 (`docs/reviews/claude-opus-5-5_2026-12-19_external-tools-hook-implementation.md`, "Review
