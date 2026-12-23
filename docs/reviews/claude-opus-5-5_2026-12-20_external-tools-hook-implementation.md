@@ -3068,3 +3068,27 @@ No correctness bugs, no broken promises. All remaining items are low or nits.
 - The built-ins are not stored in `external-tools.json`, so the template change reaches existing
   users without a migration.
 - The new code is in `arraw::test` and adds nothing to the public API.
+
+## B11b — Masks from a perceptual projection (contingent) (round 1)
+
+No findings: there is nothing to review. `git diff HEAD` is empty and there are no untracked
+files; HEAD is still 33e8521 (B11).
+
+That is what the plans call for. B11b runs only if B11 shows that `enfuse` ranks contrast badly
+on linear data and `--gray-projector=l-star` does not fix it (external-tools-hook-plan.md, B11b).
+B11's measurements, recorded in the plan ("B11 ..." table, lines ~280-297), rule that out:
+- `l-star` gives the same energies as the template (1.030 / 1.009 / 0.874).
+- Gamma-encoded frames do worse on the bottom band (0.847).
+- The plan says "B11b (masks from a perceptual projection) is not needed". The bottom band clears
+  the 0.81 criterion by about 4 points.
+
+`tests/test_ExternalToolsReal.cpp` (around line 614) already checks `kept >= 0.81 * sharp` and its
+comment explains why neither fallback is used, so the reason for skipping is pinned by a test.
+Nothing in `src/`, `include/` or `tests/` adds `{inputs:perceptual}`, `--save-masks` or
+`--load-masks`, so the step was not started by mistake.
+
+Optional, not a defect: the step-order table (row 29) still lists B11b as "only if B11 needs it".
+A short "skipped: B11 showed it is not needed" there and in the "Files touched" table would make
+its status clear without reading the B11 section. Docs only.
+
+Verdict: skipping B11b is correct and nothing needs fixing.
