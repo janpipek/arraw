@@ -175,6 +175,7 @@ GpuPointwiseBlock packPointwise(const PointwisePlan& plan, ImageSize source, Poi
     block.rollsHighlights = rolls ? 1U : 0U;
     block.shoulderKnee = rolls ? plan.shoulderKnee : 0.0F;
     block.clipBandLow = plan.clipBandLow;
+    block.clipTarget = plan.clipTarget == ClipTarget::LargestChannel ? 1U : 0U;
     const ColorAdjustmentPlan& colour = plan.colorAdjustments;
     block.convertsToGrayscale = colour.convertsToGrayscale ? 1U : 0U;
     block.saturation = colour.chroma.saturation;

@@ -4,13 +4,10 @@
 #include "Command.h"
 #include "DeviceChoice.h"
 #include "ExportPresetCommand.h"
-#include "GpuContext.h"
-#include "GpuDevelop.h"
+#include "GpuRenderDevice.h"
 #include "LensOptions.h"
-#include "ProcessingPlan.h"
 #include "SettingCodec.h"
 #include "ShotInputs.h"
-#include "SidecarWatch.h"
 #include "StreamDiagnostics.h"
 #include "TerminalStyle.h"
 #include "TimingTrace.h"
@@ -22,15 +19,18 @@
 #include <Diagnostics.h>
 #include <Edits.h>
 #include <EffectsSettings.h>
+#include <ExportBatch.h>
+#include <ExportNaming.h>
 #include <ExportPresets.h>
 #include <ExportSettings.h>
 #include <ImageExport.h>
-#include <ImageImport.h>
 #include <LensResolution.h>
 #include <MarksFilter.h>
 #include <NegativeSettings.h>
 #include <NoiseReductionSettings.h>
 #include <Photo.h>
+#include <RenderDevice.h>
+#include <Renderer.h>
 #include <SettingDescriptors.h>
 #include <ShortestDecimal.h>
 #include <Snapshots.h>
@@ -49,11 +49,9 @@
 #include <exception>
 #include <filesystem>
 #include <limits>
-#include <map>
 #include <memory>
 #include <optional>
 #include <ostream>
-#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -85,55 +83,9 @@ bool cli::isRangedFloatSetting(const FieldDescriptor& descriptor) {
 
 namespace {
 
-/// @brief Gives the key a path is compared by: canonical where it can be, else lexically normal.
-std::filesystem::path pathKey(const std::filesystem::path& path) {
-    std::error_code error;
-    std::filesystem::path key = std::filesystem::weakly_canonical(path, error);
-    return error ? path.lexically_normal() : key;
-}
-
-/// @brief Finds the file among some that a path names.
-///
-/// By key first; then, when the path exists, by asking the file system, which
-/// also sees a name that differs only in case on a case-insensitive one, or a
-/// hard link. A batch is small, so the second pass's cost does not matter.
-/// @param path Path to look for.
-/// @param files The files, by ::pathKey, each with the path to report.
-/// @return The reported path of the file @p path names, or nothing.
-std::optional<std::filesystem::path>
-sameFileIn(const std::filesystem::path& path,
-           const std::map<std::filesystem::path, std::filesystem::path>& files) {
-    if (const auto found = files.find(pathKey(path)); found != files.end()) {
-        return found->second;
-    }
-    std::error_code error;
-    if (!std::filesystem::exists(path, error)) {
-        return std::nullopt;
-    }
-    for (const auto& [key, reported] : files) {
-        if (isSameFile(path, key)) {
-            return reported;
-        }
-    }
-    return std::nullopt;
-}
-
 using cli::CropEdit;
 using cli::GeometryEdits;
 using cli::SettingEdit;
-
-/// @brief File extension a format is written with.
-std::string_view extensionFor(ImageFileFormat format) {
-    switch (format) {
-    case ImageFileFormat::Png:
-        return ".png";
-    case ImageFileFormat::Jpeg:
-        return ".jpg";
-    case ImageFileFormat::Tiff:
-        return ".tif";
-    }
-    return ".bin";
-}
 
 /// @brief Finds the row of the settings table a key names.
 /// @throws std::logic_error if no row has the key, which is a misspelling in this file.
@@ -174,7 +126,7 @@ std::uint32_t parseSide(std::string_view text, std::string_view spec) {
 }
 
 /// @brief Everything the command needs, once its arguments are understood.
-struct ExportRequest {
+struct ExportArguments {
     std::vector<std::filesystem::path> inputs;
     /// @brief Which photographs are wanted by their marks; inactive wants all.
     MarksFilter filter;
@@ -195,9 +147,8 @@ struct ExportRequest {
     MetadataSelection metadata;
     /// @brief Size and filter of every render, built once for both devices.
     RenderRequest render;
-    cli::DeviceChoice device;
-    GpuBackend backend = defaultGpuBackend();
-    bool allowSoftware = false;
+    /// @brief What `--device`, `--gpu-backend` and `--allow-software` said.
+    cli::DeviceOptions devices;
     bool overwrite = false;
     bool quiet = false;
     cli::LogFormat logFormat = cli::LogFormat::Text;
@@ -746,6 +697,16 @@ void configure(QCommandLineParser& parser) {
         "four built-in ones come with arraw): its format, colour, size, quality, sharpening and\n"
         "metadata. Any of --format, --encoding, --bit-depth, --quality, --sharpen, --resize,\n"
         "--allow-upscale, --no-allow-upscale and --metadata given too replaces that one value.\n"
+        "--encoding camera-linear writes a RAW's camera RGB, linear, with white balance and\n"
+        "exposure applied and no colour matrix or tone, as a TIFF (16 bits, or 32-bit float with\n"
+        "--bit-depth 32, which keeps values above 1) for tools that merge or stack frames.\n"
+        "--format dng writes a 16-bit linear DNG that stores the camera values with the as-shot\n"
+        "neutral, so a RAW reader develops it again. Neither is sharpened or colour-managed,\n"
+        "and a JPEG or other non-RAW input fails its file. A preset that is linear and a\n"
+        "--format jpeg or png, or an --encoding other than camera-linear, writes a developed\n"
+        "image instead. --bit-depth 8 or --sharpen with a linear export is a usage error.\n"
+        "With a DNG preset or --format dng, an --encoding other than camera-linear is a usage\n"
+        "error; a DNG preset with --format tiff writes a camera-linear 16-bit TIFF.\n"
         "Camera orientation is honoured. Rotation, flips and cropping are applied\n"
         "after colour and tone; crops always stay inside valid image content.\n"
         "Geometry flags set the rotation, straighten and flips as the Develop panel does:\n"
@@ -772,13 +733,21 @@ void configure(QCommandLineParser& parser) {
                       "its values. See `arraw-cli export-preset list`.",
                       "name"});
     cli::addConfigDirOption(parser);
-    parser.addOption({"format", "png, jpeg, or tiff. Default: the preset's, or jpeg.", "name"});
+    parser.addOption(
+        {"format",
+         "png, jpeg, tiff, or dng (always camera-linear). Default: the preset's, or jpeg.",
+         "name"});
     parser.addOption({"quality", "JPEG quality, 0-100. Default: the preset's, or 90.", "value"});
     parser.addOption(
         {"sharpen", "Output sharpening, 0-100. Default: the preset's, or 0 (off).", "amount"});
-    parser.addOption({"bit-depth", "8 or 16. Default: the preset's, or 8.", "value"});
+    parser.addOption({"bit-depth",
+                      "8 or 16; 32 (float) for a camera-linear TIFF. Default: the preset's, or 8.",
+                      "value"});
     parser.addOption(
-        {"encoding", "srgb, display-p3, or adobe-rgb. Default: the preset's, or srgb.", "name"});
+        {"encoding",
+         "srgb, display-p3, adobe-rgb, or camera-linear (camera RGB, linear: TIFF or DNG "
+         "of a RAW). Default: the preset's, or srgb.",
+         "name"});
     for (const FieldDescriptor& descriptor : developSettingDescriptors) {
         if (!isNumericOption(descriptor)) {
             continue;
@@ -850,20 +819,7 @@ void configure(QCommandLineParser& parser) {
                       "little ringing at hard edges; bilinear is softer and never rings. "
                       "Default: lanczos.",
                       "name"});
-    parser.addOption({"device",
-                      "auto, cpu, gpu, or gpuN. Auto uses the GPU when it can and says so when "
-                      "it cannot; gpu never falls back; gpuN is gpu on the backend's N-th "
-                      "adapter, counting from 0. With --gpu-backend opengl, auto is gpu. On "
-                      "Windows auto is the CPU for now, until Direct3D has been validated; "
-                      "pass gpu to use it. Default: auto.",
-                      "name"});
-    parser.addOption({"gpu-backend",
-                      "vulkan, opengl, d3d11, d3d12, or metal. Default: " +
-                          QString::fromUtf8(gpuBackendName(defaultGpuBackend()).data()) +
-                          ". Only opengl, on Linux, uses the platform QT_QPA_PLATFORM names "
-                          "(xcb or wayland); the others need no display.",
-                      "name"});
-    parser.addOption({"allow-software", "Accept a software rasteriser, such as llvmpipe or WARP."});
+    cli::addDeviceOptions(parser);
     parser.addOption({"no-sidecar",
                       "Ignore each photograph's .xmp sidecar: develop it from the defaults and "
                       "the flags alone. Without it, the flags are applied on top of the sidecar's "
@@ -895,21 +851,21 @@ void configure(QCommandLineParser& parser) {
                                  "export <input>...");
 }
 
-/// @brief Turns the parsed arguments into an ::ExportRequest.
+/// @brief Turns the parsed arguments into an ::ExportArguments.
 ///
 /// Only the values arraw itself must interpret are checked here -- a format
 /// name has to become an enumerator, so an unknown one cannot be passed on.
 /// Ranges are left to ::arraw::exportImage, which already rejects them and is
 /// the single place that knows what it accepts.
-/// @return The request, or `std::nullopt` after reporting the problem.
-std::optional<ExportRequest> buildRequest(const QCommandLineParser& parser, std::ostream& err,
-                                          int& code) {
-    ExportRequest request;
+/// @return The arguments, or `std::nullopt` after reporting the problem.
+std::optional<ExportArguments> buildArguments(const QCommandLineParser& parser, std::ostream& err,
+                                              int& code) {
+    ExportArguments arguments;
 
     for (const QString& input : parser.positionalArguments()) {
-        request.inputs.emplace_back(input.toStdU16String());
+        arguments.inputs.emplace_back(input.toStdU16String());
     }
-    if (request.inputs.empty()) {
+    if (arguments.inputs.empty()) {
         code = usageError(err, "no input files given");
         return std::nullopt;
     }
@@ -918,9 +874,9 @@ std::optional<ExportRequest> buildRequest(const QCommandLineParser& parser, std:
         return std::nullopt;
     }
 
-    request.outputDirectory = parser.value("output").toStdU16String();
-    if (!std::filesystem::is_directory(request.outputDirectory)) {
-        code = usageError(err, "not a directory: " + request.outputDirectory.string() +
+    arguments.outputDirectory = parser.value("output").toStdU16String();
+    if (!std::filesystem::is_directory(arguments.outputDirectory)) {
+        code = usageError(err, "not a directory: " + arguments.outputDirectory.string() +
                                    "\n       arraw-cli writes into an existing directory and "
                                    "does not create one");
         return std::nullopt;
@@ -930,81 +886,131 @@ std::optional<ExportRequest> buildRequest(const QCommandLineParser& parser, std:
     if (!logFormat) {
         return std::nullopt;
     }
-    request.logFormat = *logFormat;
-    request.quiet = parser.isSet("quiet");
+    arguments.logFormat = *logFormat;
+    arguments.quiet = parser.isSet("quiet");
 
-    // The order is: defaults, then the preset, then each flag that was given.
+    // The order is: defaults, then the preset, then each flag that was given; the settings are
+    // made canonical and checked as a whole before anything is taken from them.
+    ExportSettings settings;
     if (parser.isSet("export-preset")) {
         const auto store = cli::openExportPresets(parser, "export", err, code);
         if (!store) {
             return std::nullopt;
         }
-        cli::StreamDiagnostics log(err, request.logFormat, request.quiet);
+        cli::StreamDiagnostics log(err, arguments.logFormat, arguments.quiet);
         const auto preset = cli::findExportPreset(
             *store, parser.value("export-preset").toStdString(), log, "export", err, code);
         if (!preset) {
             return std::nullopt;
         }
-        request.format = preset->settings.format;
-        request.options = optionsOf(preset->settings);
-        request.render = requestOf(preset->settings);
-        request.metadata = selectionOf(preset->settings);
+        settings = preset->settings;
     }
 
     if (parser.isSet("format")) {
-        const auto name = parser.value("format").toLower();
-        if (name == "png") {
-            request.format = ImageFileFormat::Png;
-        } else if (name == "jpeg" || name == "jpg") {
-            request.format = ImageFileFormat::Jpeg;
-        } else if (name == "tiff" || name == "tif") {
-            request.format = ImageFileFormat::Tiff;
-        } else {
-            code = usageError(err, "unknown format '" + name.toStdString() +
-                                       "'; expected png, jpeg, or tiff");
+        const auto name = parser.value("format").toLower().toStdString();
+        const auto format = parseImageFileFormat(name);
+        if (!format) {
+            code =
+                usageError(err, "unknown format '" + name + "'; expected png, jpeg, tiff, or dng");
             return std::nullopt;
         }
+        settings.format = *format;
     }
-    request.options.format = request.format;
 
     if (parser.isSet("encoding")) {
-        const auto name = parser.value("encoding").toLower();
-        if (name == "srgb") {
-            request.options.encoding = NamedEncoding::Srgb;
-        } else if (name == "display-p3") {
-            request.options.encoding = NamedEncoding::DisplayP3;
-        } else if (name == "adobe-rgb") {
-            request.options.encoding = NamedEncoding::AdobeRgb;
+        const auto name = parser.value("encoding").toLower().toStdString();
+        if (isCameraLinearToken(name)) {
+            settings.linear = true;
+        } else if (const auto encoding = parseOutputEncoding(name)) {
+            settings.linear = false;
+            settings.encoding = *encoding;
         } else {
-            code = usageError(err, "unknown encoding '" + name.toStdString() +
-                                       "'; expected srgb, display-p3, or adobe-rgb");
+            code = usageError(err, "unknown encoding '" + name +
+                                       "'; expected srgb, display-p3, adobe-rgb, or camera-linear");
             return std::nullopt;
         }
     }
 
-    if (!readInteger(parser, "quality", request.options.quality) ||
-        !readInteger(parser, "bit-depth", request.options.bitDepth) ||
-        !readInteger(parser, "sharpen", request.options.sharpening)) {
+    int bitDepth = 0;
+    if (!readInteger(parser, "quality", settings.quality) ||
+        !readInteger(parser, "bit-depth", bitDepth) ||
+        !readInteger(parser, "sharpen", settings.sharpening)) {
         code = usageError(err, "--quality, --bit-depth and --sharpen take whole numbers");
         return std::nullopt;
     }
-    if (request.options.sharpening < 0 || request.options.sharpening > 100) {
+    if (parser.isSet("quality") && (settings.quality < 0 || settings.quality > 100)) {
+        code = usageError(err, "--quality must be between 0 and 100");
+        return std::nullopt;
+    }
+    if (settings.sharpening < 0 || settings.sharpening > 100) {
         code = usageError(err, "--sharpen must be between 0 and 100");
         return std::nullopt;
     }
-    // JPEG has 8 bits only: a preset's 16 (or a 16-bit preset's format changed to JPEG) is not an
-    // error, while --bit-depth 16 with JPEG still is.
-    if (request.format == ImageFileFormat::Jpeg && !parser.isSet("bit-depth")) {
-        request.options.bitDepth = 8;
-    }
 
-    if (!readEdits(parser, request.edits, err, code)) {
+    // What the flags and the preset ask for together must make sense before it is made canonical,
+    // which would quietly drop what a flag named: a preset's own leftovers (16 bits under
+    // --format jpeg, a linear TIFF under --format png) are dropped, a flag's are an error.
+    const bool tiff = settings.format == ImageFileFormat::Tiff;
+    const bool dng = settings.format == ImageFileFormat::Dng;
+    if (parser.isSet("encoding")) {
+        if (settings.linear && !tiff && !dng) {
+            code = usageError(err, "--encoding camera-linear needs --format tiff or dng");
+            return std::nullopt;
+        }
+        if (!settings.linear && dng) {
+            code = usageError(err, "a DNG is always camera-linear; --encoding takes "
+                                   "camera-linear (or none) with --format dng");
+            return std::nullopt;
+        }
+    }
+    const bool linear = dng || (settings.linear && tiff);
+    if (parser.isSet("bit-depth")) {
+        if (bitDepth != 8 && bitDepth != 16 && bitDepth != 32) {
+            code = usageError(err, "--bit-depth takes 8, 16, or 32");
+            return std::nullopt;
+        }
+        if (bitDepth == 32 && (!linear || dng)) {
+            code = usageError(err, "--bit-depth 32 (float) needs --encoding camera-linear and "
+                                   "--format tiff");
+            return std::nullopt;
+        }
+        if (bitDepth == 16 && settings.format == ImageFileFormat::Jpeg) {
+            code = usageError(err, "--bit-depth 16 is not possible with --format jpeg, which "
+                                   "has 8 bits");
+            return std::nullopt;
+        }
+        if (bitDepth == 8 && linear) {
+            code = usageError(err, "a camera-linear export has 16 bits, or 32 as a TIFF; "
+                                   "--bit-depth 8 does not apply");
+            return std::nullopt;
+        }
+        settings.sixteenBit = bitDepth != 8;
+        settings.floatSamples = bitDepth == 32;
+    }
+    if (parser.isSet("sharpen") && settings.sharpening > 0 && linear) {
+        code = usageError(err, "a camera-linear export is not sharpened; --sharpen does not "
+                               "apply");
+        return std::nullopt;
+    }
+    try {
+        settings = canonical(settings);
+        validate(settings);
+    } catch (const std::invalid_argument& problem) {
+        code = usageError(err, problem.what());
+        return std::nullopt;
+    }
+    arguments.format = settings.format;
+    arguments.options = optionsOf(settings);
+    arguments.render = requestOf(settings);
+    arguments.metadata = selectionOf(settings);
+
+    if (!readEdits(parser, arguments.edits, err, code)) {
         return std::nullopt;
     }
     if (parser.isSet("demosaic")) {
         const std::string token = parser.value("demosaic").toStdString();
-        request.demosaic = parseDemosaic(token);
-        if (!request.demosaic) {
+        arguments.demosaic = parseDemosaic(token);
+        if (!arguments.demosaic) {
             std::string names;
             for (const std::string_view known : demosaicTokens) {
                 names += (names.empty() ? "" : ", ") + std::string(known);
@@ -1015,14 +1021,14 @@ std::optional<ExportRequest> buildRequest(const QCommandLineParser& parser, std:
     }
 
     if (const auto lens = cli::readLensOptions(parser, true, "export", err, code)) {
-        request.lens = *lens;
+        arguments.lens = *lens;
     } else {
         return std::nullopt;
     }
 
     if (parser.isSet("resize")) {
         try {
-            request.render.size = cli::parseResize(parser.value("resize").toStdString());
+            arguments.render.size = cli::parseResize(parser.value("resize").toStdString());
         } catch (const std::invalid_argument& problem) {
             code = usageError(err, problem.what());
             return std::nullopt;
@@ -1033,7 +1039,8 @@ std::optional<ExportRequest> buildRequest(const QCommandLineParser& parser, std:
         return std::nullopt;
     }
     if (parser.isSet("allow-upscale") || parser.isSet("no-allow-upscale")) {
-        request.render.upscale = parser.isSet("allow-upscale") ? Upscale::Allowed : Upscale::Never;
+        arguments.render.upscale =
+            parser.isSet("allow-upscale") ? Upscale::Allowed : Upscale::Never;
     }
     if (parser.isSet("resize-filter")) {
         const auto filter =
@@ -1044,56 +1051,23 @@ std::optional<ExportRequest> buildRequest(const QCommandLineParser& parser, std:
                                        "'; expected lanczos or bilinear");
             return std::nullopt;
         }
-        request.render.filter = *filter;
+        arguments.render.filter = *filter;
     }
-    if (!request.render.size) {
+    if (!arguments.render.size) {
         for (const char* option : {"allow-upscale", "no-allow-upscale", "resize-filter"}) {
             if (parser.isSet(option)) {
-                request.ignoredResizeOptions.push_back(std::string("--") + option);
+                arguments.ignoredResizeOptions.push_back(std::string("--") + option);
             }
         }
     }
 
-    if (parser.isSet("device")) {
-        const auto device = cli::parseDeviceChoice(parser.value("device").toStdString());
-        if (!device) {
-            code = usageError(err, "unknown device '" + parser.value("device").toStdString() +
-                                       "'; expected " + cli::deviceChoices());
-            return std::nullopt;
-        }
-        request.device = *device;
-    }
-    if (parser.isSet("gpu-backend")) {
-        const auto name = parser.value("gpu-backend").toLower().toStdString();
-        const auto backend = parseGpuBackend(name);
-        if (!backend) {
-            code = usageError(err, "unknown backend '" + name +
-                                       "'; expected vulkan, opengl, d3d11, d3d12, or metal");
-            return std::nullopt;
-        }
-        request.backend = *backend;
-    }
-    request.allowSoftware = parser.isSet("allow-software");
-    // OpenGL needs a display server's Qt platform, and Qt aborts the process
-    // when that cannot load, so auto's promise of a CPU fallback cannot be kept.
-    // Asking for OpenGL is taken as asking for the GPU: from here on the request
-    // is `gpu`, and every rule that follows is the one `gpu` already has.
-    const bool openGlImpliesGpu =
-        request.device.kind == cli::DeviceKind::Auto && request.backend == GpuBackend::OpenGL;
-    if (openGlImpliesGpu) {
-        request.device.kind = cli::DeviceKind::Gpu;
-    }
-    if (request.device.kind == cli::DeviceKind::Gpu && cli::gpuDisabled()) {
-        const std::string asked = openGlImpliesGpu
-                                      ? "--gpu-backend opengl, which is --device gpu,"
-                                      : "--device " + parser.value("device").toStdString();
-        code = usageError(err, asked + " cannot be used while " +
-                                   std::string(cli::disableGpuVariable) +
-                                   " is set; unset it, or set it to 0");
+    const auto devices = cli::parseDeviceOptions(parser, "export", err, code);
+    if (!devices) {
         return std::nullopt;
     }
+    arguments.devices = *devices;
 
-    request.options.embedProfile = !parser.isSet("no-profile");
+    arguments.options.embedProfile = !parser.isSet("no-profile");
     if (parser.isSet("metadata")) {
         const auto selection = parseMetadataSelection(parser.value("metadata").toStdString());
         if (!selection) {
@@ -1101,11 +1075,11 @@ std::optional<ExportRequest> buildRequest(const QCommandLineParser& parser, std:
                                    "capture, location and descriptive");
             return std::nullopt;
         }
-        request.metadata = *selection;
+        arguments.metadata = *selection;
     }
-    request.useSidecars = !parser.isSet("no-sidecar");
+    arguments.useSidecars = !parser.isSet("no-sidecar");
     if (parser.isSet("snapshot")) {
-        if (!request.useSidecars) {
+        if (!arguments.useSidecars) {
             code = usageError(err, "--snapshot and --no-sidecar contradict: snapshots live in "
                                    "the sidecar");
             return std::nullopt;
@@ -1117,8 +1091,8 @@ std::optional<ExportRequest> buildRequest(const QCommandLineParser& parser, std:
             return std::nullopt;
         }
         const std::string text = parser.value("snapshot").toStdString();
-        request.snapshot = parseSnapshotId(text);
-        if (!request.snapshot) {
+        arguments.snapshot = parseSnapshotId(text);
+        if (!arguments.snapshot) {
             code = usageError(err, "--snapshot takes a snapshot ID, a whole number above 0 in "
                                    "plain decimal digits, not '" +
                                        text + "'; `info` lists the IDs");
@@ -1129,55 +1103,92 @@ std::optional<ExportRequest> buildRequest(const QCommandLineParser& parser, std:
     if (!filter) {
         return std::nullopt;
     }
-    request.filter = *filter;
-    request.overwrite = parser.isSet("overwrite");
-    return request;
+    arguments.filter = *filter;
+    arguments.overwrite = parser.isSet("overwrite");
+    return arguments;
 }
 
-/// @brief Whether the request develops on the CPU without ever looking for a GPU.
-bool cpuOnly(const ExportRequest& request) {
-    return request.device.kind == cli::DeviceKind::Cpu ||
-           (request.device.kind == cli::DeviceKind::Auto &&
-            (cli::gpuDisabled() || !gpuUsedByDefault()));
-}
-
-/// @brief Creates the batch's one GPU context, or says why there is none.
-/// @param request What was asked for.
-/// @param problem Receives the reason when the result is empty.
-/// @return The context, or an empty pointer.
-std::unique_ptr<GpuContext> createContext(const ExportRequest& request, std::string& problem) {
-    std::unique_ptr<GpuContext> context;
-    try {
-        context = std::make_unique<GpuContext>(request.backend, request.device.adapter);
-    } catch (const std::exception& failure) {
-        problem = failure.what();
-        return nullptr;
-    }
-    if (context->info().kind == GpuDeviceKind::Software && !request.allowSoftware) {
-        problem = describe(
-            {.notice = Notice::GpuSoftwareRefused, .values = {context->info().deviceName}});
-        return nullptr;
-    }
-    return context;
-}
-
-/// @brief Develops one decoded photograph on the device and returns it on the host.
+/// @brief Words a device problem for the log.
 ///
-/// Every device image, the checkpoint included, is gone before this returns,
-/// so the context can be destroyed whenever its owner likes.
-ImageBuffer developOnDevice(GpuContext& context, const ImageBuffer& source,
-                            const DevelopState& state, const LensCorrection& lens,
-                            const RenderRequest& render) {
-    const RenderCheckpoint checkpoint =
-        developOnGpu(context, source, state, lens, Stage::Effects, render);
-    return checkpoint.readBack();
+/// A platform that does not use the GPU by default reads as the switch on purpose:
+/// that is what the command line has always said for it.
+///
+/// @param problem The problem to word.
+/// @return The text for the log, empty for no problem.
+std::string wordProblem(const DeviceProblem& problem) {
+    switch (problem.kind) {
+    case DeviceProblemKind::None:
+        return {};
+    case DeviceProblemKind::Disabled:
+    case DeviceProblemKind::PlatformDefault:
+        return describe(
+            {.notice = Notice::GpuDisabled, .values = {std::string(disableGpuVariable)}});
+    case DeviceProblemKind::SoftwareRefused:
+        return describe({.notice = Notice::GpuSoftwareRefused, .values = {problem.detail}});
+    case DeviceProblemKind::LostDuringInput:
+        return problem.detail + " (the device is lost, so the rest of the batch is exported "
+                                "on the CPU)";
+    case DeviceProblemKind::Unavailable:
+    case DeviceProblemKind::InputFailed:
+    case DeviceProblemKind::Lost:
+        break;
+    }
+    return problem.detail;
+}
+
+/// @brief Words why a file was not exported, in the command line's sentences.
+/// @param result A file that failed.
+/// @return The text for the log.
+std::string wordFailure(const ExportFileResult& result) {
+    const std::string destination = result.destination.string();
+    switch (result.problem) {
+    case ExportProblem::DestinationIsInput:
+        if (isSameFile(result.conflict, result.input)) {
+            return destination + " is the input itself; the export would replace it, so choose "
+                                 "another --output folder";
+        }
+        return destination + " is " + result.conflict.string() +
+               ", which this export reads; choose another --output folder";
+    case ExportProblem::DestinationWrittenEarlier:
+        // Inputs of one stem from different folders map to one name, and the later would
+        // silently replace the earlier one's export.
+        return destination + " would overwrite the export of " + result.conflict.string() +
+               "; export them separately or to different folders";
+    case ExportProblem::DestinationExists:
+        // Refused rather than replaced: the destination is usually a directory of someone's
+        // photographs.
+        return destination + " already exists; pass --overwrite to replace it";
+    case ExportProblem::SidecarUnreadable:
+        // Nothing is reported before the marks are read for the filter; opening the photograph
+        // reports the unreadable sidecar before it fails the file.
+        if (result.warnings.empty()) {
+            return result.error + "; fix the sidecar, or pass --no-sidecar";
+        }
+        return result.error + "; fix the sidecar, or pass --no-sidecar to export without it";
+    case ExportProblem::SnapshotMissing:
+        return result.error + "; `info` lists the snapshots it has" +
+               (result.unreadableSnapshots > 0
+                    ? " (it also holds " + std::to_string(result.unreadableSnapshots) +
+                          " entries this arraw cannot read)"
+                    : std::string());
+    case ExportProblem::MetadataUnwritable:
+        return result.error + "; pass --metadata none to export without it";
+    case ExportProblem::NeedsRaw:
+        return result.error + "; only a RAW has a camera space to export linearly";
+    case ExportProblem::DestinationMovesSidecar:
+        return destination + " would change the sidecar name of " + result.conflict.string() +
+               ", which would lose its settings; export to another folder";
+    case ExportProblem::None:
+    case ExportProblem::Other:
+        break;
+    }
+    return result.error;
 }
 
 /// @brief Exports every input, continuing past the ones that fail.
-int exportAll(const ExportRequest& request, std::ostream& err) {
+int exportAll(const ExportArguments& request, std::ostream& err) {
     cli::StreamDiagnostics log(err, request.logFormat, request.quiet);
     cli::LensDatabaseSource lenses(request.lens.database);
-    std::size_t failures = 0;
     for (const std::string& option : request.ignoredResizeOptions) {
         log.record({.notice = Notice::OptionIgnored,
                     .severity = Severity::Warning,
@@ -1186,233 +1197,124 @@ int exportAll(const ExportRequest& request, std::ostream& err) {
 
     // One device for the batch, created here on the main thread and destroyed
     // on it after the last input: no device image outlives an iteration.
-    std::unique_ptr<GpuContext> context;
-    if (cpuOnly(request)) {
-        if (request.device.kind == cli::DeviceKind::Auto) {
-            log.record({.notice = Notice::GpuFallback,
-                        .severity = Severity::Warning,
-                        .values = {describe({.notice = Notice::GpuDisabled,
-                                             .values = {std::string(cli::disableGpuVariable)}})}});
-        }
-    } else {
-        std::string problem;
-        context = createContext(request, problem);
-        if (!context) {
-            if (request.device.kind == cli::DeviceKind::Gpu) {
-                log.record({.notice = Notice::GpuFailed,
-                            .severity = Severity::Error,
-                            .values = {problem}});
-                return cli::Failed;
-            }
-            log.record({.notice = Notice::GpuFallback,
-                        .severity = Severity::Warning,
-                        .values = {problem}});
-        }
-    }
-    if (context) {
+    Renderer renderer(cli::policyOf(request.devices),
+                      gpuDeviceFactory(request.devices.backend, request.devices.device.adapter),
+                      currentDeviceEnvironment(),
+                      [&log](const DeviceProblem& problem, const std::filesystem::path& subject) {
+                          log.record({.notice = Notice::GpuFallback,
+                                      .severity = Severity::Warning,
+                                      .subject = subject,
+                                      .values = {wordProblem(problem)}});
+                      });
+    const RenderStatus status = renderer.prepare();
+    if (status.deviceReady) {
         log.record({.notice = Notice::GpuUsed,
                     .severity = Severity::Info,
-                    .values = {std::string(gpuBackendName(context->info().backend)),
-                               context->info().deviceName}});
+                    .values = {status.info.backend, status.info.name}});
     } else {
+        if (request.devices.device.kind == cli::DeviceKind::Gpu) {
+            log.record({.notice = Notice::GpuFailed,
+                        .severity = Severity::Error,
+                        .values = {wordProblem(status.problem)}});
+            return cli::Failed;
+        }
+        if (status.problem.any()) {
+            log.record({.notice = Notice::GpuFallback,
+                        .severity = Severity::Warning,
+                        .values = {wordProblem(status.problem)}});
+        }
         log.record({.notice = Notice::CpuUsed, .severity = Severity::Info});
     }
 
-    cli::ExpandedInputs expanded = cli::expandInputs(request.inputs, log);
-    failures += expanded.unreadableFolders;
-    // A file named twice (repeated, overlapping globs, or a folder and a file in
-    // it) is exported once: the second would only replace the first's export.
-    {
-        std::set<std::filesystem::path> seen;
-        std::erase_if(expanded.photographs, [&seen](const cli::ShotInput& photograph) {
-            return !seen.insert(pathKey(photograph.path)).second;
-        });
-    }
-    // Every file the batch reads, a shot's companions included: none may become
-    // a destination, --overwrite or not, or a photograph is lost to an export.
-    std::map<std::filesystem::path, std::filesystem::path> batchFiles;
+    // A shot's companions go with it: the batch lets no file it reads become a destination,
+    // --overwrite or not, so no photograph is lost to an export. A file named twice (repeated,
+    // overlapping globs, or a folder and a file in it) is exported once by the batch.
+    const cli::ExpandedInputs expanded = cli::expandInputs(request.inputs, log);
+    std::vector<ExportItem> items;
+    items.reserve(expanded.photographs.size());
     for (const auto& [input, shot] : expanded.photographs) {
-        batchFiles.emplace(pathKey(input), input);
+        ExportItem& item = items.emplace_back();
+        item.input = input;
         if (shot) {
-            for (const auto& companion : shot->companions) {
-                batchFiles.emplace(pathKey(companion), companion);
-            }
+            item.companions = shot->companions;
         }
     }
-    std::size_t filteredOut = 0;
-    std::uint64_t timingRequest = 0;
-    // What this batch has written, by destination, and from which input.
-    std::map<std::filesystem::path, std::filesystem::path> written;
-    for (const auto& [input, shot] : expanded.photographs) {
-        const detail::TimingSpan timing("cli.export", ++timingRequest);
-        // Built from path parts, not by joining strings: a name that is not
-        // ASCII must not pass through the narrow code page on Windows.
-        std::filesystem::path name = input.stem();
-        name += extensionFor(request.format);
-        const auto destination = request.outputDirectory / name;
 
-        try {
-            if (!cli::passesFilter(request.filter, input, request.useSidecars)) {
-                ++filteredOut;
-                continue;
-            }
-            if (const auto file = sameFileIn(destination, batchFiles)) {
-                if (isSameFile(*file, input)) {
-                    throw std::runtime_error(destination.string() +
-                                             " is the input itself; the export would replace "
-                                             "it, so choose another --output folder");
-                }
-                throw std::runtime_error(destination.string() + " is " + file->string() +
-                                         ", which this export reads; choose another "
-                                         "--output folder");
-            }
-            // Nor a file this batch already wrote: inputs of one stem from
-            // different folders map to one name, and the later would silently
-            // replace the earlier one's export.
-            if (const auto earlier = sameFileIn(destination, written)) {
-                throw std::runtime_error(destination.string() + " would overwrite the export of " +
-                                         earlier->string() +
-                                         "; export them separately or to different folders");
-            }
-            if (!request.overwrite && std::filesystem::exists(destination)) {
-                // Refused rather than replaced: the destination is usually a
-                // directory of someone's photographs, and exportImage would
-                // overwrite without a word.
-                throw std::runtime_error(destination.string() +
-                                         " already exists; pass --overwrite to replace it");
-            }
-            // The document first: what the file declares, including a white
-            // balance it did not record, is said when the photograph opens
-            // rather than when its pixels arrive. The command line's settings
-            // are another snapshot of it, and the file on disk is untouched
-            // (ADR 012). The decode is then not asked to repeat the warning.
-            // The settings are the photograph's own, its sidecar's, with only
-            // what the flags named applied on top; --no-sidecar opens it bare.
-            // A sidecar that cannot be read fails the file: opened bare, the
-            // photograph would export without the edits its photographer made
-            // and the exit status would say all was well. --no-sidecar opts out.
-            cli::SidecarWatch watch(log);
-            std::optional<Photo> loaded;
-            if (request.useSidecars) {
-                OpenDocument document = openDocument(input, watch);
-                if (request.snapshot && !watch.unreadable) {
-                    // The snapshot's recipe exactly, before the flags (ADR 056, decision 10).
-                    const Snapshot* snapshot = document.snapshots.find(*request.snapshot);
-                    if (snapshot == nullptr) {
-                        throw std::runtime_error(
-                            "there is no snapshot " + std::to_string(request.snapshot->value) +
-                            " in its sidecar; `info` lists the snapshots it has" +
-                            (document.unreadableSnapshots > 0
-                                 ? " (it also holds " +
-                                       std::to_string(document.unreadableSnapshots) +
-                                       " entries this arraw cannot read)"
-                                 : std::string()));
-                    }
-                    document.photo = withSnapshot(document.photo, *snapshot);
-                }
-                loaded = std::move(document.photo);
-            } else {
-                loaded = Photo(input, readImageMetadata(input, log));
-            }
-            const Photo& opened = *loaded;
-            if (watch.unreadable) {
-                throw std::runtime_error("its sidecar could not be read, so its edits are not "
-                                         "applied; fix the sidecar, or pass --no-sidecar to "
-                                         "export without it");
-            }
-            DevelopState edited = opened.state();
-            // The edits' rules, grain seed included, are core's (Edits.h): grain the
-            // flags turn on gets a seed of its own unless they name one, and grain the
-            // photograph already has keeps its seed, zero included, so its exports
-            // repeat (ADR 038).
-            edited.settings = cli::applyEdits(std::move(edited.settings), request.edits, log, input,
-                                              opened.metadata());
-            Photo photo = opened.with(std::move(edited));
-            if (request.demosaic) {
-                NegativeSettings negative = photo.negative();
-                negative.demosaic = *request.demosaic;
-                photo = photo.with(std::move(negative));
-            }
-            // The flags over the sidecar, as --demosaic is; the profile is only looked up for a
-            // photograph that asks for a correction, so a batch without one never loads it.
-            photo = cli::applyLensOptions(photo, request.lens, lenses);
-            const LensCorrection lens = photo.negative().lens.any()
-                                            ? lensCorrectionFor(photo, lenses.get(), log)
-                                            : LensCorrection{};
-            // Decoded once, before the device is involved: a file that cannot be
-            // read is the input's failure, whichever device would have developed it.
-            const ImageBuffer source =
-                loadImage(input, discardedDiagnostics(), decodeOptionsFor(photo, false));
-            // Planned on the host for the same reason: settings the plan rejects
-            // (std::invalid_argument) fail the input on either device. What the
-            // device is then blamed for is developOnGpu and readBack alone, so
-            // any exception from them, an image larger than the device's
-            // textures included, means "the GPU could not".
-            (void)planFor(source, photo.state(), lens, request.render);
-            std::optional<ImageBuffer> developed;
-            if (context) {
-                try {
-                    developed =
-                        developOnDevice(*context, source, photo.state(), lens, request.render);
-                } catch (const std::exception& failure) {
-                    if (request.device.kind == cli::DeviceKind::Gpu) {
-                        throw;
-                    }
-                    const bool lost = context->lost();
-                    std::string reason = failure.what();
-                    if (lost) {
-                        reason += " (the device is lost, so the rest of the batch is exported "
-                                  "on the CPU)";
-                    }
-                    log.record({.notice = Notice::GpuFallback,
-                                .severity = Severity::Warning,
-                                .subject = input,
-                                .values = {reason}});
-                    if (lost) {
-                        context.reset();
-                    }
-                }
-            }
-            if (!developed) {
-                developed = develop(source, photo.state(), lens, request.render);
-            }
-            const ExportMetadata carried{input, photo.marks(), request.metadata,
-                                         request.useSidecars};
-            try {
-                exportImage(*developed, destination, request.options, carried, log);
-            } catch (const std::runtime_error& problem) {
-                if (std::string_view(problem.what()).find("Cannot write the metadata") ==
-                    std::string_view::npos) {
-                    throw;
-                }
-                throw std::runtime_error(std::string(problem.what()) +
-                                         "; pass --metadata none to export without it");
-            }
-            written.emplace(pathKey(destination), input);
+    ExportSpec spec;
+    spec.request = request.render;
+    spec.options = request.options;
+    spec.metadata = request.metadata;
+    // The settings are the photograph's own, its sidecar's; --no-sidecar opens it bare. A sidecar
+    // that cannot be read fails the file: opened bare, the photograph would export without the
+    // edits its photographer made and the exit status would say all was well.
+    spec.useSidecars = request.useSidecars;
+    // The snapshot's recipe exactly, before the flags (ADR 056, decision 10).
+    spec.snapshot = request.snapshot;
+    spec.filter = request.filter;
+    spec.naming = {.folder = request.outputDirectory,
+                   .format = request.format,
+                   .duplicates = DuplicateNames::Refuse};
+    spec.collisions = request.overwrite ? CollisionPolicy::Overwrite : CollisionPolicy::Refuse;
+    spec.lensDatabase = [&lenses]() -> const LensDatabase& { return lenses.get(); };
+    // Only what the flags named, applied on top of the photograph's settings; the file on disk is
+    // untouched (ADR 012).
+    spec.edit = [&request, &lenses](Photo photo, DiagnosticLog& edits) {
+        // The edits' rules, grain seed included, are core's (Edits.h): grain the flags turn on
+        // gets a seed of its own unless they name one, and grain the photograph already has
+        // keeps its seed, zero included, so its exports repeat (ADR 038).
+        DevelopState edited = photo.state();
+        edited.settings = cli::applyEdits(std::move(edited.settings), request.edits, edits,
+                                          photo.path(), photo.metadata());
+        photo = photo.with(std::move(edited));
+        if (request.demosaic) {
+            NegativeSettings negative = photo.negative();
+            negative.demosaic = *request.demosaic;
+            photo = photo.with(std::move(negative));
+        }
+        // The flags over the sidecar, as --demosaic is; the profile is only looked up for a
+        // photograph that asks for a correction, so a batch without one never loads it.
+        return cli::applyLensOptions(photo, request.lens, lenses);
+    };
+
+    // One span per file, from the end of the one before it, as the loop over the inputs had.
+    std::uint64_t timingRequest = 0;
+    std::optional<detail::TimingSpan> timing;
+    timing.emplace("cli.export", ++timingRequest);
+    std::size_t ended = 0;
+    ExportBatchCallbacks callbacks;
+    callbacks.onFile = [&](const ExportFileResult& result) {
+        if (result.status == ExportStatus::Written) {
             log.record({.notice = Notice::Exported,
                         .severity = Severity::Info,
-                        .subject = input,
-                        .values = {destination.string()}});
-        } catch (const std::exception& problem) {
+                        .subject = result.input,
+                        .values = {result.destination.string()}});
+        } else if (result.status == ExportStatus::Failed) {
             log.record({.notice = Notice::InputFailed,
                         .severity = Severity::Error,
-                        .subject = input,
-                        .values = {std::string(problem.what())}});
-            ++failures;
+                        .subject = result.input,
+                        .values = {wordFailure(result)}});
         }
-    }
+        timing.reset();
+        if (++ended < items.size()) {
+            timing.emplace("cli.export", ++timingRequest);
+        }
+    };
+    const ExportBatchResult batch = runExportBatch(items, spec, renderer, callbacks, log);
+    timing.reset();
 
-    if (filteredOut > 0) {
-        log.record({.notice = Notice::FilteredOut, .values = {static_cast<double>(filteredOut)}});
+    if (batch.filteredOut > 0) {
+        log.record(
+            {.notice = Notice::FilteredOut, .values = {static_cast<double>(batch.filteredOut)}});
     }
+    const std::size_t failures = batch.failed + expanded.unreadableFolders;
     if (failures > 0) {
         // Through the log like everything else, so that --log-format json emits
         // nothing a JSON reader has to skip.
-        log.record({.notice = Notice::BatchFinished,
-                    .severity = Severity::Error,
-                    .values = {static_cast<double>(failures),
-                               static_cast<double>(expanded.photographs.size() +
-                                                   expanded.unreadableFolders)}});
+        log.record(
+            {.notice = Notice::BatchFinished,
+             .severity = Severity::Error,
+             .values = {static_cast<double>(failures),
+                        static_cast<double>(batch.files.size() + expanded.unreadableFolders)}});
         return cli::Failed;
     }
     return cli::Success;
@@ -1536,20 +1438,13 @@ int cli::runExportCommand(const QStringList& arguments, std::ostream& out, std::
     }
 
     int code = Success;
-    const auto request = buildRequest(parser, err, code);
+    const auto request = buildArguments(parser, err, code);
     if (!request) {
         return code;
     }
     // Qt Core alone when no GPU will be looked for: the image codecs beyond PNG
     // are plugins, found through an application, and a CPU export touches no
-    // graphics device. Otherwise the GUI application a device is created through.
-    // Only OpenGL needs a display server's platform; every other backend is
-    // reached through the headless one, whatever QT_QPA_PLATFORM says.
-    if (cpuOnly(*request)) {
-        start(ApplicationKind::Core);
-    } else {
-        start(request->backend == GpuBackend::OpenGL ? ApplicationKind::Gui
-                                                     : ApplicationKind::OffscreenDevice);
-    }
+    // graphics device.
+    start(cli::applicationKindFor(request->devices, currentDeviceEnvironment()));
     return exportAll(*request, err);
 }

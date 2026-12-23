@@ -141,9 +141,18 @@ struct ProcessingPlan {
     /// ADR 012's decode block in its smallest form: a header of the plan, not a stage, since
     /// nothing runs it inside the stage driver (the caller supplies the source). It is
     /// compared by every prefix before any stage, so a render of another negative never
-    /// resumes from a checkpoint of this one. Empty for a source no decode made. It is the
-    /// one member of the plan outside ::arraw::stagesOf.
+    /// resumes from a checkpoint of this one. Empty for a source no decode made. With
+    /// ::arraw::ProcessingPlan::rendering, one of the two members outside ::arraw::stagesOf.
     std::optional<DecodeOptions> decode = std::nullopt;
+
+    /// @brief What the render makes of the photograph (::arraw::RenderRequest::rendering).
+    ///
+    /// A header beside ::arraw::ProcessingPlan::decode, compared by every prefix before any
+    /// stage, so a linear render and a developed one never share a checkpoint key, even where
+    /// their blocks agree. A linear plan's pointwise block is the white balance and Exposure gains
+    /// with the clip signal neutralising blown pixels, and its effects block is the default
+    /// (ADR 064, section 2).
+    Rendering rendering = Rendering::Developed;
 
     /// @brief Luminance and colour noise reduction, run on the source before anything else.
     ///
@@ -197,8 +206,8 @@ struct ProcessingPlan {
 /// ::arraw::Stage, so this is a flat `std::tie` and a pass that arrives adds a block
 /// and a line. The grouping is what the prefix
 /// comparison folds over, so there is no per-stage line to forget, only this
-/// list to keep honest. ::arraw::ProcessingPlan::decode is the one member outside it: it
-/// is compared before any stage.
+/// list to keep honest. ::arraw::ProcessingPlan::decode and ::arraw::ProcessingPlan::rendering
+/// are the members outside it: they are compared before any stage.
 /// @param plan Plan to view by stage.
 /// @return One tuple element per ::arraw::Stage, in pipeline order.
 [[nodiscard]] inline auto stagesOf(const ProcessingPlan& plan) {
@@ -240,13 +249,15 @@ static_assert(std::tuple_size_v<decltype(stagesOf(std::declval<const ProcessingP
 /// @param second The other.
 /// @param upTo Last boundary to compare; later stages are not looked at.
 /// @return `true` if @p upTo is a known boundary, the sources were decoded the same way
-/// (::arraw::ProcessingPlan::decode) and every stage up to it resolved identically.
+/// (::arraw::ProcessingPlan::decode), both render alike (::arraw::ProcessingPlan::rendering) and
+/// every stage up to it resolved identically.
 [[nodiscard]] inline bool prefixMatches(const ProcessingPlan& first, const ProcessingPlan& second,
                                         Stage upTo) {
     const auto left = stagesOf(first);
     const auto right = stagesOf(second);
     const auto last = static_cast<std::size_t>(upTo);
-    if (last >= stageCount || first.decode != second.decode) {
+    if (last >= stageCount || first.decode != second.decode ||
+        first.rendering != second.rendering) {
         return false;
     }
     return [&]<std::size_t... I>(std::index_sequence<I...>) {
@@ -260,15 +271,43 @@ static_assert(std::tuple_size_v<decltype(stagesOf(std::declval<const ProcessingP
 /// and filter, whatever they say, and so has no use for the opacity scan
 /// either. What the source's pixels are, such as their pixel scale, is read
 /// from the source, not from the request (ADR 039).
+/// What the render makes of the photograph (::arraw::RenderRequest::rendering) is kept whatever
+/// the boundary, since it decides the pointwise block.
 /// @param request What the caller asked for.
 /// @param stopAfter Last boundary the render runs.
-/// @return @p request itself, or a default one.
+/// @return @p request itself, or a default one with @p request's rendering.
 [[nodiscard]] inline RenderRequest plannedRequest(const RenderRequest& request, Stage stopAfter) {
     if (stopAfter >= Stage::Resize) {
         return request;
     }
-    return {};
+    return {.rendering = request.rendering};
 }
+
+/// @brief Works out how far the white balance has to move from where it is.
+///
+/// The decode already multiplied the channels by something — the camera's own
+/// reading, or a substitute when the file recorded none. Asking for a light is
+/// therefore not asking for gains but for the *difference* between the gains
+/// that light wants and the ones already in the pixels. Leaving the mode at
+/// As Shot makes that difference exactly one, which is why developing with
+/// default settings cannot change a photograph's colour.
+/// @param camera Sensor the photograph came from.
+/// @param settings Settings to resolve.
+/// @return Per-channel multipliers to apply, in camera space, with green at 1.
+[[nodiscard]] Gains whiteBalanceDelta(const CameraNative& camera, const ColorSettings& settings);
+
+/// @brief Gives the encoding of a linear render (ADR 064, section 1).
+///
+/// The source's camera description, with the white balance the settings ask for now in the
+/// pixels: `appliedMultipliers` are the decode's times ::arraw::whiteBalanceDelta, normalised
+/// so that green is 1. Exposure is a scalar in the pixels and has no field here.
+/// @param encoding Encoding of the source the linear render is made from.
+/// @param state Settings the linear render applies.
+/// @return The encoding to tag the linear render with.
+/// @throws std::invalid_argument if @p encoding is not a camera's own, or the white balance
+/// cannot be resolved.
+[[nodiscard]] CameraNative linearEncodingOf(const ColorEncoding& encoding,
+                                            const DevelopState& state);
 
 /// @brief Resolves source primaries and colour settings into the working transform.
 /// @param encoding Encoding the decoded pixels are in.
@@ -305,9 +344,15 @@ static_assert(std::tuple_size_v<decltype(stagesOf(std::declval<const ProcessingP
 /// @param lens Lens corrections the render applies (ADR 050), resolved for these pixels'
 /// photograph; empty for none. The plan holds them as they are, so two plans that differ only in
 /// them are stale by value from the Lens boundary on.
-/// @param request Size and filter to render at; the default is the cropped size.
-/// @throws std::invalid_argument as the other overloads, and if @p request
-/// cannot be resolved (see ::arraw::resolvedSize).
+/// @param request Size, filter and rendering; the default is a developed render at the cropped
+/// size. A linear one (::arraw::Rendering::LinearCamera) keeps the Denoise, Lens, Spots,
+/// Geometry and Resize blocks, sets the pointwise block to the Exposure gain times the white
+/// balance's camera-channel gains, with the clip signal moving a blown pixel toward its largest
+/// channel (::arraw::ClipTarget::LargestChannel) and every other control off, and leaves the
+/// effects block at its default (ADR 064, section 2).
+/// @throws std::invalid_argument as the other overloads, if @p request
+/// cannot be resolved (see ::arraw::resolvedSize), and if it asks for a linear render of a
+/// source that is not in a camera's own encoding.
 [[nodiscard]] ProcessingPlan planFor(const ImageBuffer& source, const DevelopState& state,
                                      const LensCorrection& lens, const RenderRequest& request = {});
 
@@ -322,7 +367,7 @@ static_assert(std::tuple_size_v<decltype(stagesOf(std::declval<const ProcessingP
 /// The lens corrections are resolved from the photograph itself (::arraw::lensCorrectionFor),
 /// against the process's database when it asks for one.
 /// @param photo Document to resolve.
-/// @param request Size and filter to render at; the default is the cropped size.
+/// @param request Size, filter and rendering, as for the overload over pixels.
 /// @return The plan both backends execute.
 /// @throws std::invalid_argument if the photograph's encoding or settings
 /// cannot be resolved, or @p request cannot be resolved against its crop.
@@ -332,7 +377,7 @@ static_assert(std::tuple_size_v<decltype(stagesOf(std::declval<const ProcessingP
 /// by the caller.
 /// @param photo Document to resolve.
 /// @param lens Lens corrections the render applies; see the overload over pixels.
-/// @param request Size and filter to render at; the default is the cropped size.
+/// @param request Size, filter and rendering, as for the overload over pixels.
 /// @return The plan both backends execute.
 /// @throws std::invalid_argument as the overload without @p lens.
 [[nodiscard]] ProcessingPlan planFor(const Photo& photo, const LensCorrection& lens,

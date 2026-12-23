@@ -1,7 +1,9 @@
 #include "AppSettings.h"
+#include "support/ScopedEnvironment.h"
 #include "support/TempDir.h"
 
 #include <ExportSettings.h>
+#include <RenderDevice.h>
 
 #include <QSettings>
 #include <QString>
@@ -13,6 +15,7 @@
 #include <cstdint>
 #include <fstream>
 #include <limits>
+#include <optional>
 #include <string>
 
 using namespace arraw;
@@ -143,9 +146,120 @@ TEST_CASE("GPU identity survives enumeration reordering and rejects substitution
 }
 
 TEST_CASE("CPU preferences never create a graphics context", "[app][settings]") {
-    std::string reason;
-    REQUIRE_FALSE(app::createAppGpuContext({.cpuOnly = true, .gpu = discrete}, reason));
-    REQUIRE(reason == "CPU selected in Settings");
+    const test::ScopedEnvironment alias(app::previewDeviceVariable, nullptr);
+    const DeviceEnvironment environment{.gpuDisabled = false, .gpuByDefault = true};
+    const app::AppSettings settings{.cpuOnly = true, .gpu = discrete};
+    int calls = 0;
+    const RenderDeviceFactory counted =
+        [&calls, factory = app::appDeviceFactory(settings)](std::string& problem) {
+            ++calls;
+            return factory(problem);
+        };
+    const auto opened =
+        openRenderDevice(app::appDevicePolicy(settings, environment), environment, counted);
+    REQUIRE_FALSE(opened.device);
+    REQUIRE_FALSE(opened.problem.any());
+    REQUIRE(calls == 0);
+}
+
+TEST_CASE("The app's policy follows Settings: CPU only, a preferred adapter, or auto",
+          "[app][settings]") {
+    const test::ScopedEnvironment alias(app::previewDeviceVariable, nullptr);
+    const DeviceEnvironment environment{.gpuDisabled = false, .gpuByDefault = true};
+    SECTION("CPU only, whatever the adapter") {
+        for (const auto& gpu : {std::optional<GpuAdapterInfo>{}, std::optional{discrete}}) {
+            const auto policy = app::appDevicePolicy({.cpuOnly = true, .gpu = gpu}, environment);
+            REQUIRE(policy.preference == DevicePreference::Cpu);
+        }
+    }
+    SECTION("A preferred adapter is the GPU, with fallback, and never software") {
+        const auto policy = app::appDevicePolicy({.cpuOnly = false, .gpu = discrete}, environment);
+        REQUIRE(policy.preference == DevicePreference::Gpu);
+        REQUIRE(policy.fallBack);
+        REQUIRE_FALSE(policy.allowSoftware);
+    }
+    SECTION("Otherwise the platform decides") {
+        const auto policy = app::appDevicePolicy({}, environment);
+        REQUIRE(policy.preference == DevicePreference::Auto);
+        REQUIRE(policy.fallBack);
+        REQUIRE_FALSE(policy.allowSoftware);
+    }
+}
+
+TEST_CASE("The switch keeps the app on the CPU even with a preferred adapter", "[app][settings]") {
+    const app::AppSettings withAdapter{.cpuOnly = false, .gpu = discrete};
+    SECTION("The environment") {
+        const test::ScopedEnvironment alias(app::previewDeviceVariable, nullptr);
+        const auto policy = app::appDevicePolicy(
+            withAdapter, DeviceEnvironment{.gpuDisabled = true, .gpuByDefault = true});
+        REQUIRE(policy.preference == DevicePreference::Cpu);
+    }
+    SECTION("The deprecated alias") {
+        const test::ScopedEnvironment alias(app::previewDeviceVariable, "cpu");
+        const auto policy = app::appDevicePolicy(
+            withAdapter, DeviceEnvironment{.gpuDisabled = false, .gpuByDefault = true});
+        REQUIRE(policy.preference == DevicePreference::Cpu);
+    }
+}
+
+TEST_CASE("A CPU-default platform without an adapter gives Cpu, with no problem",
+          "[app][settings]") {
+    const test::ScopedEnvironment alias(app::previewDeviceVariable, nullptr);
+    const DeviceEnvironment environment{.gpuDisabled = false, .gpuByDefault = false};
+    const auto policy = app::appDevicePolicy({}, environment);
+    REQUIRE(policy.preference == DevicePreference::Cpu);
+    const auto opened = openRenderDevice(policy, environment, app::appDeviceFactory({}));
+    REQUIRE_FALSE(opened.device);
+    REQUIRE_FALSE(opened.problem.any());
+    // An adapter chosen explicitly is the GPU even there.
+    REQUIRE(app::appDevicePolicy({.cpuOnly = false, .gpu = discrete}, environment).preference ==
+            DevicePreference::Gpu);
+}
+
+TEST_CASE("describeForApp words each problem as the app does today", "[app][settings]") {
+    using Kind = DeviceProblemKind;
+    REQUIRE(app::describeForApp({}).empty());
+    REQUIRE(app::describeForApp({Kind::Unavailable, "Selected GPU is unavailable: X"}) ==
+            "Selected GPU is unavailable: X");
+    REQUIRE(app::describeForApp({Kind::SoftwareRefused, "llvmpipe"}) ==
+            "Software rasteriser refused: llvmpipe");
+    REQUIRE(app::describeForApp({Kind::InputFailed, "too wide"}) == "too wide");
+    REQUIRE(app::describeForApp({Kind::LostDuringInput, "it broke"}) ==
+            "it broke (the device is lost, so the rest is exported on the CPU)");
+    REQUIRE(app::describeForApp({Kind::Lost, ""}) == "GPU device lost");
+    REQUIRE(app::describeForApp({Kind::Disabled, ""}) == "GPU disabled by the environment");
+    REQUIRE(app::describeForApp({Kind::PlatformDefault, ""}) ==
+            "CPU is the default on this platform");
+}
+
+TEST_CASE("The app's CPU is forced by ARRAW_DISABLE_GPU or by the deprecated "
+          "ARRAW_PREVIEW_DEVICE=cpu",
+          "[app][settings]") {
+    SECTION("Neither") {
+        const test::ScopedEnvironment enabled(disableGpuVariable, nullptr);
+        const test::ScopedEnvironment alias(app::previewDeviceVariable, nullptr);
+        REQUIRE_FALSE(app::cpuForcedByEnvironment());
+    }
+    SECTION("The switch, with any value but empty or 0") {
+        const test::ScopedEnvironment alias(app::previewDeviceVariable, nullptr);
+        for (const char* value : {"", "0"}) {
+            CAPTURE(value);
+            const test::ScopedEnvironment enabled(disableGpuVariable, value);
+            REQUIRE_FALSE(app::cpuForcedByEnvironment());
+        }
+        const test::ScopedEnvironment disabled(disableGpuVariable, "1");
+        REQUIRE(app::cpuForcedByEnvironment());
+    }
+    SECTION("The alias, with cpu alone") {
+        const test::ScopedEnvironment enabled(disableGpuVariable, nullptr);
+        for (const char* value : {"", "gpu", "CPU", "1"}) {
+            CAPTURE(value);
+            const test::ScopedEnvironment alias(app::previewDeviceVariable, value);
+            REQUIRE_FALSE(app::cpuForcedByEnvironment());
+        }
+        const test::ScopedEnvironment alias(app::previewDeviceVariable, "cpu");
+        REQUIRE(app::cpuForcedByEnvironment());
+    }
 }
 
 TEST_CASE("GPU identifiers retain all their bits in settings", "[app][settings]") {
@@ -237,6 +351,31 @@ TEST_CASE("Settings are remembered, the custom size included", "[app][export][se
     REQUIRE(restored.sharpening == 33);
     REQUIRE(restored.width == 123);
     REQUIRE(restored.height == 456);
+}
+
+TEST_CASE("The linear and float choices are stored", "[app][export][settings]") {
+    const test::TempDir dir;
+    const QString file = QString::fromStdU16String(dir.file("settings.ini").u16string());
+    QSettings store(file, QSettings::IniFormat);
+    const ExportSettings frames{
+        .format = ImageFileFormat::Tiff, .linear = true, .floatSamples = true};
+    app::saveExportSettings(frames, store);
+    CHECK(canonical(app::restoreExportSettings(store)) == canonical(frames));
+
+    const ExportSettings dng{.format = ImageFileFormat::Dng, .linear = true};
+    app::saveExportSettings(dng, store);
+    const ExportSettings restored = app::restoreExportSettings(store);
+    CHECK(restored.format == ImageFileFormat::Dng);
+    CHECK(restored.linear);
+    CHECK(restored.sixteenBit);
+
+    // A float JPEG stored by hand comes out as a valid, developed JPEG.
+    store.setValue("export/format", 0);
+    store.setValue("export/linear", true);
+    store.setValue("export/floatSamples", true);
+    const ExportSettings odd = app::restoreExportSettings(store);
+    CHECK_FALSE(odd.linear);
+    CHECK_FALSE(odd.floatSamples);
 }
 
 TEST_CASE("The original size is stored as no resizing, and is the default",

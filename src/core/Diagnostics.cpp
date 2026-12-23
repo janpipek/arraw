@@ -178,6 +178,36 @@ std::string arraw::describe(const Diagnostic& diagnostic) {
         return "the export presets file cannot be read, so it is treated as empty and not "
                "written over: " +
                valueAt(diagnostic, 0);
+    case Notice::ExternalToolUnusable:
+        return (valueAt(diagnostic, 0).empty()
+                    ? std::string("an external tool")
+                    : "the external tool '" + valueAt(diagnostic, 0) + "'") +
+               " cannot be used by this arraw, and is kept as it is: " + valueAt(diagnostic, 1);
+    case Notice::ExternalToolsUnreadable:
+        return "the external tools file cannot be read, so it is treated as empty and not "
+               "written over: " +
+               valueAt(diagnostic, 0);
+    case Notice::ExternalToolProgress: {
+        const std::string& phase = valueAt(diagnostic, 0);
+        if (phase == "importing") {
+            return "importing the result";
+        }
+        return (phase == "handing-over" ? "handing over frame " : "step ") +
+               valueAt(diagnostic, 1) + " of " + valueAt(diagnostic, 2) + ": " +
+               valueAt(diagnostic, 3);
+    }
+    case Notice::ExternalToolFrameRejected:
+        return valueAt(diagnostic, 1);
+    case Notice::ExternalToolFailed:
+        return valueAt(diagnostic, 1) == "cancelled" ? "the run was cancelled"
+                                                     : valueAt(diagnostic, 1);
+    case Notice::ExternalToolWarning:
+        return valueAt(diagnostic, 0);
+    case Notice::ExternalToolProgramsMissing:
+        return "the external tool '" + valueAt(diagnostic, 0) +
+               "' needs programs that are not found: " + valueAt(diagnostic, 1);
+    case Notice::ExternalToolWorkdirKept:
+        return "the working folder was kept";
     }
     return {};
 }

@@ -1,9 +1,11 @@
 #include "PreviewRenderer.h"
 
+#include "AppSettings.h"
 #include "CurveHistogramRefresh.h"
 #include "DisplayImage.h"
 #include "GpuContext.h"
 #include "GpuDevelop.h"
+#include "GpuRenderDevice.h"
 #include "TimingTrace.h"
 
 #include <CheckpointLadder.h>
@@ -53,14 +55,20 @@ enum class Layer {
     Background, ///< The reduced whole frame beneath a region.
 };
 
+/// @brief Why a device without a GPU context renders no previews.
+constexpr char noPreviewPath[] = "The render device cannot render previews";
+
 /// @brief What the worker holds on the GPU: the device, and the pyramid levels on it.
 ///
 /// Lives as a local of the worker's loop, so that everything holding the device
-/// is destroyed on the thread that owns it, before that thread ends.
+/// is destroyed on the thread that owns it, before that thread ends. The device is opened
+/// there too, on the first render. Its context is looked up at each use, never kept, so that
+/// nothing outlives a dropped device.
 class GpuPreview {
 public:
-    GpuPreview(AppSettings settings, PreviewRenderer::GpuContextFactory contextFactory)
-        : settings_(std::move(settings)), contextFactory_(std::move(contextFactory)) {}
+    /// @brief Takes what opening the device needs; nothing is opened yet.
+    GpuPreview(DevicePolicy policy, DeviceEnvironment environment, RenderDeviceFactory factory)
+        : policy_(policy), environment_(environment), factory_(std::move(factory)) {}
     GpuPreview(const GpuPreview&) = delete;
     GpuPreview& operator=(const GpuPreview&) = delete;
     GpuPreview(GpuPreview&&) = delete;
@@ -70,13 +78,13 @@ public:
     ~GpuPreview() {
         clearCheckpoints();
         uploaded_.clear();
-        context_.reset();
+        device_.reset();
     }
 
     /// @brief Makes the GPU ready to render a source, if it can be.
     ///
-    /// Creates the device on the first call, and drops the levels of the
-    /// previous source when the source changes. Nothing is uploaded here: a
+    /// Opens the device on the first call, drops it once it is lost, and drops the levels of
+    /// the previous source when the source changes. Nothing is uploaded here: a
     /// level goes up when a render first needs it. A failure is remembered: for
     /// the device it is final, for a source it lasts until the source changes.
     /// @param source Photograph about to be rendered.
@@ -86,7 +94,8 @@ public:
             tried_ = true;
             create();
         }
-        if (!context_) {
+        dropIfLost();
+        if (context() == nullptr) {
             return false;
         }
         if (source != source_) {
@@ -126,7 +135,7 @@ public:
         resumedFrom.reset();
         const DeviceImage& uploaded = uploadedLevel(level, *image);
         CheckpointLadder& ladder = layer == Layer::Background ? backgroundLadder_ : ladder_;
-        LadderRender rendered = resumeOrDevelopOnGpu(*context_, ladder, image, uploaded, state,
+        LadderRender rendered = resumeOrDevelopOnGpu(*context(), ladder, image, uploaded, state,
                                                      lens, request, progress);
         resumedFrom = rendered.resumedFrom;
         const RenderCheckpoint& checkpoint = rendered.checkpoint;
@@ -147,7 +156,7 @@ public:
                                            const RenderRequest& request,
                                            ProgressChannel* progress) {
         const DeviceImage& uploaded = uploadedLevel(level, image);
-        return developOnGpu(*context_, image, uploaded, state, lens, Stage::Effects, request,
+        return developOnGpu(*context(), image, uploaded, state, lens, Stage::Effects, request,
                             progress)
             .readBack();
     }
@@ -160,7 +169,7 @@ public:
                                           const RenderRequest& request,
                                           double minimumSeconds) const {
         const CheckpointLadder& ladder = layer == Layer::Background ? backgroundLadder_ : ladder_;
-        return drawsBrushCoverageOnGpu(*context_, ladder, image, state, lens, request,
+        return drawsBrushCoverageOnGpu(*context(), ladder, image, state, lens, request,
                                        minimumSeconds);
     }
 
@@ -178,7 +187,7 @@ public:
                                                   const DevelopState& state,
                                                   const LensCorrection& lens,
                                                   ProgressChannel* progress) {
-        return curveHistogram(sampleOnGpu(*context_, *image, uploadedLevel(level, *image), state,
+        return curveHistogram(sampleOnGpu(*context(), *image, uploadedLevel(level, *image), state,
                                           lens, Tap::CurveInput, curveHistogramRequest, progress));
     }
 
@@ -201,12 +210,17 @@ public:
     /// @brief Gives the name of the device that renders.
     /// @pre prepare returned true.
     [[nodiscard]] const std::string& deviceName() const {
-        return context_->info().deviceName;
+        return context()->info().deviceName;
     }
 
     /// @brief Gives the reason the GPU is not rendering, or the empty string.
-    [[nodiscard]] const std::string& reason() const {
-        return context_ ? sourceReason_ : reason_;
+    /// @return The app's wording of why there is no device, the reason a device cannot render
+    /// previews, or why it does not serve the current source.
+    [[nodiscard]] std::string reason() const {
+        if (!device_) {
+            return describeForApp(problem_);
+        }
+        return context() != nullptr ? sourceReason_ : std::string(noPreviewPath);
     }
 
 private:
@@ -217,15 +231,22 @@ private:
             uploaded_.resize(index + 1);
         }
         if (!uploaded_[index].valid()) {
-            uploaded_[index] = uploadSource(*context_, image);
+            uploaded_[index] = uploadSource(*context(), image);
         }
         return uploaded_[index];
     }
 
-    /// @brief Creates the device, or records why not.
+    /// @brief Gives the context of the device, looked up now.
+    /// @return The context, or null when there is no device or it has none.
+    [[nodiscard]] GpuContext* context() const noexcept {
+        return device_ ? gpuContextOf(*device_) : nullptr;
+    }
+
+    /// @brief Opens the device the policy allows, or records why there is none.
     void create() {
-        context_ =
-            contextFactory_ ? contextFactory_(reason_) : createAppGpuContext(settings_, reason_);
+        OpenedDevice opened = openRenderDevice(policy_, environment_, factory_);
+        device_ = std::move(opened.device);
+        problem_ = std::move(opened.problem);
     }
 
     /// @brief Drops the checkpoints of both layers.
@@ -235,22 +256,28 @@ private:
     }
 
     /// @brief Drops the device once it has failed for good; the CPU takes over.
+    ///
+    /// Everything on the device goes first: the ladders, the uploaded levels and the source.
     void dropIfLost() {
-        if (context_ && context_->lost()) {
-            reason_ = "GPU device lost";
+        if (device_ && device_->lost()) {
+            problem_ = {.kind = DeviceProblemKind::Lost, .detail = {}};
             clearCheckpoints();
             uploaded_.clear();
             source_.reset();
-            context_.reset();
+            device_.reset();
         }
     }
 
     // Declaration order is destruction order reversed: the device is made first
     // and goes last (the destructor says so too).
-    /// Desktop GPU preference.
-    AppSettings settings_;
-    PreviewRenderer::GpuContextFactory contextFactory_;
-    std::unique_ptr<GpuContext> context_;
+    /// What the front end asked of the device.
+    DevicePolicy policy_;
+    /// Switch and platform default the policy is applied in.
+    DeviceEnvironment environment_;
+    /// Maker of the device; empty for the CPU alone.
+    RenderDeviceFactory factory_;
+    /// The device, or null before it is opened, when there is none, or once it is lost.
+    std::unique_ptr<RenderDevice> device_;
     /// Pyramid levels on the device, by level; a level not yet needed is empty.
     std::vector<DeviceImage> uploaded_;
     /// Last denoise, pointwise, geometry and resize results of the level shown, resident here.
@@ -262,8 +289,8 @@ private:
     std::shared_ptr<const ImageBuffer> source_;
     /// Why the GPU does not serve source_.
     std::string sourceReason_;
-    /// Why there is no device; empty while there is one.
-    std::string reason_;
+    /// Why there is no device; none while there is one.
+    DeviceProblem problem_;
     /// Whether a device has been tried for.
     bool tried_ = false;
 };
@@ -692,12 +719,11 @@ std::optional<QImage> reducedForThumbnail(const PreviewResult& result, int edge)
 
 } // namespace
 
-PreviewRenderer::PreviewRenderer(std::function<void(PreviewResult)> onResult, Device device,
-                                 AppSettings settings, ProgressCallback onProgress,
-                                 GpuContextFactory contextFactory)
-    : onResult_(std::move(onResult)), onProgress_(std::move(onProgress)),
-      device_(settings.cpuOnly ? Device::Cpu : device), settings_(std::move(settings)),
-      contextFactory_(std::move(contextFactory)),
+PreviewRenderer::PreviewRenderer(std::function<void(PreviewResult)> onResult, DevicePolicy policy,
+                                 ProgressCallback onProgress, RenderDeviceFactory factory,
+                                 DeviceEnvironment environment)
+    : onResult_(std::move(onResult)), onProgress_(std::move(onProgress)), policy_(policy),
+      factory_(std::move(factory)), environment_(environment),
       worker_([this](const std::stop_token& stop) { run(stop); }) {}
 
 PreviewRenderer::~PreviewRenderer() {
@@ -791,12 +817,12 @@ std::uint64_t PreviewRenderer::request(DevelopState state, LensCorrection lens, 
 }
 
 void PreviewRenderer::run(std::stop_token stop) {
-    // The GPU context and everything on it belong to this thread: created on
-    // the first render, and destroyed when this function returns, before the
-    // thread ends. Only built when the GPU is allowed at all.
+    // The device and everything on it belong to this thread: opened on the
+    // first render, and destroyed when this function returns, before the
+    // thread ends. Not built at all under a CPU policy, which never looks for one.
     std::optional<GpuPreview> gpu;
-    if (device_ == Device::Auto) {
-        gpu.emplace(settings_, contextFactory_);
+    if (policy_.preference != DevicePreference::Cpu) {
+        gpu.emplace(policy_, environment_, factory_);
     }
     // Host memory only: the GPU's copies of the levels are its own.
     SourcePyramid pyramid;

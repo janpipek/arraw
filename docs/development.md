@@ -11,7 +11,7 @@ at it.
 ```bash
 sudo apt install build-essential cmake ninja-build pkg-config just \
     qt6-base-dev qt6-base-private-dev qt6-shadertools-dev qt6-tools-dev \
-    qt6-image-formats-plugins libraw-dev libexiv2-dev liblensfun-dev liblensfun-data-v1 libvulkan-dev catch2
+    qt6-image-formats-plugins libraw-dev libexiv2-dev liblensfun-dev liblensfun-data-v1 libtiff-dev libvulkan-dev catch2
 just build
 ```
 
@@ -23,6 +23,14 @@ release` and CI use `ON` on Linux. `arraw-cli --version` says which you have. `A
 in the environment is passed to `just` recipes that configure, and `ARRAW_REQUIRE_LENSFUN=1` makes
 the `[lensfun]` tests fail instead of skip.
 
+## Exports and the render device
+
+Every export goes through `arraw::Renderer` (device policy, CPU fallback) and, for batches,
+`runExportBatch` in core ([ADR 062](adr/062-exports-go-through-one-renderer-and-one-export-batch-in-the-library.md)).
+Front ends pass a `DevicePolicy` and a device factory; do not create a `GpuContext` for an export.
+`ARRAW_DISABLE_GPU=1` forces the CPU in the CLI, the app and the tests. `ARRAW_PREVIEW_DEVICE=cpu`
+is a deprecated alias in the app only.
+
 ## Building on Fedora
 
 The package list mirrors `packaging/fedora/arraw.spec`.
@@ -30,7 +38,7 @@ The package list mirrors `packaging/fedora/arraw.spec`.
 ```bash
 sudo dnf install gcc-c++ cmake ninja-build just pkgconf-pkg-config \
     qt6-qtbase-devel qt6-qtbase-private-devel qt6-qtshadertools-devel \
-    qt6-qttools-devel qt6-qtimageformats LibRaw-devel exiv2-devel lensfun-devel \
+    qt6-qttools-devel qt6-qtimageformats LibRaw-devel exiv2-devel lensfun-devel libtiff-devel \
     vulkan-headers catch-devel
 just build
 ```
@@ -43,7 +51,7 @@ Dependencies come from [vcpkg](https://vcpkg.io/) (triplet `x64-windows`), the
 compiler is MSVC 2022, and `cmake`, `ninja` and `just` are on `PATH`.
 
 ```powershell
-vcpkg install qtbase qtshadertools qttools "qtimageformats[core,tiff]" libraw exiv2
+vcpkg install qtbase qtshadertools qttools "qtimageformats[core,tiff]" tiff libraw exiv2
 # Optional, for lens corrections; Windows packaging does not ship it yet
 vcpkg install lensfun
 # Once, so every fresh build tree finds vcpkg (CMake reads it on first configure)

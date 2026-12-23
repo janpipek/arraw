@@ -34,7 +34,10 @@ pause between moving a control and seeing the result. Hold `\` for a before/afte
 slider-drag counting as a single step rather than a hundred.
 
 **4. Export.** JPEG, PNG, or TIFF (8- or 16-bit), to sRGB, Display P3 or Adobe RGB with
-the ICC profile embedded. Export runs off the interface, so you can keep editing while a
+the ICC profile embedded. A RAW can also be exported as its linear camera values, with white
+balance, exposure, noise reduction, lens corrections, spots and crop applied, but no colour
+profile, look or tone: a linear DNG that raw editors open again, or a linear TIFF (16-bit or
+32-bit float) for other tools. Export runs off the interface, so you can keep editing while a
 batch writes out.
 
 ---
@@ -168,5 +171,8 @@ without touching the edits.
 
 It is not a digital asset manager. There is no catalogue, no cross-folder search, no
 keyword hierarchy, no collections — culling is per-folder triage while you edit. It does
-not do panoramas, HDR merging, or layered compositing.
+not do panoramas, HDR merging, or layered compositing itself: it hands frames, prepared well
+(lens corrected, exposure and white balance matched, linear), to external tools such as Hugin,
+`enblend` and `enfuse`, and imports their result (a linear DNG with the built-in presets) so
+you can keep developing it.
 

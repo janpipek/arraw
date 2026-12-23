@@ -113,6 +113,22 @@ std::string nameOf(Notice notice) {
         return "export_preset_unusable";
     case Notice::ExportPresetsUnreadable:
         return "export_presets_unreadable";
+    case Notice::ExternalToolUnusable:
+        return "external_tool_unusable";
+    case Notice::ExternalToolsUnreadable:
+        return "external_tools_unreadable";
+    case Notice::ExternalToolProgress:
+        return "external_tool_progress";
+    case Notice::ExternalToolFrameRejected:
+        return "external_tool_frame_rejected";
+    case Notice::ExternalToolFailed:
+        return "external_tool_failed";
+    case Notice::ExternalToolWarning:
+        return "external_tool_warning";
+    case Notice::ExternalToolProgramsMissing:
+        return "external_tool_programs_missing";
+    case Notice::ExternalToolWorkdirKept:
+        return "external_tool_workdir_kept";
     }
     return "unknown";
 }

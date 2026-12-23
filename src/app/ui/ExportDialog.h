@@ -83,7 +83,10 @@ public:
     [[nodiscard]] std::optional<std::string> chosenPreset() const;
 
 private:
-    /// @brief Enables the controls that apply to the chosen format and size choice.
+    /// @brief Enables the controls that apply to the chosen format, colour and size choice.
+    ///
+    /// A control that cannot apply says why in its tooltip; a choice the format cannot have is
+    /// set back to one it can.
     void updateEnabled();
 
     /// @brief Builds the preset row at the top.
@@ -148,13 +151,14 @@ private:
 
     QComboBox* formatBox_ = nullptr;
     QComboBox* profileBox_ = nullptr;
-    QCheckBox* sixteenBitCheck_ = nullptr;
+    QComboBox* depthBox_ = nullptr;
     QComboBox* sizeBox_ = nullptr;
     QFormLayout* sizeForm_ = nullptr;
     QSpinBox* widthSpin_ = nullptr;
     QSpinBox* heightSpin_ = nullptr;
     QCheckBox* enlargeCheck_ = nullptr;
     QGroupBox* qualityGroup_ = nullptr;
+    QGroupBox* sharpenGroup_ = nullptr;
     QSlider* qualitySlider_ = nullptr;
     QSpinBox* qualitySpin_ = nullptr;
     QSlider* sharpenSlider_ = nullptr;

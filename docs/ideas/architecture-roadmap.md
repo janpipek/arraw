@@ -83,6 +83,10 @@ Then the features:
 
 ### (b) Batch export
 
+Detailed plan: [export-batch-plan.md](export-batch-plan.md) (2026-12-19), with
+[ADR 062](../adr/062-exports-go-through-one-renderer-and-one-export-batch-in-the-library.md).
+It comes before the external-tool hook (`external-tools-hook-plan.md`), which builds on it.
+
 Restructuring first, with an ADR:
 - **The shared layer inside core:**
   - a concrete render or device facade: lazy context, a software-renderer
@@ -91,7 +95,11 @@ Restructuring first, with an ADR:
     naming, a `CollisionPolicy` and output preflight. It reports progress and
     returns per-file results.
 - **The CLI, `ExportQueue` and `PreviewRenderer` use it.**
-- **Python gets GPU export through it,** under the decision above.
+- **Python gets GPU export through it (deferred),** under the decision above.
+
+Status: the restructuring is done for the CLI and the app (`Renderer`, `openRenderDevice`,
+`ExportBatch`; `ExportQueue` and `PreviewRenderer` use them). **Python is deferred** to a plan of
+its own, so (b) is not done.
 
 Then the feature: batch export from the GUI's selection, and Python batch.
 

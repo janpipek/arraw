@@ -5,10 +5,12 @@
 #include "GrainModels.h"
 #include "StreamDiagnostics.h"
 #include "TerminalStyle.h"
+#include "TiffSupport.h"
 #include "support/Fixtures.h"
 #include "support/LensFixtures.h"
 #include "support/Lensfun.h"
 #include "support/LocalAdjustmentStates.h"
+#include "support/ScopedEnvironment.h"
 #include "support/SpotStates.h"
 #include "support/TempDir.h"
 
@@ -20,6 +22,7 @@
 #include <EffectsSettings.h>
 #include <ExifInfo.h>
 #include <ExportPresets.h>
+#include <ExternalTools.h>
 #include <ImageExport.h>
 #include <ImageImport.h>
 #include <LensDatabase.h>
@@ -28,10 +31,13 @@
 #include <NegativeSettings.h>
 #include <NoiseReductionSettings.h>
 #include <Photo.h>
+#include <RenderDevice.h>
 #include <SettingsJson.h>
 #include <Sidecar.h>
 
 #include <QByteArray>
+#include <QColorSpace>
+#include <QCommandLineParser>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -46,7 +52,10 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
+#include <csignal>
 #include <cstdint>
 #include <filesystem>
 #include <format>
@@ -58,6 +67,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -102,46 +112,6 @@ std::filesystem::path writeRubbish(const test::TempDir& directory, std::string_v
 }
 
 constexpr std::string_view card = "testcard-61x41-srgb8.png";
-
-/// @brief One environment variable set or unset for a scope, and restored after.
-///
-/// The GPU switch is read from the environment, so the tests that pin it down
-/// set it themselves rather than inherit whatever the runner has.
-class ScopedEnvironment {
-public:
-    /// @brief Sets or unsets @p name until the scope ends.
-    /// @param name Variable to change.
-    /// @param value New value, or `nullptr` to unset it.
-    ScopedEnvironment(const char* name, const char* value)
-        : name_(name), wasSet_(qEnvironmentVariableIsSet(name)), previous_(qgetenv(name)) {
-        if (value == nullptr) {
-            qunsetenv(name_);
-        } else {
-            qputenv(name_, value);
-        }
-    }
-
-    ScopedEnvironment(const ScopedEnvironment&) = delete;
-    ScopedEnvironment& operator=(const ScopedEnvironment&) = delete;
-
-    ~ScopedEnvironment() {
-        if (wasSet_) {
-            qputenv(name_, previous_);
-        } else {
-            qunsetenv(name_);
-        }
-    }
-
-private:
-    /// @brief Variable changed.
-    const char* name_;
-
-    /// @brief Whether it was set before, if only to an empty value.
-    bool wasSet_;
-
-    /// @brief Value it had before.
-    QByteArray previous_;
-};
 
 } // namespace
 
@@ -284,7 +254,7 @@ TEST_CASE("Without a device the GPU probe fails rather than falls back", "[cli][
     /// 0 all leave the GPU on, so each reaches the device and fails there.
     for (const char* value : {static_cast<const char*>(nullptr), "", "0"}) {
         CAPTURE(value == nullptr ? "(unset)" : value);
-        const ScopedEnvironment enabled(cli::disableGpuVariable, value);
+        const test::ScopedEnvironment enabled(disableGpuVariable, value);
         const auto result = invoke({"gpu-test", "--size", "1"});
 
         REQUIRE(result.code == cli::Failed);
@@ -295,7 +265,7 @@ TEST_CASE("Without a device the GPU probe fails rather than falls back", "[cli][
 }
 
 TEST_CASE("A GPU turned off by ARRAW_DISABLE_GPU fails the probe and says so", "[cli][gpu]") {
-    const ScopedEnvironment disabled(cli::disableGpuVariable, "1");
+    const test::ScopedEnvironment disabled(disableGpuVariable, "1");
     const auto result = invoke({"gpu-test", "--size", "1"});
 
     /// Refused before a device is attempted, so the error names the switch
@@ -310,20 +280,6 @@ TEST_CASE("A GPU turned off by ARRAW_DISABLE_GPU fails the probe and says so", "
     /// text, and a wrong flag is still a usage error.
     REQUIRE(invoke({"gpu-test", "--help"}).code == cli::Success);
     REQUIRE(invoke({"gpu-test", "--size", "0"}).code == cli::UsageError);
-}
-
-TEST_CASE("Any value of ARRAW_DISABLE_GPU but empty or 0 turns the GPU off", "[cli][gpu]") {
-    REQUIRE(std::string_view(cli::disableGpuVariable) == "ARRAW_DISABLE_GPU");
-
-    REQUIRE_FALSE(cli::disablesGpu(nullptr));
-    REQUIRE_FALSE(cli::disablesGpu(""));
-    REQUIRE_FALSE(cli::disablesGpu("0"));
-
-    /// No guessing at what a word meant: "false" and "00" are values too.
-    for (const char* value : {"1", "yes", "true", "false", "off", "00", " 0", "0 "}) {
-        CAPTURE(value);
-        REQUIRE(cli::disablesGpu(value));
-    }
 }
 
 TEST_CASE("The top-level help mentions the GPU switch", "[cli][gpu]") {
@@ -498,6 +454,21 @@ TEST_CASE("A RAW exports through the same command", "[cli]") {
 
     REQUIRE(result.code == cli::Success);
     REQUIRE(std::filesystem::file_size(directory.file("linear-32x24-neutral.png")) > 0);
+}
+
+TEST_CASE("An export that would move another image's sidecar fails with the reason", "[cli]") {
+    const test::TempDir directory;
+    const auto jpeg = directory.file("linear-32x24-neutral.jpg");
+    REQUIRE(QImage(8, 8, QImage::Format_RGB888).save(QString::fromStdString(jpeg.string())));
+
+    const auto result = invoke({"export", test::fixture("linear-32x24-neutral.dng").string(), "-o",
+                                directory.path().string(), "--format", "png"});
+
+    REQUIRE(result.code == cli::Failed);
+    REQUIRE_THAT(result.err, ContainsSubstring("would change the sidecar name of"));
+    REQUIRE_THAT(result.err, ContainsSubstring("linear-32x24-neutral.jpg"));
+    REQUIRE_THAT(result.err, ContainsSubstring("export to another folder"));
+    REQUIRE_FALSE(std::filesystem::exists(directory.file("linear-32x24-neutral.png")));
 }
 
 TEST_CASE("Quiet suppresses the per-file report but not errors", "[cli]") {
@@ -1266,16 +1237,41 @@ TEST_CASE("An export's application follows its device mode", "[cli][gpu]") {
         Case{"auto", nullptr, cli::ApplicationKind::OffscreenDevice},
         Case{"gpu", nullptr, cli::ApplicationKind::OffscreenDevice});
     CAPTURE(device, disabled);
-    const ScopedEnvironment environment(cli::disableGpuVariable, disabled);
+    const test::ScopedEnvironment environment(disableGpuVariable, disabled);
 
     const auto result =
         invoke({"export", input, "-o", output, "--device", device, "--overwrite", "--quiet"});
     REQUIRE(result.started == std::vector{kind});
 }
 
+TEST_CASE("ARRAW_PREVIEW_DEVICE=cpu does not change export's device", "[cli][gpu]") {
+    /// The alias is the app's, and deprecated: the command line obeys ARRAW_DISABLE_GPU alone.
+    const test::TempDir directory;
+    const auto input = test::fixture(card).string();
+    const auto output = directory.path().string();
+    const test::ScopedEnvironment enabled(disableGpuVariable, nullptr);
+    const test::ScopedEnvironment alias("ARRAW_PREVIEW_DEVICE", "cpu");
+
+    SECTION("Auto looks for the GPU where the platform uses it by default") {
+        const auto result = invoke({"export", input, "-o", output, "--overwrite", "--quiet"});
+        REQUIRE(result.code == cli::Success);
+        REQUIRE(result.started == std::vector{gpuUsedByDefault()
+                                                  ? cli::ApplicationKind::OffscreenDevice
+                                                  : cli::ApplicationKind::Core});
+        REQUIRE_THAT(result.err, !ContainsSubstring("ARRAW_PREVIEW_DEVICE"));
+    }
+    SECTION("Gpu is no usage error and still asks for a device") {
+        const auto result =
+            invoke({"export", input, "-o", output, "--device", "gpu", "--overwrite", "--quiet"});
+        REQUIRE(result.code != cli::UsageError);
+        REQUIRE(result.started == std::vector{cli::ApplicationKind::OffscreenDevice});
+        REQUIRE_THAT(result.err, !ContainsSubstring("ARRAW_PREVIEW_DEVICE"));
+    }
+}
+
 TEST_CASE("Export asks for a display's platform only for OpenGL", "[cli][gpu]") {
     const test::TempDir directory;
-    const ScopedEnvironment enabled(cli::disableGpuVariable, nullptr);
+    const test::ScopedEnvironment enabled(disableGpuVariable, nullptr);
     const auto opengl =
         invoke({"export", test::fixture(card).string(), "-o", directory.path().string(),
                 "--gpu-backend", "opengl", "--overwrite", "--quiet"});
@@ -1288,7 +1284,7 @@ TEST_CASE("Export --gpu-backend opengl asks for the GPU whatever --device says",
     const auto output = directory.path().string();
 
     SECTION("Auto with the GPU disabled is a usage error that names opengl") {
-        const ScopedEnvironment disabled(cli::disableGpuVariable, "1");
+        const test::ScopedEnvironment disabled(disableGpuVariable, "1");
         const auto result = invoke({"export", input, "-o", output, "--gpu-backend", "opengl"});
         REQUIRE(result.code == cli::UsageError);
         REQUIRE_THAT(result.err, ContainsSubstring("--gpu-backend opengl"));
@@ -1297,14 +1293,14 @@ TEST_CASE("Export --gpu-backend opengl asks for the GPU whatever --device says",
         REQUIRE(std::filesystem::is_empty(directory.path()));
     }
     SECTION("Auto with another backend still falls back") {
-        const ScopedEnvironment disabled(cli::disableGpuVariable, "1");
+        const test::ScopedEnvironment disabled(disableGpuVariable, "1");
         const auto result = invoke(
             {"export", input, "-o", output, "--gpu-backend", "vulkan", "--overwrite", "--quiet"});
         REQUIRE(result.code == cli::Success);
         REQUIRE(result.started == std::vector{cli::ApplicationKind::Core});
     }
     SECTION("Cpu stays on the CPU, whatever the backend") {
-        const ScopedEnvironment disabled(cli::disableGpuVariable, "1");
+        const test::ScopedEnvironment disabled(disableGpuVariable, "1");
         const auto result = invoke({"export", input, "-o", output, "--device", "cpu",
                                     "--gpu-backend", "opengl", "--overwrite", "--quiet"});
         REQUIRE(result.code == cli::Success);
@@ -1312,7 +1308,7 @@ TEST_CASE("Export --gpu-backend opengl asks for the GPU whatever --device says",
     }
     SECTION("A GPU that cannot be made fails the export rather than falling back") {
         // The suite's QCoreApplication has no platform plugin, so creation fails.
-        const ScopedEnvironment enabled(cli::disableGpuVariable, nullptr);
+        const test::ScopedEnvironment enabled(disableGpuVariable, nullptr);
         const auto result = invoke({"export", input, "-o", output, "--gpu-backend", "opengl",
                                     "--overwrite", "--log-format", "json"});
         REQUIRE(result.code == cli::Failed);
@@ -1325,7 +1321,7 @@ TEST_CASE("The device options are validated before anything starts", "[cli][gpu]
     const test::TempDir directory;
     const auto input = test::fixture(card).string();
     const auto output = directory.path().string();
-    const ScopedEnvironment environment(cli::disableGpuVariable, nullptr);
+    const test::ScopedEnvironment environment(disableGpuVariable, nullptr);
 
     SECTION("An unknown device is named") {
         const auto result = invoke({"export", input, "-o", output, "--device", "tpu"});
@@ -1360,7 +1356,7 @@ TEST_CASE("The device options are validated before anything starts", "[cli][gpu]
 
 TEST_CASE("Export --device gpu with the GPU disabled is a usage error", "[cli][gpu]") {
     const test::TempDir directory;
-    const ScopedEnvironment disabled(cli::disableGpuVariable, "1");
+    const test::ScopedEnvironment disabled(disableGpuVariable, "1");
 
     const auto result = invoke({"export", test::fixture(card).string(), "-o",
                                 directory.path().string(), "--device", "gpu"});
@@ -1374,7 +1370,7 @@ TEST_CASE("Export --device gpu with the GPU disabled is a usage error", "[cli][g
 TEST_CASE("Export --device auto with the GPU disabled exports on the CPU and says so once",
           "[cli][gpu]") {
     const test::TempDir directory;
-    const ScopedEnvironment disabled(cli::disableGpuVariable, "1");
+    const test::ScopedEnvironment disabled(disableGpuVariable, "1");
 
     const auto result = invoke({"export", test::fixture(card).string(), "-o",
                                 directory.path().string(), "--log-format", "json"});
@@ -1392,7 +1388,7 @@ TEST_CASE("Export --device auto with the GPU disabled exports on the CPU and say
 TEST_CASE("Export --device auto falls back to the CPU when no device can be made", "[cli][gpu]") {
     /// The suite's QCoreApplication has no platform plugin, so creation fails.
     const test::TempDir directory;
-    const ScopedEnvironment enabled(cli::disableGpuVariable, nullptr);
+    const test::ScopedEnvironment enabled(disableGpuVariable, nullptr);
     const auto input = test::fixture(card).string();
 
     SECTION("in text, one warning then the device line") {
@@ -1437,7 +1433,7 @@ TEST_CASE("Export --device cpu says which device it used and never warns", "[cli
 
 TEST_CASE("Export --device gpu without a usable device fails before any input", "[cli][gpu]") {
     const test::TempDir directory;
-    const ScopedEnvironment enabled(cli::disableGpuVariable, nullptr);
+    const test::ScopedEnvironment enabled(disableGpuVariable, nullptr);
 
     const auto result =
         invoke({"export", test::fixture(card).string(), "-o", directory.path().string(), "--device",
@@ -1452,7 +1448,7 @@ TEST_CASE("Export --device gpu without a usable device fails before any input", 
 }
 
 TEST_CASE("gpu-test takes --gpu-backend, and --backend as its alias", "[cli][gpu]") {
-    const ScopedEnvironment disabled(cli::disableGpuVariable, "1");
+    const test::ScopedEnvironment disabled(disableGpuVariable, "1");
     for (const char* name : {"--gpu-backend", "--backend"}) {
         CAPTURE(name);
         REQUIRE(invoke({"gpu-test", name, "vulkan", "--size", "1"}).code == cli::Failed);
@@ -1467,11 +1463,11 @@ TEST_CASE("gpu-test takes --gpu-backend, and --backend as its alias", "[cli][gpu
 
 TEST_CASE("The GPU probe asks for a GUI application unless the GPU is off", "[cli][gpu]") {
     {
-        const ScopedEnvironment enabled(cli::disableGpuVariable, "0");
+        const test::ScopedEnvironment enabled(disableGpuVariable, "0");
         REQUIRE(invoke({"gpu-test", "--size", "1"}).started ==
                 std::vector{cli::ApplicationKind::Gui});
     }
-    const ScopedEnvironment disabled(cli::disableGpuVariable, "1");
+    const test::ScopedEnvironment disabled(disableGpuVariable, "1");
     REQUIRE(invoke({"gpu-test", "--size", "1"}).started.empty());
 }
 
@@ -1492,7 +1488,7 @@ TEST_CASE("The GPU probe logs through the diagnostic log, as JSON when asked", "
     };
     const auto [disabled, notice] = GENERATE(Case{"1", "gpu_disabled"}, Case{"0", "gpu_failed"});
     CAPTURE(notice);
-    const ScopedEnvironment environment(cli::disableGpuVariable, disabled);
+    const test::ScopedEnvironment environment(disableGpuVariable, disabled);
 
     const auto result = invoke({"gpu-test", "--size", "1", "--log-format", "json"});
 
@@ -1509,7 +1505,7 @@ TEST_CASE("The GPU probe logs through the diagnostic log, as JSON when asked", "
 }
 
 TEST_CASE("The GPU probe's text log reads as it always has", "[cli][gpu]") {
-    const ScopedEnvironment disabled(cli::disableGpuVariable, "1");
+    const test::ScopedEnvironment disabled(disableGpuVariable, "1");
     REQUIRE(invoke({"gpu-test", "--size", "1"}).err ==
             "error: the GPU is disabled by ARRAW_DISABLE_GPU; unset it, or set it to 0, to probe "
             "the device\n");
@@ -1540,6 +1536,98 @@ TEST_CASE("A device choice is auto, cpu, gpu, or gpu and a number, in any case",
         CAPTURE(bad);
         REQUIRE_FALSE(cli::parseDeviceChoice(bad).has_value());
     }
+}
+
+TEST_CASE("--device maps to the policy the library applies", "[cli][gpu]") {
+    using cli::DeviceKind;
+    const auto policy = [](DeviceKind kind, bool software = false) {
+        return cli::policyOf({.device = {kind, std::nullopt}, .allowSoftware = software});
+    };
+
+    REQUIRE(policy(DeviceKind::Auto).preference == DevicePreference::Auto);
+    REQUIRE(policy(DeviceKind::Auto).fallBack);
+    REQUIRE(policy(DeviceKind::Cpu).preference == DevicePreference::Cpu);
+    REQUIRE(policy(DeviceKind::Gpu).preference == DevicePreference::Gpu);
+    REQUIRE_FALSE(policy(DeviceKind::Gpu).fallBack);
+    REQUIRE_FALSE(policy(DeviceKind::Gpu).allowSoftware);
+    REQUIRE(policy(DeviceKind::Gpu, true).allowSoftware);
+    REQUIRE(policy(DeviceKind::Auto, true).allowSoftware);
+
+    const auto second = cli::policyOf({.device = {DeviceKind::Gpu, 2}});
+    REQUIRE(second.preference == DevicePreference::Gpu);
+    REQUIRE_FALSE(second.fallBack);
+
+    const test::ScopedEnvironment enabled(disableGpuVariable, nullptr);
+    QCommandLineParser parser;
+    cli::addDeviceOptions(parser);
+    REQUIRE(parser.parse({"arraw", "--gpu-backend", "opengl"}));
+    std::ostringstream err;
+    int code = 0;
+    const auto options = cli::parseDeviceOptions(parser, "export", err, code);
+    REQUIRE(options.has_value());
+    REQUIRE(options->device.kind == DeviceKind::Gpu);
+    const auto opengl = cli::policyOf(*options);
+    REQUIRE(opengl.preference == DevicePreference::Gpu);
+    REQUIRE_FALSE(opengl.fallBack);
+    REQUIRE(cli::applicationKindFor(*options, {.gpuDisabled = false, .gpuByDefault = true}) ==
+            cli::ApplicationKind::Gui);
+}
+
+TEST_CASE("parseDeviceOptions reports bad values and the switch with the command's name",
+          "[cli][gpu]") {
+    using cli::DeviceKind;
+    const test::ScopedEnvironment enabled(disableGpuVariable, nullptr);
+    QCommandLineParser parser;
+    cli::addDeviceOptions(parser);
+    std::ostringstream err;
+    int code = 0;
+
+    SECTION("No arguments gives the defaults") {
+        REQUIRE(parser.parse({"arraw"}));
+        const auto options = cli::parseDeviceOptions(parser, "tool", err, code);
+        REQUIRE(options.has_value());
+        REQUIRE(options->device.kind == DeviceKind::Auto);
+        REQUIRE(options->backend == defaultGpuBackend());
+        REQUIRE_FALSE(options->allowSoftware);
+    }
+    SECTION("An unknown device") {
+        REQUIRE(parser.parse({"arraw", "--device", "tpu"}));
+        REQUIRE_FALSE(cli::parseDeviceOptions(parser, "tool", err, code).has_value());
+        REQUIRE(code != 0);
+        REQUIRE_THAT(err.str(), ContainsSubstring("unknown device 'tpu'"));
+        REQUIRE_THAT(err.str(), ContainsSubstring("arraw-cli tool --help"));
+    }
+    SECTION("An unknown backend") {
+        REQUIRE(parser.parse({"arraw", "--gpu-backend", "foo"}));
+        REQUIRE_FALSE(cli::parseDeviceOptions(parser, "tool", err, code).has_value());
+        REQUIRE_THAT(err.str(), ContainsSubstring("unknown backend 'foo'"));
+    }
+    SECTION("The switch refuses a GPU by name") {
+        const test::ScopedEnvironment disabled(disableGpuVariable, "1");
+        REQUIRE(parser.parse({"arraw", "--device", "gpu"}));
+        REQUIRE_FALSE(cli::parseDeviceOptions(parser, "tool", err, code).has_value());
+        REQUIRE_THAT(err.str(), ContainsSubstring("cannot be used while"));
+    }
+}
+
+TEST_CASE("The application kind follows the device options and the switch", "[cli][gpu]") {
+    using cli::ApplicationKind;
+    using cli::DeviceKind;
+    const auto kindOf = [](DeviceKind device, GpuBackend backend, DeviceEnvironment environment) {
+        return cli::applicationKindFor({.device = {device, std::nullopt}, .backend = backend},
+                                       environment);
+    };
+    const DeviceEnvironment on{.gpuDisabled = false, .gpuByDefault = true};
+    const DeviceEnvironment switched{.gpuDisabled = true, .gpuByDefault = true};
+    const DeviceEnvironment platformCpu{.gpuDisabled = false, .gpuByDefault = false};
+
+    REQUIRE(kindOf(DeviceKind::Cpu, GpuBackend::Vulkan, on) == ApplicationKind::Core);
+    REQUIRE(kindOf(DeviceKind::Auto, GpuBackend::Vulkan, on) == ApplicationKind::OffscreenDevice);
+    REQUIRE(kindOf(DeviceKind::Auto, GpuBackend::Vulkan, switched) == ApplicationKind::Core);
+    REQUIRE(kindOf(DeviceKind::Auto, GpuBackend::Vulkan, platformCpu) == ApplicationKind::Core);
+    REQUIRE(kindOf(DeviceKind::Gpu, GpuBackend::Vulkan, platformCpu) ==
+            ApplicationKind::OffscreenDevice);
+    REQUIRE(kindOf(DeviceKind::Gpu, GpuBackend::OpenGL, on) == ApplicationKind::Gui);
 }
 
 TEST_CASE("A wrong --device is a usage error for both commands, naming the value", "[cli][gpu]") {
@@ -1581,7 +1669,7 @@ TEST_CASE("Both commands' help explains gpuN", "[cli][gpu]") {
 }
 
 TEST_CASE("A numbered GPU cannot be used while ARRAW_DISABLE_GPU turns the GPU off", "[cli][gpu]") {
-    const ScopedEnvironment disabled(cli::disableGpuVariable, "1");
+    const test::ScopedEnvironment disabled(disableGpuVariable, "1");
     const test::TempDir directory;
     const auto result = invoke({"export", test::fixture(card).string(), "-o",
                                 directory.path().string(), "--device", "gpu2"});
@@ -1592,7 +1680,7 @@ TEST_CASE("A numbered GPU cannot be used while ARRAW_DISABLE_GPU turns the GPU o
 }
 
 TEST_CASE("The GPU probe fails on a disabled GPU whatever device was asked for", "[cli][gpu]") {
-    const ScopedEnvironment disabled(cli::disableGpuVariable, "1");
+    const test::ScopedEnvironment disabled(disableGpuVariable, "1");
     for (const std::string device : {"auto", "gpu", "gpu1"}) {
         CAPTURE(device);
         const auto result = invoke({"gpu-test", "--device", device});
@@ -4123,7 +4211,15 @@ TEST_CASE("Text diagnostics remove injected controls and JSON retains the data",
 TEST_CASE("The export preset notices have stable names in the JSON log", "[cli][presets]") {
     const std::pair<Notice, const char*> names[]{
         {Notice::ExportPresetUnusable, "export_preset_unusable"},
-        {Notice::ExportPresetsUnreadable, "export_presets_unreadable"}};
+        {Notice::ExportPresetsUnreadable, "export_presets_unreadable"},
+        {Notice::ExternalToolUnusable, "external_tool_unusable"},
+        {Notice::ExternalToolsUnreadable, "external_tools_unreadable"},
+        {Notice::ExternalToolProgress, "external_tool_progress"},
+        {Notice::ExternalToolFrameRejected, "external_tool_frame_rejected"},
+        {Notice::ExternalToolFailed, "external_tool_failed"},
+        {Notice::ExternalToolWarning, "external_tool_warning"},
+        {Notice::ExternalToolProgramsMissing, "external_tool_programs_missing"},
+        {Notice::ExternalToolWorkdirKept, "external_tool_workdir_kept"}};
     for (const auto& [notice, name] : names) {
         CAPTURE(name);
         std::ostringstream json;
@@ -4260,10 +4356,12 @@ TEST_CASE("An export flag overrides the preset's value and leaves the rest", "[c
     REQUIRE(exportWithPreset(config, output, "Small PNG", {"--resize", "30"}).code == cli::Success);
     REQUIRE(widthOf(output.file("testcard-61x41-srgb8.png")) == 30);
 
-    // The format flag replaces the preset's format; the size stays.
-    REQUIRE(exportWithPreset(config, output, "Small PNG", {"--format", "jpeg"}).code ==
+    // The format flag replaces the preset's format; the size stays. Another folder: a JPEG beside
+    // the PNG of its stem would change that PNG's sidecar name.
+    const test::TempDir jpegOutput;
+    REQUIRE(exportWithPreset(config, jpegOutput, "Small PNG", {"--format", "jpeg"}).code ==
             cli::Success);
-    REQUIRE(widthOf(output.file("testcard-61x41-srgb8.jpg")) == 20);
+    REQUIRE(widthOf(jpegOutput.file("testcard-61x41-srgb8.jpg")) == 20);
 }
 
 TEST_CASE("The --no-allow-upscale flag turns off a preset's enlarging", "[cli][presets]") {
@@ -4300,12 +4398,14 @@ TEST_CASE("A preset's 16 bits become 8 under --format jpeg; --bit-depth 16 with 
     REQUIRE(exportWithPreset(config, output, "Deep").code == cli::Success);
     REQUIRE(std::filesystem::exists(output.file("testcard-61x41-srgb8.tif")));
 
-    REQUIRE(exportWithPreset(config, output, "Deep", {"--format", "jpeg"}).code == cli::Success);
-    REQUIRE(std::filesystem::exists(output.file("testcard-61x41-srgb8.jpg")));
+    const test::TempDir jpegOutput;
+    REQUIRE(exportWithPreset(config, jpegOutput, "Deep", {"--format", "jpeg"}).code ==
+            cli::Success);
+    REQUIRE(std::filesystem::exists(jpegOutput.file("testcard-61x41-srgb8.jpg")));
 
     const auto explicitDepth =
-        exportWithPreset(config, output, "Deep", {"--format", "jpeg", "--bit-depth", "16"});
-    REQUIRE(explicitDepth.code == cli::Failed);
+        exportWithPreset(config, jpegOutput, "Deep", {"--format", "jpeg", "--bit-depth", "16"});
+    REQUIRE(explicitDepth.code == cli::UsageError);
 }
 
 TEST_CASE("An unknown preset is a usage error that points at export-preset list",
@@ -4436,7 +4536,8 @@ TEST_CASE("export --config-dir without --export-preset is ignored", "[cli][prese
 TEST_CASE("The --config-dir option wins over ARRAW_CONFIG_DIR", "[cli][presets]") {
     const test::TempDir environment;
     const test::TempDir option;
-    const ScopedEnvironment variable(configDirectoryVariable, environment.path().string().c_str());
+    const test::ScopedEnvironment variable(configDirectoryVariable,
+                                           environment.path().string().c_str());
 
     const auto fromVariable = invoke({"export-preset", "path"});
     REQUIRE(fromVariable.out == (environment.path() / exportPresetsFileName).string() + "\n");
@@ -4457,4 +4558,559 @@ TEST_CASE("The top-level help lists export-preset", "[cli][presets]") {
     REQUIRE_THAT(invoke({"--help"}).out, ContainsSubstring("export-preset"));
     REQUIRE_THAT(invoke({"export-preset", "--help"}).out, ContainsSubstring("--config-dir"));
     REQUIRE_THAT(invoke({"export", "--help"}).out, ContainsSubstring("--export-preset"));
+}
+
+namespace {
+
+/// @brief Gives the path of the RAW used by the linear export tests.
+std::string linearRaw() {
+    return test::fixture("linear-32x24-neutral.dng").string();
+}
+
+/// @brief Exports the RAW with flags, and the preset of a configuration directory when named.
+Invocation exportRaw(const test::TempDir& output, std::vector<std::string> more,
+                     const test::TempDir* config = nullptr, const std::string& preset = {}) {
+    std::vector<std::string> command{"export", linearRaw(), "-o", output.path().string()};
+    if (config != nullptr) {
+        command.insert(command.end(),
+                       {"--config-dir", config->path().string(), "--export-preset", preset});
+    }
+    command.insert(command.end(), more.begin(), more.end());
+    return invoke(command);
+}
+
+/// @brief Reads the bits per sample and the sample format of a TIFF.
+std::pair<int, int> tiffSamples(const std::filesystem::path& path) {
+    const auto tiff = tiffsupport::TiffHandle::readFile(path);
+    std::uint16_t bits = 0;
+    std::uint16_t format = SAMPLEFORMAT_UINT;
+    REQUIRE(TIFFGetField(tiff.get(), TIFFTAG_BITSPERSAMPLE, &bits) == 1);
+    (void)TIFFGetField(tiff.get(), TIFFTAG_SAMPLEFORMAT, &format);
+    return {bits, format};
+}
+
+} // namespace
+
+TEST_CASE("A linear preset with --format jpeg writes a developed JPEG", "[cli][export][linear]") {
+    const test::TempDir config;
+    const test::TempDir output;
+    savePresets(config, {{.name = "Frames",
+                          .settings = {.format = ImageFileFormat::Tiff, .linear = true}}});
+
+    const auto result = exportRaw(output, {"--format", "jpeg"}, &config, "Frames");
+
+    REQUIRE(result.code == cli::Success);
+    const QImage image(QString::fromStdString(output.file("linear-32x24-neutral.jpg").string()));
+    REQUIRE_FALSE(image.isNull());
+    REQUIRE(image.width() == 32);
+}
+
+TEST_CASE("A linear preset with --encoding display-p3 writes a developed Display P3 file",
+          "[cli][export][linear]") {
+    const test::TempDir config;
+    const test::TempDir output;
+    savePresets(config, {{.name = "Frames",
+                          .settings = {.format = ImageFileFormat::Tiff, .linear = true}}});
+
+    const auto result = exportRaw(output, {"--encoding", "display-p3"}, &config, "Frames");
+
+    REQUIRE(result.code == cli::Success);
+    const auto file = output.file("linear-32x24-neutral.tif");
+    CHECK(tiffSamples(file).first == 16);
+    const auto tiff = tiffsupport::TiffHandle::readFile(file);
+    std::uint32_t profileSize = 0;
+    void* profile = nullptr;
+    REQUIRE(TIFFGetField(tiff.get(), TIFFTAG_ICCPROFILE, &profileSize, &profile) == 1);
+    const QColorSpace space = QColorSpace::fromIccProfile(
+        QByteArray(static_cast<const char*>(profile), static_cast<qsizetype>(profileSize)));
+    CHECK(space.primaries() == QColorSpace::Primaries::DciP3D65);
+    CHECK(space.transferFunction() == QColorSpace::TransferFunction::SRgb);
+}
+
+TEST_CASE("--bit-depth 8 and --sharpen are usage errors with a linear export",
+          "[cli][export][linear]") {
+    const test::TempDir output;
+    const auto arguments = GENERATE(std::vector<std::string>{"--bit-depth", "8"},
+                                    std::vector<std::string>{"--sharpen", "20"},
+                                    std::vector<std::string>{"--format", "dng", "--bit-depth", "8"},
+                                    std::vector<std::string>{"--format", "dng", "--sharpen", "5"});
+    CAPTURE(arguments);
+    std::vector<std::string> command{"--format", "tiff", "--encoding", "camera-linear"};
+    if (arguments.front() == "--format") {
+        command.clear();
+    }
+    command.insert(command.end(), arguments.begin(), arguments.end());
+
+    const auto result = exportRaw(output, command);
+
+    REQUIRE(result.code == cli::UsageError);
+    REQUIRE_THAT(result.err, ContainsSubstring("camera-linear"));
+    REQUIRE(std::filesystem::is_empty(output.path()));
+
+    // A sharpening of 0 asks for nothing, and 16 bits is what a linear TIFF has.
+    REQUIRE(exportRaw(output, {"--format", "tiff", "--encoding", "camera-linear", "--bit-depth",
+                               "16", "--sharpen", "0"})
+                .code == cli::Success);
+}
+
+TEST_CASE("export --format dng writes a DNG that arraw opens", "[cli][export][linear]") {
+    const test::TempDir output;
+
+    const auto result = exportRaw(output, {"--format", "dng"});
+
+    REQUIRE(result.code == cli::Success);
+    const auto file = output.file("linear-32x24-neutral.dng");
+    REQUIRE(std::filesystem::exists(file));
+    const ImageBuffer opened = loadImage(file);
+    CHECK(std::holds_alternative<CameraNative>(opened.encoding()));
+    CHECK(opened.size().width == 32);
+    CHECK(opened.size().height == 24);
+
+    // The encoding may be named, so long as it is the camera's.
+    const test::TempDir again;
+    REQUIRE(
+        exportRaw(again, {"--format", "dng", "--encoding", "camera-linear", "--bit-depth", "16"})
+            .code == cli::Success);
+    const test::TempDir developed;
+    const auto wrong = exportRaw(developed, {"--format", "dng", "--encoding", "srgb"});
+    REQUIRE(wrong.code == cli::UsageError);
+    REQUIRE_THAT(wrong.err, ContainsSubstring("DNG"));
+}
+
+TEST_CASE("export --encoding camera-linear --bit-depth 32 writes a float TIFF",
+          "[cli][export][linear]") {
+    const test::TempDir output;
+
+    const auto result =
+        exportRaw(output, {"--format", "tiff", "--encoding", "camera-linear", "--bit-depth", "32"});
+
+    REQUIRE(result.code == cli::Success);
+    const auto [bits, format] = tiffSamples(output.file("linear-32x24-neutral.tif"));
+    CHECK(bits == 32);
+    CHECK(format == SAMPLEFORMAT_IEEEFP);
+
+    const test::TempDir sixteen;
+    REQUIRE(exportRaw(sixteen, {"--format", "tiff", "--encoding", "camera-linear"}).code ==
+            cli::Success);
+    CHECK(tiffSamples(sixteen.file("linear-32x24-neutral.tif")).first == 16);
+
+    // Exposure pushes values past 1, which a float TIFF keeps.
+    const test::TempDir bright;
+    REQUIRE(exportRaw(bright, {"--format", "tiff", "--encoding", "camera-linear", "--bit-depth",
+                               "32", "--exposure", "1"})
+                .code == cli::Success);
+    const ImageBuffer loaded = loadImage(bright.file("linear-32x24-neutral.tif"));
+    const auto values = loaded.samples<float>();
+    CHECK(std::ranges::any_of(values, [](float value) { return value > 1.0F; }));
+}
+
+TEST_CASE("A DNG preset with --format tiff writes a camera-linear 16-bit TIFF",
+          "[cli][export][linear]") {
+    const test::TempDir config;
+    const test::TempDir output;
+    savePresets(config, {{.name = "Raw", .settings = canonical({.format = ImageFileFormat::Dng})}});
+
+    const auto result = exportRaw(output, {"--format", "tiff"}, &config, "Raw");
+
+    REQUIRE(result.code == cli::Success);
+    const auto file = output.file("linear-32x24-neutral.tif");
+    CHECK(tiffSamples(file) == std::pair<int, int>{16, SAMPLEFORMAT_UINT});
+    // A camera-linear TIFF carries no profile.
+    const auto tiff = tiffsupport::TiffHandle::readFile(file);
+    std::uint32_t profileSize = 0;
+    void* profile = nullptr;
+    CHECK(TIFFGetField(tiff.get(), TIFFTAG_ICCPROFILE, &profileSize, &profile) == 0);
+}
+
+TEST_CASE("--quality outside 0 to 100 is a usage error that names the flag", "[cli][export]") {
+    const test::TempDir output;
+
+    const auto result = exportRaw(output, {"--format", "jpeg", "--quality", "150"});
+
+    REQUIRE(result.code == cli::UsageError);
+    REQUIRE_THAT(result.err, ContainsSubstring("--quality must be between 0 and 100"));
+    REQUIRE(std::filesystem::is_empty(output.path()));
+}
+
+TEST_CASE("--bit-depth 32 without camera-linear is a usage error", "[cli][export][linear]") {
+    const test::TempDir output;
+    const auto arguments =
+        GENERATE(std::vector<std::string>{"--format", "tiff", "--bit-depth", "32"},
+                 std::vector<std::string>{"--bit-depth", "32"},
+                 std::vector<std::string>{"--format", "dng", "--bit-depth", "32"},
+                 std::vector<std::string>{"--format", "tiff", "--encoding", "camera-linear",
+                                          "--bit-depth", "12"},
+                 std::vector<std::string>{"--encoding", "camera-linear"});
+    CAPTURE(arguments);
+
+    const auto result = exportRaw(output, arguments);
+
+    REQUIRE(result.code == cli::UsageError);
+    REQUIRE_FALSE(result.err.empty());
+    REQUIRE(std::filesystem::is_empty(output.path()));
+}
+
+TEST_CASE("A JPEG input to a DNG export fails that file and exits 1", "[cli][export][linear]") {
+    const test::TempDir input;
+    const test::TempDir output;
+    const auto jpeg = input.file("plain.jpg");
+    REQUIRE(QImage(8, 8, QImage::Format_RGB888).save(QString::fromStdString(jpeg.string())));
+
+    const auto result = invoke(
+        {"export", jpeg.string(), linearRaw(), "-o", output.path().string(), "--format", "dng"});
+
+    REQUIRE(result.code == cli::Failed);
+    REQUIRE_THAT(result.err, ContainsSubstring("plain.jpg"));
+    REQUIRE_FALSE(std::filesystem::exists(output.file("plain.dng")));
+    REQUIRE(std::filesystem::exists(output.file("linear-32x24-neutral.dng")));
+}
+
+TEST_CASE("export-preset show prints a linear preset", "[cli][export][linear]") {
+    const test::TempDir config;
+    savePresets(
+        config,
+        {{.name = "Frames",
+          .settings = {.format = ImageFileFormat::Tiff, .linear = true, .floatSamples = true}},
+         {.name = "Raw", .settings = canonical({.format = ImageFileFormat::Dng})}});
+
+    const auto frames =
+        invoke({"export-preset", "show", "Frames", "--config-dir", config.path().string()});
+    REQUIRE(frames.code == cli::Success);
+    REQUIRE_THAT(frames.out, ContainsSubstring("camera-linear"));
+    REQUIRE_THAT(frames.out, ContainsSubstring("\"bitDepth\": 32"));
+
+    const auto raw =
+        invoke({"export-preset", "show", "Raw", "--config-dir", config.path().string()});
+    REQUIRE_THAT(raw.out, ContainsSubstring("\"dng\""));
+    REQUIRE_THAT(raw.out, ContainsSubstring("camera-linear"));
+
+    const auto help = invoke({"export", "--help"});
+    REQUIRE_THAT(help.out, ContainsSubstring("camera-linear"));
+    REQUIRE_THAT(help.out, ContainsSubstring("dng"));
+}
+
+namespace {
+
+#ifndef ARRAW_FAKE_TOOL
+#error "ARRAW_FAKE_TOOL must name the arraw-fake-tool executable; see tests/CMakeLists.txt"
+#endif
+
+/// @brief Makes a custom tool of the fake program, that merges by taking the first frame.
+ExternalTool fakeTool(std::string name = "Fake merge") {
+    ExternalTool tool;
+    tool.name = std::move(name);
+    tool.steps = {ToolStep{{ARRAW_FAKE_TOOL, "merge", "{output}", "{first}"}}};
+    tool.resultSuffix = "-merged";
+    tool.defaultMode = FrameMode::ApplySettings;
+    tool.modes = {FrameMode::Original, FrameMode::ApplySettings};
+    return tool;
+}
+
+/// @brief Runs `tool run` over a configuration directory, without a GPU.
+Invocation runTool(const test::TempDir& config, const std::string& name,
+                   std::vector<std::string> more) {
+    std::vector<std::string> arguments{
+        "tool", "run", name, "--config-dir", config.path().string(), "--device", "cpu"};
+    arguments.insert(arguments.end(), more.begin(), more.end());
+    return invoke(arguments);
+}
+
+/// @brief Copies the linear RAW fixture to a folder.
+std::string shotIn(const test::TempDir& folder, const char* name) {
+    const auto path = folder.file(name);
+    std::filesystem::copy_file(test::fixture("linear-32x24-neutral.dng"), path);
+    return path.string();
+}
+
+} // namespace
+
+TEST_CASE("tool list shows the built-ins and the file's tools with their modes", "[cli][tools]") {
+    const test::TempDir config;
+    ExternalToolStore(config.path()).save(fakeTool());
+    const auto listed = invoke({"tool", "list", "--config-dir", config.path().string()});
+    REQUIRE(listed.code == cli::Success);
+    REQUIRE_THAT(listed.out, ContainsSubstring("hugin-panorama (built-in)  modes: linear*\n"));
+    REQUIRE_THAT(listed.out, ContainsSubstring("enfuse-focus-stack (built-in)"));
+    REQUIRE_THAT(listed.out, ContainsSubstring("Fake merge  modes: original apply-settings*\n"));
+    REQUIRE_THAT(listed.err, !ContainsSubstring("Fake merge"));
+
+    // A tool whose program is missing is reported on stderr, not on stdout.
+    ExternalTool lost = fakeTool("Lost");
+    lost.steps = {ToolStep{{"arraw-no-such-program", "{output}"}}};
+    ExternalToolStore(config.path()).save(lost);
+    const auto again = invoke({"tool", "list", "--config-dir", config.path().string()});
+    REQUIRE_THAT(again.err, ContainsSubstring("arraw-no-such-program"));
+    REQUIRE_THAT(again.out, !ContainsSubstring("arraw-no-such-program"));
+}
+
+TEST_CASE("tool show prints a tool as JSON that reads back", "[cli][tools]") {
+    const test::TempDir config;
+    ExternalToolStore(config.path()).save(fakeTool());
+    const auto shown =
+        invoke({"tool", "show", "fake MERGE", "--config-dir", config.path().string()});
+    REQUIRE(shown.code == cli::Success);
+
+    // The text is an entry of a tools file: put in a file of its own, it reads back equal.
+    const test::TempDir other;
+    std::ofstream(other.file("external-tools.json"))
+        << R"({"arraw": "external-tools", "version": 1, "tools": [)" << shown.out << "]}";
+    const auto found = ExternalToolStore(other.path()).load("Fake merge");
+    REQUIRE(found);
+    REQUIRE(found->steps.size() == 1);
+    REQUIRE(found->steps[0].argv == fakeTool().steps[0].argv);
+    REQUIRE(found->modes == fakeTool().modes);
+    REQUIRE(found->resultSuffix == "-merged");
+    REQUIRE(found->name == "Fake merge");
+    REQUIRE(found->kind == fakeTool().kind);
+    REQUIRE(found->defaultMode == FrameMode::ApplySettings);
+
+    const auto builtIn =
+        invoke({"tool", "show", "hugin-panorama", "--config-dir", config.path().string()});
+    REQUIRE(builtIn.code == cli::Success);
+    REQUIRE_THAT(builtIn.out, ContainsSubstring("pto_gen"));
+}
+
+TEST_CASE("tool run prints the result's path and writes it beside the first input",
+          "[cli][tools]") {
+    const test::TempDir config;
+    ExternalToolStore(config.path()).save(fakeTool());
+    const test::TempDir shots;
+    const std::string first = shotIn(shots, "a.dng");
+    const std::string second = shotIn(shots, "b.dng");
+    const auto result = runTool(config, "Fake merge", {first, second});
+    INFO(result.err);
+    REQUIRE(result.code == cli::Success);
+    const std::filesystem::path printed(result.out.substr(0, result.out.size() - 1));
+    REQUIRE(result.out.ends_with("\n"));
+    REQUIRE(printed.parent_path() == shots.path());
+    REQUIRE(printed.filename().string().starts_with("a-merged"));
+    REQUIRE(std::filesystem::exists(printed));
+    REQUIRE(result.started.size() == 1);
+}
+
+TEST_CASE("--mode picks an accepted mode; one the tool does not accept is a usage error",
+          "[cli][tools]") {
+    const test::TempDir config;
+    ExternalToolStore(config.path()).save(fakeTool());
+    const test::TempDir shots;
+    const std::string first = shotIn(shots, "a.dng");
+
+    const auto original = runTool(config, "Fake merge", {"--mode", "original", first});
+    INFO(original.err);
+    REQUIRE(original.code == cli::Success);
+    // Original needs no graphics stack.
+    REQUIRE(original.started == std::vector{cli::ApplicationKind::Core});
+
+    const auto linear = runTool(config, "Fake merge", {"--mode", "linear", first});
+    REQUIRE(linear.code == cli::UsageError);
+    REQUIRE_THAT(linear.err, ContainsSubstring("does not accept the mode linear"));
+    REQUIRE_THAT(linear.err, ContainsSubstring("original, apply-settings"));
+    REQUIRE(linear.started.empty());
+
+    const auto nonsense = runTool(config, "Fake merge", {"--mode", "sepia", first});
+    REQUIRE(nonsense.code == cli::UsageError);
+    REQUIRE_THAT(nonsense.err, ContainsSubstring("sepia"));
+}
+
+TEST_CASE("--reference must be one of the inputs", "[cli][tools]") {
+    const test::TempDir config;
+    ExternalToolStore(config.path()).save(fakeTool());
+    const test::TempDir shots;
+    const std::string first = shotIn(shots, "a.dng");
+    const std::string second = shotIn(shots, "b.dng");
+    const std::string other = shotIn(shots, "c.dng");
+
+    const auto chosen = runTool(config, "Fake merge", {"--reference", second, first, second});
+    INFO(chosen.err);
+    REQUIRE(chosen.code == cli::Success);
+    // The result goes beside the first input, whichever frame the others follow.
+    REQUIRE_THAT(chosen.out, ContainsSubstring("a-merged"));
+
+    const auto stranger = runTool(config, "Fake merge", {"--reference", other, first, second});
+    REQUIRE(stranger.code == cli::UsageError);
+    REQUIRE_THAT(stranger.err, ContainsSubstring("--reference"));
+    REQUIRE(stranger.started.empty());
+}
+
+TEST_CASE("Too few inputs, or an input given twice, is a usage error", "[cli][tools]") {
+    const test::TempDir config;
+    const test::TempDir shots;
+    const std::string first = shotIn(shots, "a.dng");
+    const std::string second = shotIn(shots, "b.dng");
+
+    const auto few = runTool(config, "hugin-panorama", {first});
+    REQUIRE(few.code == cli::UsageError);
+    REQUIRE_THAT(few.err, ContainsSubstring("at least 2"));
+
+    const auto twice = runTool(config, "hugin-panorama", {first, second, first});
+    REQUIRE(twice.code == cli::UsageError);
+    REQUIRE_THAT(twice.err, ContainsSubstring("given twice"));
+    REQUIRE(twice.started.empty());
+
+    ExternalToolStore(config.path()).save(fakeTool());
+    const auto spelled = runTool(config, "Fake merge", {first, shots.path().string() + "/./a.dng"});
+    REQUIRE(spelled.code == cli::UsageError);
+    REQUIRE_THAT(spelled.err, ContainsSubstring("given twice"));
+
+    REQUIRE(invoke({"tool", "run", "--config-dir", config.path().string()}).code ==
+            cli::UsageError);
+    REQUIRE(invoke({"tool", "run", "Fake merge", "--config-dir", config.path().string()}).code ==
+            cli::UsageError);
+}
+
+TEST_CASE("An unknown tool, or one whose programs are missing, is a usage error naming them",
+          "[cli][tools]") {
+    const test::TempDir config;
+    const test::TempDir shots;
+    const std::string first = shotIn(shots, "a.dng");
+
+    const auto unknown = runTool(config, "Nope", {first});
+    REQUIRE(unknown.code == cli::UsageError);
+    REQUIRE_THAT(unknown.err, ContainsSubstring("'Nope'"));
+    REQUIRE_THAT(unknown.err, ContainsSubstring("tool list"));
+    REQUIRE(unknown.started.empty());
+    REQUIRE(invoke({"tool", "show", "Nope", "--config-dir", config.path().string()}).code ==
+            cli::UsageError);
+
+    ExternalTool lost = fakeTool("Lost");
+    lost.steps = {ToolStep{{"arraw-no-such-program", "{output}"}}};
+    ExternalToolStore(config.path()).save(lost);
+    const auto missing = runTool(config, "Lost", {first});
+    REQUIRE(missing.code == cli::UsageError);
+    REQUIRE_THAT(missing.err, ContainsSubstring("arraw-no-such-program"));
+    REQUIRE(missing.started.empty());
+}
+
+TEST_CASE("A preflight failure exits 1 and names the frames", "[cli][tools]") {
+    const test::TempDir config;
+    ExternalToolStore(config.path()).save(fakeTool());
+    const test::TempDir shots;
+    const std::string first = shotIn(shots, "a.dng");
+    const std::string second = shotIn(shots, "b.dng");
+    std::ofstream(shots.file("b.xmp")) << "this is not xml <<<";
+
+    const auto result = runTool(config, "Fake merge", {first, second});
+    REQUIRE(result.code == cli::Failed);
+    REQUIRE(result.out.empty());
+    REQUIRE_THAT(result.err, ContainsSubstring("b.dng"));
+    // Nothing was written beside the frames, whatever the extension.
+    for (const auto& entry : std::filesystem::directory_iterator(shots.path())) {
+        CAPTURE(entry.path());
+        REQUIRE_FALSE(entry.path().filename().string().starts_with("a-merged"));
+    }
+
+    // The problem is reported as itself: its own sentence, or its name and reason in JSON.
+    const auto json = runTool(config, "Fake merge", {"--log-format", "json", first, second});
+    REQUIRE(json.code == cli::Failed);
+    REQUIRE_THAT(json.err, ContainsSubstring("external_tool_frame_rejected"));
+    REQUIRE_THAT(json.err, ContainsSubstring("sidecar"));
+    REQUIRE_THAT(json.err, ContainsSubstring("b.dng"));
+    REQUIRE_THAT(result.err, ContainsSubstring("b.xmp"));
+}
+
+TEST_CASE("--keep-workdir keeps the working folder of a success and reports it", "[cli][tools]") {
+    const test::TempDir config;
+    ExternalToolStore(config.path()).save(fakeTool());
+    const test::TempDir shots;
+    const auto result = runTool(config, "Fake merge",
+                                {"--keep-workdir", "--log-format", "json", "--mode", "original",
+                                 shotIn(shots, "a.dng"), shotIn(shots, "b.dng")});
+    INFO(result.err);
+    REQUIRE(result.code == cli::Success);
+    REQUIRE(result.out.ends_with("\n"));
+    REQUIRE(std::filesystem::exists(result.out.substr(0, result.out.size() - 1)));
+    // The notice's subject is the folder, which is still there.
+    std::filesystem::path kept;
+    std::istringstream lines(result.err);
+    for (std::string line; std::getline(lines, line);) {
+        const auto object = QJsonDocument::fromJson(QByteArray::fromStdString(line)).object();
+        if (object["notice"].toString() == "external_tool_workdir_kept") {
+            kept = std::filesystem::path(object["file"].toString().toStdU16String());
+        }
+    }
+    REQUIRE_FALSE(kept.empty());
+    REQUIRE(std::filesystem::is_directory(kept));
+    std::filesystem::remove_all(kept);
+}
+
+TEST_CASE("A linear run through the CLI writes a DNG beside the first input", "[cli][tools]") {
+    const test::TempDir config;
+    ExternalTool tool = fakeTool("Linear merge");
+    tool.defaultMode = FrameMode::Linear;
+    tool.modes = {FrameMode::Linear};
+    ExternalToolStore(config.path()).save(tool);
+    const test::TempDir shots;
+    const auto result =
+        runTool(config, "Linear merge", {shotIn(shots, "a.dng"), shotIn(shots, "b.dng")});
+    INFO(result.err);
+    REQUIRE(result.code == cli::Success);
+    const std::filesystem::path printed(result.out.substr(0, result.out.size() - 1));
+    REQUIRE(printed.parent_path() == shots.path());
+    REQUIRE(printed.extension() == ".dng");
+    REQUIRE(printed.filename().string().starts_with("a-merged"));
+    REQUIRE(std::filesystem::exists(printed));
+    // Frames that record no capture facts are assumed equal, which the user is told.
+    REQUIRE_THAT(result.err, ContainsSubstring("assumed equal"));
+    REQUIRE_THAT(result.err, ContainsSubstring("handing over frame 2 of 2: b.dng"));
+    REQUIRE_THAT(result.err, ContainsSubstring("step 1 of 1:"));
+}
+
+#ifndef _WIN32
+TEST_CASE("Ctrl+C cancels a run and exits 1", "[cli][tools]") {
+    const test::TempDir config;
+    ExternalTool slow = fakeTool("Slow");
+    slow.steps = {ToolStep{{ARRAW_FAKE_TOOL, "sleep", "30"}},
+                  ToolStep{{ARRAW_FAKE_TOOL, "merge", "{output}", "{first}"}}};
+    ExternalToolStore(config.path()).save(slow);
+    const test::TempDir shots;
+    const std::string first = shotIn(shots, "a.dng");
+
+    // Ignored until the run installs its own handler, so an early signal cannot end the suite.
+    const auto before = std::signal(SIGINT, SIG_IGN);
+    // Raised repeatedly until the run returns; extra raises are ignored again afterwards.
+    std::atomic<bool> done{false};
+    std::thread interrupter([&done] {
+        while (!done) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            std::raise(SIGINT);
+        }
+    });
+    const auto started = std::chrono::steady_clock::now();
+    const auto result = runTool(config, "Slow", {"--mode", "original", first});
+    const auto elapsed = std::chrono::steady_clock::now() - started;
+    done = true;
+    interrupter.join();
+    // The 30 s step was stopped, not merely skipped.
+    REQUIRE(elapsed < std::chrono::seconds(10));
+    // The previous disposition is back after the run.
+    REQUIRE(std::signal(SIGINT, before) == SIG_IGN);
+    INFO(result.err);
+    REQUIRE(result.code == cli::Failed);
+    REQUIRE(result.out.empty());
+    REQUIRE_THAT(result.err, ContainsSubstring("cancelled"));
+}
+#endif
+
+TEST_CASE("A failing tool exits 1 and names the log", "[cli][tools]") {
+    const test::TempDir config;
+    ExternalTool failing = fakeTool("Failing");
+    failing.steps = {ToolStep{{ARRAW_FAKE_TOOL, "fail", "3", "2"}},
+                     ToolStep{{ARRAW_FAKE_TOOL, "merge", "{output}", "{first}"}}};
+    ExternalToolStore(config.path()).save(failing);
+    const test::TempDir shots;
+    const auto result = runTool(config, "Failing", {shotIn(shots, "a.dng")});
+    REQUIRE(result.code == cli::Failed);
+    REQUIRE(result.out.empty());
+    REQUIRE_THAT(result.err, ContainsSubstring("failing with code 3"));
+    REQUIRE_THAT(result.err, ContainsSubstring("tool.log"));
+}
+
+TEST_CASE("The top-level help lists tool", "[cli][tools]") {
+    REQUIRE_THAT(invoke({"--help"}).out, ContainsSubstring("tool"));
+    const auto help = invoke({"tool", "--help"});
+    REQUIRE(help.code == cli::Success);
+    REQUIRE_THAT(help.out, ContainsSubstring("--reference"));
+    REQUIRE_THAT(help.out, ContainsSubstring("--mode"));
+    REQUIRE_THAT(help.out, ContainsSubstring("--keep-workdir"));
+    REQUIRE_THAT(help.out, ContainsSubstring("--device"));
 }

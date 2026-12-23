@@ -1,7 +1,10 @@
+#include "TiffSupport.h"
+#include "support/Fixtures.h"
 #include "support/RowBandLimit.h"
 #include "support/TempDir.h"
 #include "support/TestImages.h"
 
+#include <ExifInfo.h>
 #include <ImageExport.h>
 
 #include <QColor>
@@ -12,15 +15,19 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
+#include <exiv2/exiv2.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
+#include <optional>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 using namespace arraw;
@@ -575,4 +582,409 @@ TEST_CASE("An export is the same file on any number of threads", "[ImageExport][
     exportImage(image, directory.file("banded.tif"), options);
 
     REQUIRE(contents(directory.file("banded.tif")) == contents(directory.file("single.tif")));
+}
+
+namespace {
+
+/// @brief Makes a camera-native image of two pixels with distinct samples in every channel.
+///
+/// Float formats have a red above 1 in the second pixel; alpha is 1 throughout; integer formats
+/// count up from a different base per sample.
+ImageBuffer cameraImage(PixelFormat format) {
+    ImageBuffer image({2, 1}, format, CameraNative{});
+    switch (format) {
+    case PixelFormat::RgbF32:
+        std::ranges::copy(std::array<float, 6>{0.25F, 0.5F, 0.75F, 2.5F, 0.0F, 1.0F},
+                          image.samples<float>().begin());
+        break;
+    case PixelFormat::RgbaF32:
+        std::ranges::copy(std::array<float, 8>{0.25F, 0.5F, 0.75F, 1.0F, 2.5F, 0.0F, 1.0F, 1.0F},
+                          image.samples<float>().begin());
+        break;
+    case PixelFormat::RgbU16:
+    case PixelFormat::RgbaU16: {
+        const auto samples = image.samples<std::uint16_t>();
+        for (std::size_t index = 0; index < samples.size(); ++index) {
+            samples[index] = static_cast<std::uint16_t>(1000 + 7919 * index);
+        }
+        // Alpha stays opaque.
+        if (format == PixelFormat::RgbaU16) {
+            samples[3] = 65535;
+            samples[7] = 65535;
+        }
+        break;
+    }
+    case PixelFormat::RgbU8:
+    case PixelFormat::RgbaU8: {
+        const auto samples = image.samples<std::uint8_t>();
+        for (std::size_t index = 0; index < samples.size(); ++index) {
+            samples[index] = static_cast<std::uint8_t>(10 + 29 * index);
+        }
+        if (format == PixelFormat::RgbaU8) {
+            samples[3] = 255;
+            samples[7] = 255;
+        }
+        break;
+    }
+    }
+    return image;
+}
+
+/// @brief The fields and first-strip samples of a written TIFF.
+struct ReadBack {
+    std::uint16_t bits = 0;
+    std::uint16_t format = 0;
+    std::uint16_t samplesPerPixel = 0;
+    std::uint16_t photometric = 0;
+    std::uint16_t compression = 0;
+    std::vector<std::uint16_t> extraSamples;
+    bool hasIcc = false;
+    std::vector<std::byte> raw;
+
+    /// @brief Reinterprets the raw samples as a vector of the given type.
+    template <typename Sample> std::vector<Sample> samples() const {
+        std::vector<Sample> out(raw.size() / sizeof(Sample));
+        std::memcpy(out.data(), raw.data(), raw.size());
+        return out;
+    }
+};
+
+/// @brief Reads a written TIFF back into its fields and samples.
+ReadBack readBack(const std::filesystem::path& path) {
+    auto handle = tiffsupport::TiffHandle::readFile(path);
+    TIFF* tiff = handle.get();
+    ReadBack result;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    TIFFGetField(tiff, TIFFTAG_IMAGEWIDTH, &width);
+    TIFFGetField(tiff, TIFFTAG_IMAGELENGTH, &height);
+    TIFFGetField(tiff, TIFFTAG_BITSPERSAMPLE, &result.bits);
+    TIFFGetField(tiff, TIFFTAG_SAMPLEFORMAT, &result.format);
+    TIFFGetField(tiff, TIFFTAG_SAMPLESPERPIXEL, &result.samplesPerPixel);
+    TIFFGetField(tiff, TIFFTAG_PHOTOMETRIC, &result.photometric);
+    TIFFGetField(tiff, TIFFTAG_COMPRESSION, &result.compression);
+    std::uint16_t extraCount = 0;
+    const std::uint16_t* extras = nullptr;
+    if (TIFFGetField(tiff, TIFFTAG_EXTRASAMPLES, &extraCount, &extras) != 0) {
+        result.extraSamples.assign(extras, extras + extraCount);
+    }
+    std::uint32_t iccSize = 0;
+    void* icc = nullptr;
+    result.hasIcc = TIFFGetField(tiff, TIFFTAG_ICCPROFILE, &iccSize, &icc) != 0;
+    result.raw.resize(std::size_t{width} * height * result.samplesPerPixel * (result.bits / 8));
+    for (std::uint32_t y = 0; y < height; ++y) {
+        const auto rowBytes = result.raw.size() / height;
+        TIFFReadScanline(tiff, reinterpret_cast<std::uint8_t*>(result.raw.data()) + y * rowBytes,
+                         y);
+    }
+    return result;
+}
+
+} // namespace
+
+TEST_CASE("A camera-native image is written as 16-bit TIFF without conversion",
+          "[ImageExport][export][linear]") {
+    const test::TempDir directory;
+    const auto destination = directory.file("linear.tif");
+    ImageBuffer image = cameraImage(PixelFormat::RgbF32);
+    exportImage(image, destination, {.bitDepth = 16});
+
+    const auto read = readBack(destination);
+    REQUIRE(read.bits == 16);
+    REQUIRE(read.samplesPerPixel == 3);
+    const auto samples = read.samples<std::uint16_t>();
+    REQUIRE(samples.size() == 6);
+    REQUIRE(samples[0] == std::lround(0.25F * 65535.0F));
+    REQUIRE(samples[1] == std::lround(0.5F * 65535.0F));
+    REQUIRE(samples[2] == std::lround(0.75F * 65535.0F));
+}
+
+TEST_CASE("A camera-native image is written as float TIFF, values above 1 kept",
+          "[ImageExport][export][linear]") {
+    const test::TempDir directory;
+    const auto destination = directory.file("linear.tif");
+    exportImage(cameraImage(PixelFormat::RgbF32), destination, {.bitDepth = 32});
+
+    const auto read = readBack(destination);
+    REQUIRE(read.bits == 32);
+    REQUIRE(read.format == SAMPLEFORMAT_IEEEFP);
+    const auto samples = read.samples<float>();
+    REQUIRE(samples == std::vector<float>{0.25F, 0.5F, 0.75F, 2.5F, 0.0F, 1.0F});
+}
+
+TEST_CASE("16-bit clips above 1", "[ImageExport][export][linear]") {
+    const test::TempDir directory;
+    const auto destination = directory.file("linear.tif");
+    exportImage(cameraImage(PixelFormat::RgbF32), destination, {.bitDepth = 16});
+
+    const auto samples = readBack(destination).samples<std::uint16_t>();
+    REQUIRE(samples[3] == 65535);
+    REQUIRE(samples[4] == 0);
+}
+
+TEST_CASE("A linear TIFF has no ICC profile and an uncalibrated ColorSpace",
+          "[ImageExport][export][linear]") {
+    const test::TempDir directory;
+    const auto destination = directory.file("linear.tif");
+    exportImage(cameraImage(PixelFormat::RgbF32), destination,
+                {.bitDepth = 16, .embedProfile = true},
+                ExportMetadata{.source = test::fixture("exif-32x24.dng")});
+
+    REQUIRE_FALSE(readBack(destination).hasIcc);
+    auto file = Exiv2::ImageFactory::open(destination.string());
+    file->readMetadata();
+    const auto found = file->exifData().findKey(Exiv2::ExifKey("Exif.Photo.ColorSpace"));
+    REQUIRE(found != file->exifData().end());
+    REQUIRE(found->toInt64() == 65535);
+}
+
+TEST_CASE("Capture metadata is carried into a linear TIFF", "[ImageExport][export][linear]") {
+    const test::TempDir directory;
+    const auto destination = directory.file("linear.tif");
+    exportImage(cameraImage(PixelFormat::RgbF32), destination, {.bitDepth = 32},
+                ExportMetadata{.source = test::fixture("exif-32x24.dng")});
+
+    const ExifInfo info = readExif(destination);
+    REQUIRE(info.make == "Arraw");
+    REQUIRE(info.model == "Fixture One");
+    REQUIRE(info.exposureTime == URational{1, 250});
+    // The pixels are still the file's own.
+    REQUIRE(readBack(destination).samples<float>()[3] == 2.5F);
+}
+
+TEST_CASE("A camera-native image cannot be written as JPEG or PNG, or sharpened",
+          "[ImageExport][export][linear]") {
+    const test::TempDir directory;
+    const auto image = cameraImage(PixelFormat::RgbF32);
+    REQUIRE_THROWS_AS(exportImage(image, directory.file("a.jpg"), {}), std::invalid_argument);
+    REQUIRE_THROWS_AS(exportImage(image, directory.file("a.png"), {.bitDepth = 16}),
+                      std::invalid_argument);
+    REQUIRE_THROWS_AS(
+        exportImage(image, directory.file("a.tif"), {.bitDepth = 16, .sharpening = 10}),
+        std::invalid_argument);
+    REQUIRE_THROWS_AS(exportImage(image, directory.file("a.tif"), {.bitDepth = 8}),
+                      std::invalid_argument);
+    REQUIRE_FALSE(std::filesystem::exists(directory.file("a.tif")));
+}
+
+TEST_CASE("A working-encoding image cannot be written with 32 bits",
+          "[ImageExport][export][linear]") {
+    const test::TempDir directory;
+    REQUIRE_THROWS_AS(exportImage(test::rainbow(), directory.file("a.tif"), {.bitDepth = 32}),
+                      std::invalid_argument);
+}
+
+TEST_CASE("A linear TIFF is written uncompressed", "[ImageExport][export][linear]") {
+    const test::TempDir directory;
+    for (const int bits : {16, 32}) {
+        const auto destination = directory.file("linear" + std::to_string(bits) + ".tif");
+        exportImage(cameraImage(PixelFormat::RgbF32), destination, {.bitDepth = bits});
+        REQUIRE(readBack(destination).compression == COMPRESSION_NONE);
+    }
+}
+
+TEST_CASE("An opaque RGBA camera-native image is written with three samples",
+          "[ImageExport][export][linear]") {
+    const test::TempDir directory;
+    const auto destination = directory.file("linear.tif");
+    exportImage(cameraImage(PixelFormat::RgbaF32), destination, {.bitDepth = 32});
+
+    const auto read = readBack(destination);
+    REQUIRE(read.samplesPerPixel == 3);
+    REQUIRE(read.extraSamples.empty());
+    REQUIRE(read.samples<float>() == std::vector<float>{0.25F, 0.5F, 0.75F, 2.5F, 0.0F, 1.0F});
+}
+
+TEST_CASE("A transparent camera-native image keeps unassociated alpha",
+          "[ImageExport][export][linear]") {
+    const test::TempDir directory;
+    const auto destination = directory.file("linear.tif");
+    ImageBuffer image = cameraImage(PixelFormat::RgbaF32);
+    image.samples<float>()[7] = 0.5F;
+    exportImage(image, destination, {.bitDepth = 32});
+
+    const auto read = readBack(destination);
+    REQUIRE(read.samplesPerPixel == 4);
+    REQUIRE(read.extraSamples == std::vector<std::uint16_t>{EXTRASAMPLE_UNASSALPHA});
+    REQUIRE(read.samples<float>() ==
+            std::vector<float>{0.25F, 0.5F, 0.75F, 1.0F, 2.5F, 0.0F, 1.0F, 0.5F});
+}
+
+TEST_CASE("A 16-bit camera-native image round-trips exactly", "[ImageExport][export][linear]") {
+    const test::TempDir directory;
+    const ImageBuffer rgba = cameraImage(PixelFormat::RgbaU16);
+    exportImage(rgba, directory.file("rgba.tif"), {.bitDepth = 16});
+    const auto source = rgba.samples<std::uint16_t>();
+    const auto readRgba = readBack(directory.file("rgba.tif"));
+    REQUIRE(readRgba.samplesPerPixel == 3);
+    const std::vector<std::uint16_t> expectedRgb{source[0], source[1], source[2],
+                                                 source[4], source[5], source[6]};
+    REQUIRE(readRgba.samples<std::uint16_t>() == expectedRgb);
+
+    ImageBuffer transparent = cameraImage(PixelFormat::RgbaU16);
+    transparent.samples<std::uint16_t>()[3] = 12345;
+    exportImage(transparent, directory.file("alpha.tif"), {.bitDepth = 16});
+    const auto readAlpha = readBack(directory.file("alpha.tif"));
+    REQUIRE(readAlpha.samplesPerPixel == 4);
+    const auto expected = transparent.samples<std::uint16_t>();
+    REQUIRE(readAlpha.samples<std::uint16_t>() ==
+            std::vector<std::uint16_t>(expected.begin(), expected.end()));
+
+    const ImageBuffer rgb = cameraImage(PixelFormat::RgbU16);
+    exportImage(rgb, directory.file("rgb.tif"), {.bitDepth = 16});
+    const auto expectedRgbSource = rgb.samples<std::uint16_t>();
+    REQUIRE(readBack(directory.file("rgb.tif")).samples<std::uint16_t>() ==
+            std::vector<std::uint16_t>(expectedRgbSource.begin(), expectedRgbSource.end()));
+}
+
+namespace {
+
+/// @brief Exports a linear image carrying a fixture's capture group and some overrides.
+ExifInfo exportedWith(const std::filesystem::path& source, const CaptureOverrides& overrides,
+                      const std::filesystem::path& destination) {
+    exportImage(cameraImage(PixelFormat::RgbF32), destination, {.bitDepth = 32},
+                ExportMetadata{.source = source, .overrides = overrides});
+    return readExif(destination);
+}
+
+} // namespace
+
+TEST_CASE("A given 35 mm focal length is written when the source has none",
+          "[ImageExport][export][metadata]") {
+    const test::TempDir directory;
+    const auto source = test::fixture("linear-32x24-neutral.dng");
+    REQUIRE_FALSE(readExif(source).focalLengthIn35mmFilm);
+    const ExifInfo info = exportedWith(source, {.focalLength35mm = 28}, directory.file("a.tif"));
+    REQUIRE(info.focalLengthIn35mmFilm == 28);
+}
+
+TEST_CASE("The source's own 35 mm focal length wins", "[ImageExport][export][metadata]") {
+    const test::TempDir directory;
+    const test::TempDir other;
+    const auto original = test::fixture("exif-32x24.dng");
+    // Writes a copy of the source that has a 35 mm focal length.
+    const auto source = other.file("with35.dng");
+    std::filesystem::copy_file(original, source);
+    {
+        auto file = Exiv2::ImageFactory::open(source.string());
+        file->readMetadata();
+        file->exifData()["Exif.Photo.FocalLengthIn35mmFilm"] = std::uint16_t{85};
+        file->writeMetadata();
+    }
+    REQUIRE(readExif(source).focalLengthIn35mmFilm == 85);
+    const ExifInfo info = exportedWith(source, {.focalLength35mm = 28}, directory.file("a.tif"));
+    REQUIRE(info.focalLengthIn35mmFilm == 85);
+}
+
+TEST_CASE("An exposure override replaces the source's ExposureTime, FNumber and ISO",
+          "[ImageExport][export][metadata]") {
+    const test::TempDir directory;
+    const auto source = test::fixture("exif-32x24.dng");
+    const ExifInfo before = readExif(source);
+    REQUIRE(before.exposureTime == URational{1, 250});
+
+    const ExifInfo info = exportedWith(source,
+                                       {.exposureTime = URational{1, 2},
+                                        .fNumber = URational{8, 1},
+                                        .iso = 3200,
+                                        .focalLength = URational{24, 1}},
+                                       directory.file("a.tif"));
+    REQUIRE(info.exposureTime == URational{1, 2});
+    REQUIRE(info.fNumber == URational{8, 1});
+    REQUIRE(info.photographicSensitivity == 3200);
+    REQUIRE(info.focalLength == URational{24, 1});
+    REQUIRE(info.make == before.make);
+}
+
+TEST_CASE("An exact exposure override round-trips", "[ImageExport][export][metadata]") {
+    const test::TempDir directory;
+    const ExifInfo info = exportedWith(
+        test::fixture("exif-32x24.dng"),
+        {.exposureTime = URational{1, 250}, .fNumber = URational{28, 10}}, directory.file("a.tif"));
+    REQUIRE(info.exposureTime == URational{1, 250});
+    REQUIRE(info.fNumber == URational{28, 10});
+}
+
+TEST_CASE("Overrides are ignored when the capture group is not selected",
+          "[ImageExport][export][metadata]") {
+    const test::TempDir directory;
+    const auto destination = directory.file("a.tif");
+    MetadataSelection selection;
+    selection.capture = false;
+    exportImage(cameraImage(PixelFormat::RgbF32), destination, {.bitDepth = 32},
+                ExportMetadata{.source = test::fixture("exif-32x24.dng"),
+                               .selection = selection,
+                               .overrides = {.exposureTime = URational{1, 2},
+                                             .fNumber = URational{8, 1},
+                                             .iso = 3200,
+                                             .focalLength = URational{24, 1},
+                                             .focalLength35mm = 28}});
+    const ExifInfo info = readExif(destination);
+    CHECK_FALSE(info.exposureTime);
+    CHECK_FALSE(info.fNumber);
+    CHECK_FALSE(info.photographicSensitivity);
+    CHECK_FALSE(info.focalLength);
+    CHECK_FALSE(info.focalLengthIn35mmFilm);
+}
+
+TEST_CASE("A source 35 mm focal length of 0 counts as none", "[ImageExport][export][metadata]") {
+    const test::TempDir directory;
+    const test::TempDir other;
+    const auto source = other.file("with0.dng");
+    std::filesystem::copy_file(test::fixture("exif-32x24.dng"), source);
+    {
+        auto file = Exiv2::ImageFactory::open(source.string());
+        file->readMetadata();
+        file->exifData()["Exif.Photo.FocalLengthIn35mmFilm"] = std::uint16_t{0};
+        file->writeMetadata();
+    }
+    const ExifInfo info = exportedWith(source, {.focalLength35mm = 28}, directory.file("a.tif"));
+    REQUIRE(info.focalLengthIn35mmFilm == 28);
+}
+
+TEST_CASE("An override replaces the source's XMP-only capture values",
+          "[ImageExport][export][metadata]") {
+    const test::TempDir directory;
+    const test::TempDir other;
+    const auto source = other.file("xmponly.dng");
+    std::filesystem::copy_file(test::fixture("linear-32x24-neutral.dng"), source);
+    {
+        auto file = Exiv2::ImageFactory::open(source.string());
+        file->readMetadata();
+        file->exifData().clear();
+        file->xmpData()["Xmp.exif.ISOSpeedRatings"] = "100";
+        file->xmpData()["Xmp.exif.ExposureTime"] = "1/60";
+        file->xmpData()["Xmp.exif.FNumber"] = "4/1";
+        file->xmpData()["Xmp.exif.FocalLength"] = "50/1";
+        file->writeMetadata();
+    }
+    const auto destination = directory.file("a.tif");
+    exportImage(cameraImage(PixelFormat::RgbF32), destination, {.bitDepth = 32},
+                ExportMetadata{.source = source,
+                               .overrides = {.exposureTime = URational{1, 3},
+                                             .fNumber = URational{8, 1},
+                                             .iso = 3200,
+                                             .focalLength = URational{24, 1}}});
+    auto file = Exiv2::ImageFactory::open(destination.string());
+    file->readMetadata();
+    const auto& xmp = file->xmpData();
+    const auto iso = xmp.findKey(Exiv2::XmpKey("Xmp.exif.ISOSpeedRatings"));
+    REQUIRE(iso != xmp.end());
+    CHECK(iso->count() == 1);
+    CHECK(iso->toString(0) == "3200");
+    CHECK(xmp.findKey(Exiv2::XmpKey("Xmp.exif.ExposureTime"))->toString() == "1/3");
+    CHECK(xmp.findKey(Exiv2::XmpKey("Xmp.exif.FNumber"))->toString() == "8/1");
+    CHECK(xmp.findKey(Exiv2::XmpKey("Xmp.exif.FocalLength"))->toString() == "24/1");
+}
+
+TEST_CASE("Without overrides, the metadata is unchanged", "[ImageExport][export][metadata]") {
+    const test::TempDir directory;
+    const auto source = test::fixture("exif-32x24.dng");
+    const ExifInfo plain = exportedWith(source, {}, directory.file("a.tif"));
+    const ExifInfo before = readExif(source);
+    REQUIRE(plain.exposureTime == before.exposureTime);
+    REQUIRE(plain.fNumber == before.fNumber);
+    REQUIRE(plain.photographicSensitivity == before.photographicSensitivity);
+    REQUIRE(plain.focalLength == before.focalLength);
+    REQUIRE(plain.focalLengthIn35mmFilm == before.focalLengthIn35mmFilm);
 }

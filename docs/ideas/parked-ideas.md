@@ -162,6 +162,12 @@ PhotoPrism and Immich, and Lightroom and Bridge too.
 
 This covers GIMP, Krita, Affinity Photo and Photoshop.
 
+The external-tools hook (ADR 063) already has what an "Edit in…" round trip needs: the
+apply-settings frame mode (a TIFF of each shot as developed), command templates with
+placeholders, detection of programs on the `PATH`, a working folder with a log, and importing a
+result beside the source with a sidecar of its provenance. What stays parked is launching an
+interactive editor, watching the file and flagging a stale derivative.
+
 - **An "Edit in…" round trip:**
   - render the current state to a TIFF beside the RAW (`IMG_1234-edit.tif`),
     with an embedded ICC profile and the metadata;

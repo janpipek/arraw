@@ -56,6 +56,9 @@ namespace {
 constexpr auto rdfNamespace = QLatin1StringView("http://www.w3.org/1999/02/22-rdf-syntax-ns#");
 constexpr auto xmpNamespace = QLatin1StringView("http://ns.adobe.com/xap/1.0/");
 constexpr auto xmpPrefix = QLatin1StringView("xmp");
+constexpr auto mediaNamespace = QLatin1StringView("http://ns.adobe.com/xap/1.0/mm/");
+constexpr auto resourceRefNamespace =
+    QLatin1StringView("http://ns.adobe.com/xap/1.0/sType/ResourceRef#");
 
 /// @brief Wraps a new sidecar, as XMP packets are wrapped; the BOM is UTF-8's.
 constexpr auto newSidecar = "<?xpacket begin=\"\xEF\xBB\xBF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n"
@@ -87,6 +90,16 @@ Property xmpProperty(QLatin1StringView local) {
     return {xmpNamespace, xmpPrefix, QString(local)};
 }
 
+/// @brief Names `xmpMM:Ingredients`.
+Property ingredientsProperty() {
+    return {mediaNamespace, "xmpMM"_L1, "Ingredients"_L1};
+}
+
+/// @brief Names `stRef:filePath`.
+Property filePathProperty() {
+    return {resourceRefNamespace, "stRef"_L1, "filePath"_L1};
+}
+
 /// @brief Spells a path the way Qt takes it.
 QString qtPath(const std::filesystem::path& path) {
     return QString::fromStdU16String(path.u16string());
@@ -97,11 +110,6 @@ QString qtPath(const std::filesystem::path& path) {
 std::string_view withoutPlus(std::string_view text) {
     return text.starts_with('+') ? text.substr(1) : text;
 }
-
-/// @brief Extensions of the other image formats that can share a stem with a photograph.
-constexpr std::array<std::string_view, 12> otherExtensions = {".jpg",  ".jpeg", ".png",  ".tif",
-                                                              ".tiff", ".heic", ".heif", ".webp",
-                                                              ".avif", ".jxl",  ".bmp",  ".gif"};
 
 /// @brief One place a property appears in a document, as an attribute or as a child element.
 struct Occurrence {
@@ -184,14 +192,19 @@ bool isOwnNamespace(const QString& ns) {
     return ns.isEmpty() || std::ranges::find(own, ns) != own.end();
 }
 
+/// @brief Whether a property is `xmpMM:Ingredients`, which arraw reads as provenance.
+bool isIngredients(const QString& ns, const QString& local) {
+    return ns == "http://ns.adobe.com/xap/1.0/mm/"_L1 && local == "Ingredients"_L1;
+}
+
 /// @brief Lists the other tools' namespaces and how many properties each holds.
 ///
 /// Attributes are taken by name and then the child elements in document order,
 /// for Qt keeps attributes unordered.
 std::vector<ForeignNamespace> foreignNamespacesIn(const std::vector<QDomElement>& descriptions) {
     std::vector<ForeignNamespace> others;
-    const auto count = [&](const QString& ns, const QString& prefix) {
-        if (isOwnNamespace(ns)) {
+    const auto count = [&](const QString& ns, const QString& prefix, const QString& local) {
+        if (isOwnNamespace(ns) || isIngredients(ns, local)) {
             return;
         }
         const std::string uri = ns.toStdString();
@@ -212,12 +225,13 @@ std::vector<ForeignNamespace> foreignNamespacesIn(const std::vector<QDomElement>
         for (const QString& name : names) {
             const auto [prefix, local] = splitName(name);
             if (!prefix.isEmpty() && prefix != "xmlns"_L1) {
-                count(namespaceOf(description, prefix), prefix);
+                count(namespaceOf(description, prefix), prefix, local);
             }
         }
         for (QDomElement child = description.firstChildElement(); !child.isNull();
              child = child.nextSiblingElement()) {
-            count(resolved(child).ns, splitName(child.tagName()).first);
+            const Resolved name = resolved(child);
+            count(name.ns, splitName(child.tagName()).first, name.local);
         }
     }
     return others;
@@ -603,6 +617,11 @@ bool isSnapshotProperty(std::string_view key) {
            key == "snapshotNextId" || key == "snapshotRevision";
 }
 
+/// @brief Whether a key is part of a result's provenance (ADR 063).
+bool isProvenanceProperty(std::string_view key) {
+    return key == "derivedBy";
+}
+
 /// @brief Reads `arraw:activeStatePresent`; nothing when it is absent or not `True` or `False`.
 std::optional<bool> activeStateMarkerIn(const std::vector<QDomElement>& descriptions) {
     const auto found = occurrencesOf(descriptions, arrawProperty("activeStatePresent"));
@@ -862,7 +881,8 @@ void readUnknownKeys(const std::vector<QDomElement>& descriptions, DiagnosticLog
             const std::string key = property.local.toStdString();
             if (property.ns == ns && key != "version" && !isNegativeProperty(key) &&
                 !isLocalAdjustmentProperty(key) && !isSpotProperty(key) &&
-                !isSnapshotProperty(key) && findDescriptor(key) == nullptr) {
+                !isSnapshotProperty(key) && !isProvenanceProperty(key) &&
+                findDescriptor(key) == nullptr) {
                 log.record({.notice = Notice::SettingUnknown,
                             .severity = Severity::Warning,
                             .subject = subject,
@@ -870,6 +890,53 @@ void readUnknownKeys(const std::vector<QDomElement>& descriptions, DiagnosticLog
             }
         }
     }
+}
+
+/// @brief Finds `stRef:filePath` on an ingredient: an attribute or a child element of the item or
+/// of a nested `rdf:Description`.
+std::optional<QString> ingredientPathIn(const QDomElement& item) {
+    const std::vector<QDomElement> holders = [&] {
+        std::vector<QDomElement> found{item};
+        for (QDomElement child = item.firstChildElement(); !child.isNull();
+             child = child.nextSiblingElement()) {
+            if (isNamed(child, rdfNamespace, "Description"_L1)) {
+                found.push_back(child);
+            }
+        }
+        return found;
+    }();
+    const auto found = occurrencesOf(holders, filePathProperty());
+    if (found.empty() || !found.front().simple || found.front().text.isEmpty()) {
+        return std::nullopt;
+    }
+    return found.front().text;
+}
+
+/// @brief Reads the provenance: `xmpMM:Ingredients` and `arraw:derivedBy`; nothing when neither is
+/// there.
+std::optional<Provenance> provenanceIn(const std::vector<QDomElement>& descriptions) {
+    const auto ingredients = occurrencesOf(descriptions, ingredientsProperty());
+    const auto derivedBy = occurrencesOf(descriptions, arrawProperty("derivedBy"));
+    if (ingredients.empty() && derivedBy.empty()) {
+        return std::nullopt;
+    }
+    Provenance provenance;
+    if (!ingredients.empty() && !ingredients.back().element.isNull()) {
+        // The container is a Bag, as written; a Seq or Alt is read the same.
+        for (QDomElement list = ingredients.back().element.firstChildElement(); !list.isNull();
+             list = list.nextSiblingElement()) {
+            for (QDomElement item = list.firstChildElement(); !item.isNull();
+                 item = item.nextSiblingElement()) {
+                if (const auto path = ingredientPathIn(item)) {
+                    provenance.sources.emplace_back(path->toStdU16String());
+                }
+            }
+        }
+    }
+    if (!derivedBy.empty() && derivedBy.back().simple) {
+        provenance.tool = derivedBy.back().text.toStdString();
+    }
+    return provenance;
 }
 
 /// @brief Reads one of the lens switches, `True` or `False`.
@@ -1506,9 +1573,10 @@ std::filesystem::path arraw::sidecarPath(const std::filesystem::path& photo) {
     // Every RAW LibRaw opens counts (rawimport::openedRawExtensions), or a RAW
     // and its JPEG would share a sidecar; replace_extension adds the dot.
     const auto& raws = rawimport::openedRawExtensions;
-    const bool sharesStem = rawimport::hasRawExtension(photo)
-                                ? hasSibling(photo, raws)
-                                : hasSibling(photo, raws) || hasSibling(photo, otherExtensions);
+    const bool sharesStem =
+        rawimport::hasRawExtension(photo)
+            ? hasSibling(photo, raws)
+            : hasSibling(photo, raws) || hasSibling(photo, rawimport::otherImageExtensions);
     std::filesystem::path name = sharesStem ? photo.filename() : photo.stem();
     const std::filesystem::path directory = photo.parent_path();
     std::filesystem::path exact = directory / name;
@@ -1578,6 +1646,7 @@ std::optional<SidecarContents> arraw::readSidecar(const std::filesystem::path& p
     readUnknownKeys(descriptions, log, photo);
     contents.marks = marksIn(descriptions, log, photo);
     contents.creatorTool = creatorToolIn(descriptions);
+    contents.provenance = provenanceIn(descriptions);
     contents.others = foreignNamespacesIn(descriptions);
     return contents;
 }
@@ -1692,6 +1761,7 @@ void setSpots(const std::vector<QDomElement>& descriptions, QDomElement home,
 /// @brief A sidecar open for editing under its lock.
 struct Document {
     std::filesystem::path path;            ///< The sidecar file.
+    bool existed = false;                  ///< Whether the file was there before this write.
     QDomDocument dom;                      ///< Its latest content.
     std::vector<QDomElement> descriptions; ///< Its `rdf:Description`s.
     QDomElement home;                      ///< The one arraw's attributes go on.
@@ -1772,6 +1842,7 @@ void updateSidecar(const std::filesystem::path& photo, bool activeWrite,
     const SidecarLock lock(path);
     std::error_code error;
     const bool exists = std::filesystem::is_regular_file(path, error);
+    document.existed = exists;
     document.dom = exists ? parse(readBytes(path), path) : parse(QByteArray(newSidecar), path);
     QDomDocument& dom = document.dom;
 
@@ -1933,6 +2004,51 @@ void patchActive(Document& document, const DevelopState* state, const NegativeSe
     }
 }
 
+/// @brief Writes the provenance as `xmpMM:Ingredients` and `arraw:derivedBy`.
+///
+/// Sources are stored relative to the result's folder with `/` separators, with `..` where they
+/// lie outside it. An absolute source stays absolute only when no relative path exists (another
+/// drive). Callers pass absolute paths or paths already relative to the result's folder.
+void setProvenance(Document& document, const Provenance& provenance,
+                   const std::filesystem::path& result) {
+    const std::vector<QDomElement>& descriptions = document.descriptions;
+    QDomElement home = document.home;
+    const std::filesystem::path folder =
+        std::filesystem::absolute(result).lexically_normal().parent_path();
+    setProperty(descriptions, home, arrawProperty("derivedBy"),
+                provenance.tool.empty() ? std::nullopt
+                                        : std::optional{QString::fromStdString(provenance.tool)});
+    setProperty(descriptions, home, ingredientsProperty(), std::nullopt);
+    if (provenance.sources.empty()) {
+        return;
+    }
+    QDomDocument dom = home.ownerDocument();
+    const QString mediaPrefix = prefixOn(home, ingredientsProperty());
+    const QString rdfPrefix = prefixOn(home, {QString(rdfNamespace), "rdf"_L1, QString()});
+    const QString refPrefix = prefixOn(home, filePathProperty());
+    QDomElement list = dom.createElement(mediaPrefix + ":Ingredients");
+    QDomElement bag = dom.createElement(rdfPrefix + ":Bag");
+    for (const std::filesystem::path& source : provenance.sources) {
+        std::filesystem::path spelled = source;
+        if (source.is_absolute()) {
+            const std::filesystem::path relative =
+                source.lexically_normal().lexically_relative(folder);
+            if (!relative.empty()) {
+                spelled = relative;
+            }
+        }
+        QDomElement item = dom.createElement(rdfPrefix + ":li");
+        item.setAttribute(rdfPrefix + ":parseType", "Resource"_L1);
+        QDomElement field = dom.createElement(refPrefix + ":filePath");
+        field.appendChild(
+            dom.createTextNode(QString::fromStdU16String(spelled.generic_u16string())));
+        item.appendChild(field);
+        bag.appendChild(item);
+    }
+    list.appendChild(bag);
+    home.appendChild(list);
+}
+
 /// @brief Names every mark of a set.
 MarkChanges allOf(const PhotoMarks& marks) {
     return {.rating = marks.rating, .label = marks.label};
@@ -2087,6 +2203,21 @@ void arraw::writeSidecar(const Photo& photo, std::optional<SnapshotId> savedBase
                          const MarkChanges& marks) {
     checkRating(marks);
     writeActive(photo, true, savedBase, marks);
+}
+
+void arraw::writeResultSidecar(const Photo& result, const Provenance& provenance, bool withState) {
+    const DevelopState state = result.state();
+    updateSidecar(result.path(), withState, [&](Document& document) {
+        if (document.existed) {
+            throw std::runtime_error("sidecar " + document.path.string() +
+                                     " exists, so the result's was not written");
+        }
+        if (withState) {
+            patchActive(document, &state, nullptr, nullptr);
+        }
+        setProvenance(document, provenance, result.path());
+        return true;
+    });
 }
 
 MarkChanges arraw::changedMarks(const PhotoMarks& from, const PhotoMarks& to) {

@@ -1,9 +1,11 @@
 #pragma once
 
+#include "AppSettings.h"
 #include "BrushPainting.h"
 #include "CopySections.h"
 #include "CropEditing.h"
 #include "ExportQueue.h"
+#include "ExternalToolQueue.h"
 #include "HistogramCounter.h"
 #include "LensSupport.h"
 #include "MaskEditing.h"
@@ -19,6 +21,8 @@
 #include <EditSession.h>
 #include <ExportPresets.h>
 #include <ExportSettings.h>
+#include <ExternalToolRun.h>
+#include <ExternalTools.h>
 #include <ImageBuffer.h>
 #include <NegativeSettings.h>
 #include <Photo.h>
@@ -48,6 +52,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -130,6 +135,51 @@ public:
     void setExportPrompts(ExportPrompts prompts) {
         exportPrompts_ = std::move(prompts);
     }
+
+    /// @brief What the run dialog of an external tool gives.
+    struct ExternalToolChoice {
+        FrameMode mode = FrameMode::ApplySettings; ///< How the tool is given its frames.
+        std::size_t reference = 0;                 ///< Index of the reference among the shots.
+    };
+
+    /// @brief The questions and reports of a merge, which a test may answer without a dialog.
+    ///
+    /// Each member left empty is the real dialog or message box.
+    struct ExternalToolPrompts {
+        /// Gives the mode and reference to run with, or nothing when cancelled; receives the tool,
+        /// the shots' file names and the index of the reference proposed. Asked only of a tool
+        /// that accepts more than one mode.
+        std::function<std::optional<ExternalToolChoice>(const ExternalTool&, const QStringList&,
+                                                        std::size_t)>
+            choose;
+        /// Shows the frames a run refused and why; receives the text.
+        std::function<void(const QString&)> refused;
+        /// Shows that a run failed and offers its log; receives the text and the log's path.
+        std::function<void(const QString&, const std::filesystem::path&)> failed;
+        /// Shows the notices of a run that succeeded; receives the text, which names the result.
+        std::function<void(const QString&)> notices;
+    };
+
+    /// @brief Replaces the dialogs of runExternalTool; for tests.
+    /// @param prompts Answers; a member left empty keeps the real dialog.
+    void setExternalToolPrompts(ExternalToolPrompts prompts) {
+        externalToolPrompts_ = std::move(prompts);
+    }
+
+    /// @brief Merges shots with an external tool on a worker, then selects the result.
+    ///
+    /// Finishes the open photograph's pending edit and hands it over as the document of its shot,
+    /// so that its unsaved edits count in the modes that apply settings. The reference is the
+    /// open shot when it is among the shots, else the first. A tool that accepts several modes
+    /// asks which to use. The window carries on while the run goes; the status line shows its
+    /// progress with Cancel.
+    /// @param tool Tool to run.
+    /// @param primaries Primary files of the shots, in the order given to the tool.
+    /// @param searchPaths Folders to look for the tool's programs in besides the system's.
+    /// @param workRoot Folder to make the run's working folder in; empty for the system's.
+    void runExternalTool(const ExternalTool& tool, const QStringList& primaries,
+                         const std::vector<std::filesystem::path>& searchPaths = {},
+                         const std::filesystem::path& workRoot = {});
 
     /// @brief The question resetAllSettings asks, which a test may answer without a dialog.
     ///
@@ -290,10 +340,11 @@ private:
     /// @brief Exports shots as they were saved, into one folder chosen once.
     ///
     /// Asks for the settings once, then for the folder (starting at the last one used), names
-    /// the files with ::arraw::app::targetPaths, asks once about files that exist, and queues
-    /// one job per file. The jobs read each shot's sidecar on the export thread, so the open
-    /// photograph's unsaved edits are not included; the summary says so. The jobs report as one
-    /// batch: a summary when the last finishes, not a message per file.
+    /// the files with ::arraw::preflightExports, asks once about files that exist, and queues
+    /// one job of them all. The job reads each shot's sidecar on the export thread, so the open
+    /// photograph's unsaved edits are not included; the summary says so. A file that appears
+    /// before its turn is replaced under Replace all and skipped under Skip existing. The job
+    /// reports as one batch: a summary when the last file finishes, not a message per file.
     /// @param primaries Primary files of the shots.
     void exportShots(const QStringList& primaries);
 
@@ -321,9 +372,42 @@ private:
     /// @param given Settings to export with; nothing asks in the dialog.
     void exportShotsImpl(const QStringList& primaries, const std::optional<ExportSettings>& given);
 
-    /// @brief Reports a finished export, and closes the window if it was waiting for them.
+    /// @brief Shows the external tools as the items of a menu, read now.
+    ///
+    /// Each tool is an item, disabled with the reason when its programs are not found, when it
+    /// needs more shots than given, or when it is hidden by a built-in tool.
+    /// @param menu Menu to empty and fill.
+    /// @param primaries Primary files of the shots a choice acts on.
+    void fillMergeMenu(QMenu& menu, const QStringList& primaries);
+
+    /// @brief Shows a run's progress in the status line.
+    /// @param id Identifier the queue gave the run.
+    /// @param progress Where the run is.
+    void showExternalToolProgress(std::uint64_t id, const ToolProgress& progress);
+
+    /// @brief Reports the end of a run, and selects its result.
+    /// @param id Identifier the queue gave the run.
+    /// @param result Outcome delivered by the queue.
+    void finishExternalTool(std::uint64_t id, ExternalToolResult result);
+
+    /// @brief Cancels the runs that have not finished, and says so.
+    void cancelExternalTools();
+
+    /// @brief Stops the merges, if any, and closes the window once they have ended.
+    /// @param event The close event; accepted when nothing runs, else ignored.
+    void stopMergesThenClose(QCloseEvent* event);
+
+    /// @brief Shows the status line's text for the runs that have not finished, or clears it.
+    void showExternalToolStatus();
+
+    /// @brief Reports one file of an export job.
     /// @param result Outcome delivered by the export queue.
     void showExportResult(const ExportResult& result);
+
+    /// @brief Ends an export job: shows a batch's summary, forgets the job, and closes the window
+    /// if it was waiting for the last one.
+    /// @param id Identifier the queue gave the job.
+    void finishExport(std::uint64_t id);
 
     /// @brief Shows what the queue is working on in the status bar.
     void showExportProgress();
@@ -807,7 +891,9 @@ private:
     /// Marks can be set throughout. Opening another photograph meanwhile cancels the
     /// decode, and the window never shows a result of one photograph for another.
     /// @param document Photograph to show, already read with its sidecar and snapshots.
-    void showPhoto(OpenDocument document);
+    /// @param sidecarUnreadable Whether its sidecar could not be read, so that the document lacks
+    /// the edits saved in it.
+    void showPhoto(OpenDocument document, bool sidecarUnreadable);
 
     /// @brief Takes the pixels of the photograph being opened, or of a re-decode, or reports why
     /// there are none.
@@ -955,6 +1041,9 @@ private:
         /// Render key of the stored thumbnail each snapshot had when its thumbnail was last
         /// requested, or of the one written since.
         std::map<std::uint64_t, std::string> requestedKeys = {};
+        /// Whether the sidecar could not be read when the photograph was opened, or last reloaded
+        /// from it, so that the session lacks the edits saved there; the export refuses then.
+        bool sidecarUnreadable = false;
     };
 
     DebugLog& debugLog_;
@@ -1164,18 +1253,21 @@ private:
     /// Renders of the crop mode on their way, with the state each shows, oldest first.
     std::deque<std::pair<std::uint64_t, DevelopState>> cropRequests_;
 
-    /// @brief What the jobs of one exportShots call have done so far.
-    struct ExportBatch {
-        std::size_t total = 0;   ///< Jobs queued.
-        std::size_t written = 0; ///< Files written.
-        std::size_t failed = 0;  ///< Jobs that failed.
-        std::size_t skipped = 0; ///< Shots left out before queueing.
-        QStringList details;     ///< Failures, then skips and notices, for the tooltip.
-        QString note;            ///< Sentence the summary ends with, or empty.
+    /// @brief What the files of one exportShots job have done so far.
+    struct ExportTally {
+        std::size_t written = 0;   ///< Files written.
+        std::size_t failed = 0;    ///< Files that failed.
+        std::size_t skipped = 0;   ///< Shots left out before queueing or at their turn.
+        std::size_t cancelled = 0; ///< Files cancelled before they were written.
+        QStringList details;       ///< Failures, then skips and notices, for the tooltip.
+        QString note;              ///< Sentence the summary ends with, or empty.
     };
 
-    /// Batch of each queued job of exportShots, by the identifier the queue gave.
-    std::map<std::uint64_t, std::shared_ptr<ExportBatch>> exportBatches_;
+    /// Tally of each unfinished job of exportShots, by the identifier the queue gave.
+    std::map<std::uint64_t, ExportTally> exportTallies_;
+
+    /// Identifiers of the export jobs queued that have not finished.
+    std::set<std::uint64_t> unfinishedExports_;
 
     /// Answers that replace the export questions; empty members ask.
     ExportPrompts exportPrompts_;
@@ -1183,8 +1275,28 @@ private:
     /// The export presets file; empty when there is no configuration directory.
     std::optional<ExportPresetStore> exportPresets_;
 
-    /// File names of the exports that have not reported yet, by the identifier the queue gave.
-    std::map<std::uint64_t, QString> exportNames_;
+    /// File names of the exports that have not reported yet, by the identifier the queue gave
+    /// the job and the position of the file in it. A job's names go when it finishes, with those
+    /// of files that never report, such as a repeated photograph.
+    std::map<std::pair<std::uint64_t, std::size_t>, QString> exportNames_;
+
+    /// @brief What the window knows of a merge that has not finished.
+    struct ToolRunStatus {
+        QString text;       ///< What the status line says, without the step.
+        QString step;       ///< The step it is at, as a phrase; empty before the first.
+        QStringList frames; ///< File names of its shots, in the order given.
+        std::vector<std::filesystem::path> paths; ///< Files of its shots, in the order given.
+        bool cancelling = false;                  ///< Whether it has been asked to stop.
+    };
+
+    /// Merges that have not finished, by the identifier the queue gave.
+    std::map<std::uint64_t, ToolRunStatus> externalToolRuns_;
+
+    /// Answers that replace the merge questions; empty members ask.
+    ExternalToolPrompts externalToolPrompts_;
+
+    /// File > Merge.
+    QMenu* mergeMenu_ = nullptr;
 
     /// Whether the user chose to wait for the exports before closing.
     bool closeWhenIdle_ = false;
@@ -1218,6 +1330,13 @@ private:
     ///
     /// Declared after everything it reports to; see previewRenderer_.
     ExportQueue exportQueue_;
+
+    /// Worker that runs external tools.
+    ///
+    /// Declared after everything it reports to, and before photoLoader_; see previewRenderer_.
+    /// Its destructor cancels the run and waits for it: the frame being handed over, then up to
+    /// 2 s for the tool to end.
+    ExternalToolQueue externalToolQueue_;
 
     /// Workers that decode photographs and read camera previews (ADR 043).
     ///

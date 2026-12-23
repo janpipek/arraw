@@ -70,6 +70,17 @@ else()
     set(ARRAW_EXIV2 PkgConfig::EXIV2)
 endif()
 
+# TIFF and DNG writing and reading (ADR 064): libtiff 4.5 or newer, for the per-handle error
+# handlers (TIFFOpenOptionsSetErrorHandlerExtR) and TIFFOpenExt. Qt's TIFF plugin links libtiff
+# too and may own the global handlers, which is why nothing here uses them. Required, and
+# stopped at configure time with the way out, rather than failing inside the compiler. Linked
+# PRIVATE: no libtiff type appears in include/.
+find_package(TIFF 4.5)
+if(NOT TIFF_FOUND)
+    message(FATAL_ERROR "arraw needs the libtiff 4.5+ headers (libtiff-dev, libtiff-devel, "
+            "Homebrew libtiff, vcpkg tiff). In the sandbox: just sandbox-build")
+endif()
+
 # Lens profiles, optional at build time and required in a release (ADR 050). lensfun
 # resolves a lens's distortion, vignetting and lateral chromatic aberration; a build
 # without it still runs and says so, photograph by photograph, rather than rendering
@@ -337,9 +348,31 @@ add_library(arraw STATIC
         include/ConfigDirectory.h
         src/core/ConfigDirectory.cpp
         src/core/ConfigDirectoryRules.h
+        include/RenderDevice.h
+        src/core/RenderDevice.cpp
+        include/Renderer.h
+        src/core/Renderer.cpp
         include/ExportSettings.h
+        include/ExportBatch.h
+        include/ExportNaming.h
         include/ExportPresets.h
+        include/ExternalTools.h
+        src/core/ExternalTools.cpp
+        src/core/ExternalToolsJson.h
+        src/core/ExternalToolsJson.cpp
+        src/core/ConfigFileLock.cpp
+        src/core/ExternalToolStore.cpp
+        include/ExternalToolRun.h
+        src/core/ExternalToolRun.cpp
+        src/core/ToolProcess.h
+        src/core/ToolProcess.cpp
+        src/core/ResultPlacement.h
+        src/core/ResultPlacement.cpp
         src/core/ExportPresetStore.cpp
+        src/core/ExportNaming.cpp
+        src/core/PathKeys.h
+        src/core/PathKeys.cpp
+        src/core/ExportBatch.cpp
         src/core/ExportPresetsJson.h
         src/core/ExportPresetsJson.cpp
         src/core/ExportSettings.cpp
@@ -355,6 +388,12 @@ add_library(arraw STATIC
         src/core/ExifInfo.cpp
         src/core/Exiv2Support.h
         src/core/Exiv2Support.cpp
+        src/core/LinearDng.h
+        src/core/LinearDng.cpp
+        src/core/LinearTiff.h
+        src/core/LinearTiff.cpp
+        src/core/TiffSupport.h
+        src/core/TiffSupport.cpp
         src/core/MetadataEmbedding.h
         src/core/MetadataEmbedding.cpp
         src/core/EmbeddedPreview.cpp
@@ -410,7 +449,7 @@ target_include_directories(arraw PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/core/de
 # no display and no QGuiApplication, only a QCoreApplication for plugin paths.
 # Private: nothing in include/ mentions Qt, and CMake still propagates the link
 # requirement to consumers of this static library.
-target_link_libraries(arraw PRIVATE arraw-trace Qt6::Core Qt6::Gui Qt6::Xml ${ARRAW_LIBRAW} ${ARRAW_EXIV2})
+target_link_libraries(arraw PRIVATE arraw-trace Qt6::Core Qt6::Gui Qt6::Xml ${ARRAW_LIBRAW} ${ARRAW_EXIV2} TIFF::TIFF)
 if(ARRAW_HAVE_LENSFUN)
     target_link_libraries(arraw PRIVATE arraw-lensfun)
 endif()
@@ -444,7 +483,9 @@ add_library(arraw-gpu STATIC
         src/gpu/GpuDevelop.h
         src/gpu/GpuDevelop.cpp
         src/gpu/GpuPlan.h
-        src/gpu/GpuPlan.cpp)
+        src/gpu/GpuPlan.cpp
+        src/gpu/GpuRenderDevice.h
+        src/gpu/GpuRenderDevice.cpp)
 arraw_enable_warnings(arraw-gpu)
 # src/core/device too, because GpuContext.h hands out DeviceImages: whoever can
 # use the device can name what it makes.
@@ -569,8 +610,8 @@ add_library(arraw-app-core STATIC
         src/app/DisplayImage.h
         src/app/ExportQueue.cpp
         src/app/ExportQueue.h
-        src/app/ExportPaths.cpp
-        src/app/ExportPaths.h
+        src/app/ExternalToolQueue.cpp
+        src/app/ExternalToolQueue.h
         src/app/PhotoLoader.cpp
         src/app/PhotoLoader.h
         src/app/PreviewRenderer.cpp
@@ -659,6 +700,10 @@ add_library(arraw-app-ui STATIC
         src/app/ui/DevelopPanel.h
         src/app/ui/ExportDialog.cpp
         src/app/ui/ExportDialog.h
+        src/app/ui/ExternalToolRunDialog.cpp
+        src/app/ui/ExternalToolRunDialog.h
+        src/app/ui/ExternalToolsDialog.cpp
+        src/app/ui/ExternalToolsDialog.h
         src/app/ui/HistogramPanel.cpp
         src/app/ui/HistogramPanel.h
         src/app/ui/HistogramView.cpp
@@ -737,7 +782,9 @@ add_library(arraw-cli-core STATIC
         src/cli/StreamDiagnostics.h
         src/cli/TerminalStyle.h
         src/cli/TerminalText.h
-        src/cli/TerminalText.cpp)
+        src/cli/TerminalText.cpp
+        src/cli/ToolCommand.cpp
+        src/cli/ToolCommand.h)
 arraw_enable_warnings(arraw-cli-core)
 target_include_directories(arraw-cli-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/cli
         PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/core)

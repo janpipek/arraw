@@ -58,7 +58,9 @@ public:
             }
         }
         if (const auto encoding = token("encoding"); encoding) {
-            if (const auto parsed = parseOutputEncoding(*encoding)) {
+            if (isCameraLinearToken(*encoding)) {
+                settings.linear = true;
+            } else if (const auto parsed = parseOutputEncoding(*encoding)) {
                 settings.encoding = *parsed;
             } else {
                 return unusable("unknown encoding '" + *encoding + "'");
@@ -67,6 +69,9 @@ public:
         if (const auto depth = number("bitDepth")) {
             if (*depth == 16) {
                 settings.sixteenBit = true;
+            } else if (*depth == 32 && settings.linear &&
+                       settings.format == ImageFileFormat::Tiff) {
+                settings.floatSamples = true;
             } else if (*depth != 8) {
                 return unusable("unsupported bit depth");
             }
@@ -230,8 +235,8 @@ QJsonObject encode(const ExportPreset& preset, QJsonObject object) {
     const ExportSettings s = canonical(preset.settings);
     object["name"] = qs(preset.name);
     object["format"] = qs(tokenOf(s.format));
-    object["encoding"] = qs(tokenOf(s.encoding));
-    object["bitDepth"] = s.sixteenBit ? 16 : 8;
+    object["encoding"] = qs(encodingTokenOf(s));
+    object["bitDepth"] = s.floatSamples ? 32 : s.sixteenBit ? 16 : 8;
     if (s.resize) {
         QJsonObject box =
             object.value("size").isObject() ? object.value("size").toObject() : QJsonObject{};

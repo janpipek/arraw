@@ -97,20 +97,10 @@ std::optional<MarksFilter> cli::readMarksFilter(const QCommandLineParser& parser
 
 bool cli::passesFilter(const MarksFilter& filter, const std::filesystem::path& photograph,
                        bool useSidecar) {
-    if (!filter.isActive()) {
-        return true;
+    try {
+        return passesMarksFilter(filter, photograph, useSidecar);
+    } catch (const std::runtime_error& error) {
+        throw std::runtime_error(std::string(error.what()) +
+                                 "; fix the sidecar, or pass --no-sidecar");
     }
-    PhotoMarks marks;
-    if (useSidecar) {
-        try {
-            if (const auto contents = readSidecar(photograph)) {
-                marks = contents->marks;
-            }
-        } catch (const std::runtime_error& error) {
-            throw std::runtime_error(std::string(error.what()) +
-                                     "; its marks are unknown, so the filter cannot be applied; "
-                                     "fix the sidecar, or pass --no-sidecar");
-        }
-    }
-    return filter.matches(marks);
 }

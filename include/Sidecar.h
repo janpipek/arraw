@@ -91,6 +91,21 @@ struct ForeignNamespace {
     friend bool operator==(const ForeignNamespace&, const ForeignNamespace&) = default;
 };
 
+/// @brief Where a result came from: the files it was made of and the tool that made it.
+///
+/// Optional in a sidecar (ADR 063, section 7); its absence means "not derived", so the sidecar
+/// version does not change.
+struct Provenance {
+    /// @brief Source files, in order, as the sidecar spells them: relative to the result's folder
+    /// with `/` separators and `..` where needed; absolute only when no relative path exists.
+    std::vector<std::filesystem::path> sources;
+
+    /// @brief Name of the tool that made the result, from `arraw:derivedBy`; empty when unnamed.
+    std::string tool;
+
+    friend bool operator==(const Provenance&, const Provenance&) = default;
+};
+
 /// @brief What an XMP sidecar holds that arraw understands, and who else wrote in it.
 struct SidecarContents {
     /// @brief Develop state the sidecar records, or nothing when it records none.
@@ -141,6 +156,12 @@ struct SidecarContents {
 
     /// @brief Program that wrote the sidecar, from `xmp:CreatorTool`.
     std::optional<std::string> creatorTool;
+
+    /// @brief Where the photograph was derived from, or nothing when the sidecar says nothing.
+    ///
+    /// Read from `xmpMM:Ingredients` (an `rdf:Bag` of `stRef:filePath`, in any of RDF's equivalent
+    /// spellings, whoever wrote it) and `arraw:derivedBy`. Every writer keeps both.
+    std::optional<Provenance> provenance;
 
     /// @brief Namespaces of other tools, in the order of their first counted property.
     ///
@@ -333,6 +354,23 @@ void writeSidecar(const Photo& photo, std::optional<SnapshotId> savedBase);
 /// that cannot be read, and for a file that cannot be written.
 /// @throws ::arraw::SidecarLockTimeout if another writer holds the lock for too long.
 void writeSidecarMarks(const std::filesystem::path& photo, const PhotoMarks& marks);
+
+/// @brief Writes the sidecar of a result an external tool made, with its provenance.
+///
+/// Under the sibling lock, and only when the photograph has no sidecar: an existing one, of any
+/// content, is never written over. The sidecar gets `xmpMM:Ingredients`, an `rdf:Bag` of
+/// `stRef:filePath` (each source relative to the result's folder, with `/` separators and `..`
+/// where needed; absolute only when no relative path exists, as on another drive; callers pass
+/// absolute paths or paths already relative to that folder), and `arraw:derivedBy` when the tool is
+/// named. With @p withState the photograph's develop state is written as well (not its negative
+/// settings or marks); without, the sidecar records no state and the photograph starts from what
+/// its kind does. Later develop and marks writes keep the provenance.
+/// @param result Photograph the tool made, whose path names the sidecar.
+/// @param provenance What it was made of and by.
+/// @param withState Whether to write the photograph's develop state.
+/// @throws std::runtime_error if a sidecar exists (naming it) or the file cannot be written.
+/// @throws ::arraw::SidecarLockTimeout if another writer holds the lock for too long.
+void writeResultSidecar(const Photo& result, const Provenance& provenance, bool withState);
 
 /// @brief The marks a writer means to change, and no others.
 ///

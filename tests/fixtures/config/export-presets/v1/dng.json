@@ -1,0 +1,16 @@
+{
+  "arraw": 1,
+  "exportPresets": [
+    {
+      "allowEnlarging": false,
+      "bitDepth": 16,
+      "encoding": "camera-linear",
+      "format": "dng",
+      "metadata": {"capture": true, "descriptive": true, "location": false},
+      "name": "Linear DNG",
+      "quality": 90,
+      "sharpening": 0,
+      "size": null
+    }
+  ]
+}

@@ -3,6 +3,7 @@
 #include <LensCorrection.h>
 #include <LensDatabase.h>
 #include <LensMatch.h>
+#include <LensResolution.h>
 #include <NegativeSettings.h>
 #include <Photo.h>
 
@@ -21,7 +22,7 @@ namespace arraw::app {
 /// @brief Gives the lens database, loading it on the first call.
 ///
 /// What the window and the export queue call off the interface thread; tests give a fixture's.
-using LensDatabaseSource = std::function<const LensDatabase&()>;
+using LensDatabaseSource = ::arraw::LensDatabaseProvider;
 
 /// @brief Gives the process's lens database, as ::arraw::LensDatabase::system.
 /// @return A source for it.

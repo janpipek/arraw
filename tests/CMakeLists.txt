@@ -16,6 +16,7 @@ include(Catch)
 add_executable(arraw-tests
         main.cpp
         support/ImageCompare.cpp
+        support/SyntheticScenes.cpp
         support/TestImages.cpp
         test_AppSettings.cpp
         test_BrushBench.cpp
@@ -60,6 +61,7 @@ add_executable(arraw-tests
         test_LensMatch.cpp
         test_LensSettings.cpp
         test_LensStage.cpp
+        test_LinearRender.cpp
         test_LocalAdjustments.cpp
         test_LocalAdjustmentsJson.cpp
         test_LocalAdjustmentsSidecar.cpp
@@ -74,11 +76,24 @@ add_executable(arraw-tests
         test_ExifInfo.cpp
         test_ExportMetadata.cpp
         test_ExportQueue.cpp
+        test_ExternalToolQueue.cpp
         test_ConfigDirectory.cpp
-        test_ExportPaths.cpp
+        test_LinearDng.cpp
+        test_LinearDngRoundTrip.cpp
+        test_LinearTiff.cpp
+        test_TiffSupport.cpp
+        test_ExportBatch.cpp
+        test_ExportNaming.cpp
         test_ExportPresetsJson.cpp
         test_ExportPresetStore.cpp
         test_ExportSettings.cpp
+        test_ExternalTools.cpp
+        test_ExternalToolRun.cpp
+        test_ExternalToolsReal.cpp
+        test_ExternalToolStore.cpp
+        test_ExternalToolsJson.cpp
+        test_ResultPlacement.cpp
+        test_ToolProcess.cpp
         test_FilmStripRules.cpp
         test_Geometry.cpp
         test_Diagnostics.cpp
@@ -114,6 +129,8 @@ add_executable(arraw-tests
         test_Progress.cpp
         test_Region.cpp
         test_RenderCheckpoint.cpp
+        test_RenderDevice.cpp
+        test_Renderer.cpp
         test_Resample.cpp
         test_RowBands.cpp
         test_RawImport.cpp
@@ -162,9 +179,16 @@ target_compile_definitions(arraw-tests
 # cannot be caused through GpuContext.
 target_link_libraries(arraw-tests
         PRIVATE arraw arraw-gpu arraw-app-core arraw-cli-core arraw-trace Catch2::Catch2 Qt6::Gui Qt6::GuiPrivate Qt6::Xml
-        # exiv2 itself, to write the EXIF tags test_ExifInfo.cpp reads back.
-        ${ARRAW_EXIV2})
+        # exiv2 itself, to write the EXIF tags test_ExifInfo.cpp reads back; LibRaw itself, to
+        # open a DNG with other parameters than arraw's (test_LinearDngRoundTrip.cpp).
+        ${ARRAW_EXIV2} TIFF::TIFF ${ARRAW_LIBRAW})
 set_target_properties(arraw-tests PROPERTIES AUTOMOC OFF)
+# A stand-in for an external tool, which the tool runs start as a real program would be: compiled
+# rather than a script, so that the cases run on Windows too. Standard library only.
+add_executable(arraw-fake-tool support/FakeTool.cpp)
+arraw_enable_warnings(arraw-fake-tool)
+add_dependencies(arraw-tests arraw-fake-tool)
+target_compile_definitions(arraw-tests PRIVATE ARRAW_FAKE_TOOL="$<TARGET_FILE:arraw-fake-tool>")
 arraw_deploy_qt_plugins(arraw-tests)
 
 # Widget behavior runs separately because the core suite owns a QCoreApplication.
@@ -182,6 +206,8 @@ add_executable(arraw-widget-tests
         test_MainWindowView.cpp
         test_MainWindowCopy.cpp
         test_MainWindowExport.cpp
+        test_ExternalToolsDialog.cpp
+        test_MainWindowExternalTools.cpp
         test_MainWindowPasteShots.cpp
         test_MainWindowCrop.cpp
         test_MainWindowMasks.cpp
@@ -208,7 +234,9 @@ target_link_libraries(arraw-widget-tests PRIVATE arraw-app-ui arraw-trace Qt6::T
 # The painting session reads the process-wide brush coverage cache.
 target_include_directories(arraw-widget-tests PRIVATE ${CMAKE_SOURCE_DIR}/src/core)
 target_compile_definitions(arraw-widget-tests
-        PRIVATE ARRAW_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+        PRIVATE ARRAW_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+                ARRAW_FAKE_TOOL="$<TARGET_FILE:arraw-fake-tool>")
+add_dependencies(arraw-widget-tests arraw-fake-tool)
 set_target_properties(arraw-widget-tests PROPERTIES AUTOMOC ON)
 arraw_deploy_qt_plugins(arraw-widget-tests)
 # The widget tests share one QSettings file and one thumbnail cache, so under
@@ -264,6 +292,7 @@ add_executable(arraw-gpu-tests
         gpu/test_GpuPreviewRenderer.cpp
         gpu/test_GpuProgress.cpp
         gpu/test_GpuRenderDigest.cpp
+        gpu/test_GpuRenderer.cpp
         gpu/test_GpuDevelop.cpp
         gpu/test_GpuLadder.cpp
         gpu/test_GpuLens.cpp
@@ -325,6 +354,20 @@ add_test(NAME arraw-cli.unknown-export-preset-is-a-usage-error
         -- $<TARGET_FILE:arraw-cli> export -o ${CMAKE_CURRENT_BINARY_DIR}
         --config-dir ${CMAKE_CURRENT_BINARY_DIR} --export-preset no-such-preset
         ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/testcard-61x41-srgb8.png)
+# An unknown tool is a usage error that loads no platform: the tools file is read before any
+# application is made.
+add_test(NAME arraw-cli.unknown-tool-is-a-usage-error
+        COMMAND ${CMAKE_COMMAND} -DEXPECTED_EXIT=2 -DEXPECTED_ERR=no-such-tool -P ${arraw_expect_exit}
+        -- $<TARGET_FILE:arraw-cli> tool run no-such-tool --config-dir ${CMAKE_CURRENT_BINARY_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/linear-32x24-neutral.dng)
+set_tests_properties(arraw-cli.unknown-tool-is-a-usage-error
+        PROPERTIES ENVIRONMENT ${arraw_no_platform})
+# A float export that is not camera-linear is a usage error, not a failed input.
+add_test(NAME arraw-cli.float-without-linear-is-a-usage-error
+        COMMAND ${CMAKE_COMMAND} -DEXPECTED_EXIT=2 -DEXPECTED_ERR=camera-linear -P ${arraw_expect_exit}
+        -- $<TARGET_FILE:arraw-cli> export -o ${CMAKE_CURRENT_BINARY_DIR}
+        --format tiff --bit-depth 32
+        ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/linear-32x24-neutral.dng)
 
 # An export never aborts for a platform it does not need: a platform Qt cannot
 # start (xcb without a display) is bypassed for arraw's headless one, so the
