@@ -808,6 +808,10 @@ private:
     /// decode, and the window never shows a result of one photograph for another.
     /// @param document Photograph to show, already read with its sidecar and snapshots.
     void showPhoto(OpenDocument document);
+    /// @brief Warns, once per open session, that the stored crop is narrowed to its locked aspect.
+    /// @param shape Frame the photograph is planned against: the decoded one.
+    /// @param preface Message shown before the warning, so that it does not replace it.
+    void noteCropSnap(SourceShape shape, const QString& preface = {});
 
     /// @brief Takes the pixels of the photograph being opened, or of a re-decode, or reports why
     /// there are none.
@@ -955,6 +959,8 @@ private:
         /// Render key of the stored thumbnail each snapshot had when its thumbnail was last
         /// requested, or of the one written since.
         std::map<std::uint64_t, std::string> requestedKeys = {};
+        /// Whether the crop's snapping to its aspect has been reported for this session.
+        bool cropSnapNoticed = false;
     };
 
     DebugLog& debugLog_;

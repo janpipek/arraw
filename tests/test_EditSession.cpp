@@ -28,6 +28,12 @@ Photo testPhoto() {
     return {"photo.dng", ImageMetadata{ImageSize{32, 24}, workingEncoding}};
 }
 
+/// @brief Gives the state a document starts from, which an edit that ends where it began returns
+/// to.
+DevelopState untouched() {
+    return testPhoto().state();
+}
+
 } // namespace
 
 TEST_CASE("A session starts from the photograph it is given", "[session]") {
@@ -48,7 +54,7 @@ TEST_CASE("Changing the state replaces it and keeps the photograph", "[session]"
     REQUIRE(session.photo().state() == brighter);
     REQUIRE(session.photo().path() == original.path());
     REQUIRE(session.photo().metadata() == original.metadata());
-    REQUIRE(original.state() == DevelopState{});
+    REQUIRE(original.state() == defaultStateFor(original.metadata().encoding));
 }
 
 namespace {
@@ -86,7 +92,7 @@ TEST_CASE("An edit shows every update and commits as one step", "[session][histo
     REQUIRE_FALSE(session.editing());
     REQUIRE(session.photo().state() == exposed(1.0F));
     session.undo();
-    REQUIRE(session.photo().state() == DevelopState{});
+    REQUIRE(session.photo().state() == untouched());
     REQUIRE_FALSE(session.canUndo());
 }
 
@@ -95,7 +101,7 @@ TEST_CASE("An edit that ends where it began leaves no step", "[session][history]
 
     session.begin();
     session.update(exposed(1.0F));
-    session.update(DevelopState{});
+    session.update(untouched());
     session.commit();
 
     REQUIRE_FALSE(session.canUndo());
@@ -112,7 +118,7 @@ TEST_CASE("Cancelling an edit restores where it began", "[session][history]") {
     REQUIRE_FALSE(session.editing());
     REQUIRE(session.photo().state() == exposed(0.5F));
     session.undo();
-    REQUIRE(session.photo().state() == DevelopState{});
+    REQUIRE(session.photo().state() == untouched());
     REQUIRE_FALSE(session.canUndo());
 }
 
@@ -122,7 +128,7 @@ TEST_CASE("Updating, committing or cancelling needs an open edit", "[session][hi
     REQUIRE_THROWS_AS(session.update(exposed(1.0F)), std::logic_error);
     REQUIRE_THROWS_AS(session.commit(), std::logic_error);
     REQUIRE_THROWS_AS(session.cancel(), std::logic_error);
-    REQUIRE(session.photo().state() == DevelopState{});
+    REQUIRE(session.photo().state() == untouched());
 }
 
 TEST_CASE("An invalid update changes nothing and keeps the edit open", "[session][history]") {
@@ -157,7 +163,7 @@ TEST_CASE("Beginning while an edit is open commits it first", "[session][history
     session.undo();
     REQUIRE(session.photo().state() == exposed(1.0F));
     session.undo();
-    REQUIRE(session.photo().state() == DevelopState{});
+    REQUIRE(session.photo().state() == untouched());
 }
 
 TEST_CASE("Undo and redo walk the steps both ways", "[session][history]") {
@@ -169,7 +175,7 @@ TEST_CASE("Undo and redo walk the steps both ways", "[session][history]") {
     REQUIRE(session.photo().state() == exposed(1.0F));
     REQUIRE(session.canRedo());
     session.undo();
-    REQUIRE(session.photo().state() == DevelopState{});
+    REQUIRE(session.photo().state() == untouched());
     session.redo();
     session.redo();
     REQUIRE(session.photo().state() == exposed(2.0F));
@@ -185,7 +191,7 @@ TEST_CASE("A new step clears what could be redone", "[session][history]") {
 
     REQUIRE_FALSE(session.canRedo());
     session.undo();
-    REQUIRE(session.photo().state() == DevelopState{});
+    REQUIRE(session.photo().state() == untouched());
 }
 
 TEST_CASE("Undoing in the middle of an edit reverts it and leaves it to redo",
@@ -213,7 +219,7 @@ TEST_CASE("Redo is still offered while an open edit has changed nothing", "[sess
     REQUIRE(session.canRedo());
     session.update(exposed(2.0F));
     REQUIRE_FALSE(session.canRedo());
-    session.update(DevelopState{});
+    session.update(untouched());
     REQUIRE(session.canRedo());
 
     session.redo();
@@ -408,7 +414,7 @@ TEST_CASE("History of a new session is just the opening state", "[session][histo
     const EditSession session(testPhoto());
 
     REQUIRE(session.history().size() == 1);
-    CHECK(session.history()[0] == HistoryStep{DevelopState{}, EditOrigin::Opened, {}, {}});
+    CHECK(session.history()[0] == HistoryStep{untouched(), EditOrigin::Opened, {}, {}});
     CHECK(session.position() == 0);
 }
 
@@ -429,7 +435,7 @@ TEST_CASE("goTo moves both ways and keeps every step", "[session][history]") {
 
     session.goTo(0);
     CHECK(session.position() == 0);
-    CHECK(session.photo().state() == DevelopState{});
+    CHECK(session.photo().state() == untouched());
     CHECK(session.canRedo());
     CHECK(session.history() == before);
 
@@ -508,7 +514,7 @@ TEST_CASE("Commit and setState record the origin and detail", "[session][history
     session.update(exposed(1.0F));
     session.commit(EditOrigin::Crop);
     session.setState(exposed(2.0F), EditOrigin::Preset, "Warm");
-    session.setState(DevelopState{}, EditOrigin::Reset);
+    session.setState(untouched(), EditOrigin::Reset);
 
     REQUIRE(session.history().size() == 4);
     CHECK(session.history()[1].origin == EditOrigin::Crop);
@@ -521,7 +527,7 @@ TEST_CASE("An edit that ends where it began leaves no step whatever its origin",
           "[session][history]") {
     EditSession session(testPhoto());
 
-    session.setState(DevelopState{}, EditOrigin::Paste);
+    session.setState(untouched(), EditOrigin::Paste);
 
     CHECK(session.history().size() == 1);
 }
@@ -543,7 +549,7 @@ TEST_CASE("Discarding changes restarts history at the saved state", "[session][h
     session.discardChanges();
 
     REQUIRE(session.history().size() == 1);
-    CHECK(session.history()[0] == HistoryStep{DevelopState{}, EditOrigin::Opened, {}, {}});
+    CHECK(session.history()[0] == HistoryStep{untouched(), EditOrigin::Opened, {}, {}});
     CHECK(session.position() == 0);
 }
 
@@ -693,7 +699,7 @@ TEST_CASE("A negative edit is one history step that undo and redo move with the 
     REQUIRE(session.photo().negative() == NegativeSettings{});
     REQUIRE(session.photo().state() == exposed(1.0F));
     session.undo();
-    REQUIRE(session.photo().state() == DevelopState{});
+    REQUIRE(session.photo().state() == untouched());
     session.redo();
     session.redo();
     REQUIRE(session.photo().negative() == vng);
@@ -843,7 +849,7 @@ TEST_CASE("Cancelling an edit restores the negative", "[session][negative]") {
     session.cancel();
 
     REQUIRE(session.photo().negative() == vignetted(40.0F));
-    REQUIRE(session.photo().state() == DevelopState{});
+    REQUIRE(session.photo().state() == untouched());
     REQUIRE(session.history().size() == 2);
 }
 
@@ -873,7 +879,7 @@ TEST_CASE("An open negative drag can be undone, and redo is lost when it commits
     REQUIRE_FALSE(session.canRedo());
     session.commit();
     REQUIRE(session.history().size() == 2);
-    REQUIRE(session.history()[1].state == DevelopState{});
+    REQUIRE(session.history()[1].state == untouched());
 }
 
 TEST_CASE("State and negative changed in one edit make one step", "[session][negative]") {

@@ -13,7 +13,7 @@ Photo\.__suffix__:
         **kwargs: Any,
     ) -> Photo:
         """
-        Return a photograph with `state` (and `marks`, and `negative`) replacing the current ones wholesale, then flat snake_case keywords applied, e.g. exposure=0.7, which edit the settings of the state. `rating` and `label` change the marks instead (label=None clears it). Applies no rules: each keyword is assigned as it is, so a turn leaves the crop where it was. `edited` applies the rules of the editing frontends.
+        Return a photograph with `state` (and `marks`, and `negative`) replacing the current ones wholesale, then flat snake_case keywords applied, e.g. exposure=0.7, which edit the settings of the state. `rating` and `label` change the marks instead (label=None clears it). Applies no rules: each keyword is assigned as it is, so a turn leaves the crop where it was, and a crop_rectangle keeps the crop aspect, which by default is locked to the original: a rectangle off that ratio is trimmed to it when developed, unless crop_aspect is FreeCropAspect(). `edited` applies the rules of the editing frontends, where a crop rectangle frees the aspect.
         """
 
 DevelopSettings\.__suffix__:

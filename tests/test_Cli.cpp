@@ -1716,7 +1716,7 @@ TEST_CASE("Flips and geometry keys the flags do not name stay as the sidecar has
     const auto raw = copyRaw(directory, "frame.dng");
     DevelopSettings settings = photoDefaults(raw);
     settings.geometry.flipHorizontal = true;
-    settings.geometry.crop.rectangle = UprightCropRect{0.1, 0.1, 0.5, 0.9};
+    settings.geometry.crop = {UprightCropRect{0.1, 0.1, 0.5, 0.9}, FreeCropAspect{}};
     sidecarWith(raw, settings);
 
     /// Naming the tone alone touches no geometry: the flip and the rectangle stay.
@@ -3514,7 +3514,8 @@ TEST_CASE("Info --json is one document with the settings in table order", "[cli]
         REQUIRE(file.value("marks").toObject().value("label").isNull());
         // What a RAW starts from, against the neutral settings the document assumes.
         const QJsonObject settings = file.value("settings").toObject();
-        REQUIRE(settings.size() == 2);
+        REQUIRE(settings.size() == 3);
+        REQUIRE(settings.value("cropAspect").toString() == "original");
         REQUIRE(settings.value("baseLook").toString() == "standard");
         REQUIRE(settings.value("colorNoiseReduction").toDouble() == 25.0);
     }
@@ -4457,4 +4458,31 @@ TEST_CASE("The top-level help lists export-preset", "[cli][presets]") {
     REQUIRE_THAT(invoke({"--help"}).out, ContainsSubstring("export-preset"));
     REQUIRE_THAT(invoke({"export-preset", "--help"}).out, ContainsSubstring("--config-dir"));
     REQUIRE_THAT(invoke({"export", "--help"}).out, ContainsSubstring("--export-preset"));
+}
+
+TEST_CASE("An export warns once that a stored crop was narrowed to its aspect, and succeeds",
+          "[cli][sidecar][crop]") {
+    const test::TempDir directory;
+    const auto raw = copyRaw(directory, "frame.dng");
+    // 0.6 over 0.5 of a 4:3 frame is 1.6, off the 4:3 the crop is locked to.
+    DevelopSettings settings = photoDefaults(raw);
+    settings.geometry.crop = {UprightCropRect{0.0, 0.0, 0.6, 0.5}, CropRatio{4.0 / 3.0}};
+    sidecarWith(raw, settings);
+
+    int code = -1;
+    std::string err;
+    const QImage image = exportedPng(raw, {}, &code, &err);
+    CHECK(code == 0);
+    CHECK_FALSE(image.isNull());
+    CHECK(err.find("narrowed to that aspect") != std::string::npos);
+    CHECK(err.find("4:3") != std::string::npos);
+    CHECK(err.find("narrowed to that aspect") == err.rfind("narrowed to that aspect"));
+
+    // A crop that agrees with its aspect says nothing.
+    settings.geometry.crop = {UprightCropRect{0.0, 0.0, 0.5, 0.5}, CropRatio{4.0 / 3.0}};
+    sidecarWith(raw, settings);
+    err.clear();
+    (void)exportedPng(raw, {}, &code, &err);
+    CHECK(code == 0);
+    CHECK(err.find("narrowed") == std::string::npos);
 }

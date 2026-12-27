@@ -193,6 +193,11 @@ enum class Notice {
     /// build. It is read with the look that stands in for it and the id is kept as it is: the id,
     /// then the id of the look used instead (ADR 060, section 5).
     BaseLookUnknown,
+
+    /// @brief A photograph's stored crop no longer matches the aspect it is locked to, as when
+    /// the frame decodes at another size than it was drawn on, so it was narrowed to that aspect
+    /// about its centre (ADR 014): the stored rectangle's width over height, then the locked one.
+    CropSnapped,
 };
 
 /// @brief One detail of a diagnostic, kept as a value rather than as prose.

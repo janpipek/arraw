@@ -7,14 +7,19 @@
 #include "ui/MainWindow.h"
 #include "ui/PhotoView.h"
 #include "ui/SettingSlider.h"
+#include "ui/StatusLine.h"
 
+#include <DevelopState.h>
 #include <GeometrySettings.h>
+#include <ImageImport.h>
+#include <Photo.h>
 #include <PhotoMarks.h>
 #include <Sidecar.h>
 
 #include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
+#include <QCoreApplication>
 #include <QDoubleSpinBox>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -264,4 +269,67 @@ TEST_CASE("Right in the crop mode keeps the crop and steps to the next photograp
     REQUIRE(saved);
     REQUIRE(saved->state);
     CHECK(saved->state->settings.geometry.rotation == QuarterTurn::Clockwise90);
+}
+
+namespace {
+
+/// Rows of the debug log's diagnostics that are a snapped crop.
+int snapNotices(DebugLog& debugLog) {
+    int count = 0;
+    for (int row = 0; row < debugLog.diagnostics.rowCount(); ++row) {
+        const QModelIndex index = debugLog.diagnostics.index(row, DiagnosticModel::NoticeColumn);
+        count += debugLog.diagnostics.data(index, Qt::DisplayRole).toString() == "CropSnapped";
+    }
+    return count;
+}
+
+/// A photograph with a crop locked to 4:3 and drawn as the given rectangle, written beside it.
+std::filesystem::path photoWithCrop(const test::TempDir& folder, UprightCropRect rectangle) {
+    const auto path = folder.file("a.dng");
+    std::filesystem::copy_file(std::filesystem::path(ARRAW_TEST_DATA_DIR) / "preview-32x24.dng",
+                               path);
+    const Photo bare = openPhoto(path);
+    DevelopState state = bare.state();
+    state.settings.geometry.crop = {rectangle, CropRatio{4.0 / 3.0}};
+    writeSidecar(Photo(path, bare.metadata(), state));
+    return path;
+}
+
+} // namespace
+
+TEST_CASE("Opening a photograph whose crop is off its aspect says it was narrowed once",
+          "[app][window][crop]") {
+    const test::TempDir folder;
+    // 1.6 on a 4:3 frame, locked to 4:3.
+    const auto path = photoWithCrop(folder, {0.0, 0.0, 0.6, 0.5});
+    DebugLog debugLog;
+    MainWindow window{debugLog};
+    window.openInitialPath(path);
+    window.show();
+    auto* view = window.findChild<PhotoView*>();
+    auto* status = window.findChild<StatusLine*>();
+    REQUIRE(view != nullptr);
+    REQUIRE(status != nullptr);
+    REQUIRE(QTest::qWaitFor([&] { return !view->wholeFrameImage().isNull(); }, 20000));
+    // The model takes its rows on its own thread.
+    REQUIRE(QTest::qWaitFor([&] { return snapNotices(debugLog) > 0; }, 5000));
+    CHECK(status->message().contains("Crop narrowed to its 4:3 aspect"));
+    CHECK(snapNotices(debugLog) == 1);
+}
+
+TEST_CASE("Opening a photograph whose crop matches its aspect says nothing",
+          "[app][window][crop]") {
+    const test::TempDir folder;
+    // 16 over 12 pixels is 4:3 exactly.
+    const auto path = photoWithCrop(folder, {0.0, 0.0, 0.5, 0.5});
+    DebugLog debugLog;
+    MainWindow window{debugLog};
+    window.openInitialPath(path);
+    window.show();
+    auto* view = window.findChild<PhotoView*>();
+    auto* status = window.findChild<StatusLine*>();
+    REQUIRE(QTest::qWaitFor([&] { return !view->wholeFrameImage().isNull(); }, 20000));
+    QCoreApplication::processEvents();
+    CHECK_FALSE(status->message().contains("Crop narrowed"));
+    CHECK(snapNotices(debugLog) == 0);
 }

@@ -10,6 +10,7 @@
 #include "WhiteBalanceChoice.h"
 
 #include <BaseLooks.h>
+#include <CropGeometry.h>
 #include <Edits.h>
 #include <SettingDescriptors.h>
 
@@ -64,14 +65,18 @@ struct PresetRatio {
     AspectEntry entry;
     const char* label;
     double widthOverHeight;
+
+    /// Builds the entry from the shared table of named ratios.
+    constexpr PresetRatio(AspectEntry which, const NamedAspect& named)
+        : entry(which), label(named.label), widthOverHeight(named.widthOverHeight) {}
 };
 
 constexpr std::array<PresetRatio, 5> presetRatios{{
-    {AspectEntry::Square, "1:1", 1.0},
-    {AspectEntry::FourByFive, "4:5", 5.0 / 4.0},
-    {AspectEntry::FiveBySeven, "5:7", 7.0 / 5.0},
-    {AspectEntry::TwoByThree, "2:3", 3.0 / 2.0},
-    {AspectEntry::SixteenByNine, "16:9", 16.0 / 9.0},
+    {AspectEntry::Square, namedAspects[0]},
+    {AspectEntry::FourByFive, namedAspects[1]},
+    {AspectEntry::FiveBySeven, namedAspects[2]},
+    {AspectEntry::TwoByThree, namedAspects[3]},
+    {AspectEntry::SixteenByNine, namedAspects[4]},
 }};
 
 /// How close two ratios must be to be the same preset.
@@ -563,7 +568,7 @@ void DevelopPanel::chooseCustomAspect() {
 
 void DevelopPanel::applyGeometryReset() {
     DevelopState next = shown_;
-    next.settings.geometry = GeometrySettings{};
+    next.settings.geometry = defaultGeometry_;
     if (next.settings.geometry == shown_.settings.geometry) {
         return;
     }
@@ -593,7 +598,7 @@ void DevelopPanel::showGeometry(const GeometrySettings& geometry) {
     aspectCombo_->setItemText(custom, customText);
     aspectCombo_->setCurrentIndex(aspectCombo_->findData(static_cast<int>(entry)));
     lockButton_->setChecked(entry != AspectEntry::Free);
-    cropResetButton_->setEnabled(geometry != GeometrySettings{});
+    cropResetButton_->setEnabled(geometry != defaultGeometry_);
 }
 
 void DevelopPanel::setCropMode(bool cropping) {
@@ -840,6 +845,7 @@ DevelopPanel::DevelopPanel(QWidget* parent) : QWidget(parent) {
 
 void DevelopPanel::showState(const DevelopState& state, const PanelContext& context) {
     shown_ = state;
+    defaultGeometry_ = context.defaults.geometry;
     photo_ = context.photo;
     const ColorSettings& color = shown_.settings.color;
 
@@ -1029,8 +1035,8 @@ void DevelopPanel::applyEdit(const SettingSlider& row, double value) {
         try {
             emit stateEdited(withDisplayedStraighten(photo_, editStart_, value));
         } catch (const std::invalid_argument&) {
-            // A geometry that is not valid for the frame (a crop that disagrees with its
-            // locked aspect, say) cannot be fitted; assign the angle alone and let the render
+            // A geometry that is not valid for the frame (a malformed rectangle, say)
+            // cannot be fitted; assign the angle alone and let the render
             // report the geometry, as it does without an edit.
             DevelopState next = editStart_;
             next.settings.geometry.straighten = storedStraighten(next.settings.geometry, value);

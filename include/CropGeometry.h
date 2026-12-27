@@ -7,6 +7,7 @@
 
 #include <array>
 #include <optional>
+#include <string>
 
 /// @file
 /// @brief The rules of ADR 014 for editing a geometry, as pure functions over
@@ -102,6 +103,55 @@ struct SourceShape {
     return {decoded.size(), decoded.orientation()};
 }
 
+/// @brief What a snapped crop was drawn at and what it was held to.
+struct CropSnap {
+    /// Width over height of the stored rectangle, as framed on this photograph.
+    double stored = 0.0;
+    /// Width over height the crop is locked to.
+    double locked = 0.0;
+    /// Source pixels the snap trims from the longer side of the stored rectangle.
+    double trimmed = 0.0;
+};
+
+/// @brief Smallest trim, in source pixels, that ::arraw::cropSnapFor reports.
+inline constexpr double minimumReportedCropTrim = 1.0;
+
+/// @brief Tells whether geometryPlanFor() would snap the stored crop to its locked aspect.
+///
+/// A cheap query that shares geometryPlanFor()'s test and tolerance; it plans nothing and logs
+/// nothing, so a caller raises ::arraw::Notice::CropSnapped once per photograph. A snap that trims
+/// less than ::arraw::minimumReportedCropTrim pixels is still made by the plan but not reported:
+/// it is size noise, not a visible change.
+/// @return The ratios and the trim, or nothing when there is no rectangle, no locked aspect, they
+/// agree, or the trim is below a pixel.
+/// @throws std::invalid_argument as geometryPlanFor() does for invalid geometry.
+[[nodiscard]] std::optional<CropSnap> cropSnapFor(SourceShape source,
+                                                  const GeometrySettings& settings);
+
+/// @brief A ratio with the name a crop menu gives it.
+struct NamedAspect {
+    /// Name, as the Develop panel labels it.
+    const char* label;
+    /// Landscape width over height.
+    double widthOverHeight;
+};
+
+/// Ratios with names, in the order of the crop menu; 4:3 has no entry of its own there.
+inline constexpr std::array<NamedAspect, 6> namedAspects{{
+    {"1:1", 1.0},
+    {"4:5", 5.0 / 4.0},
+    {"5:7", 7.0 / 5.0},
+    {"2:3", 3.0 / 2.0},
+    {"16:9", 16.0 / 9.0},
+    {"4:3", 4.0 / 3.0},
+}};
+
+/// @brief Names a width-over-height ratio as the crop menu would.
+///
+/// A ratio in ::arraw::namedAspects, in either orientation, within 0.1%, by its label; any other
+/// as `1.50:1` (landscape) or `1:1.50` (portrait).
+[[nodiscard]] std::string aspectName(double ratio);
+
 /// @brief Frame a geometry resolves to on a photograph: what a crop editor draws and measures.
 struct CropFrame {
     /// @brief Width of the uncropped upright frame, straighten included.
@@ -130,8 +180,9 @@ struct CropFrame {
 /// @param geometry Geometry to resolve.
 /// @return The upright frame, the resolved crop and the valid content.
 /// @throws std::invalid_argument if @p geometry is not valid for @p source, as
-/// ::arraw::develop refuses it: a straighten out of its limits, a crop that is
-/// not well formed, or one that disagrees with its locked aspect.
+/// ::arraw::develop refuses it: a straighten out of its limits, or a crop that is
+/// not well formed. A crop that disagrees with its locked aspect is not refused; the frame's
+/// crop is the stored rectangle snapped to the aspect (::arraw::geometryPlanFor).
 [[nodiscard]] CropFrame cropFrameFor(SourceShape source, const GeometrySettings& geometry);
 
 /// @brief Gives the width-over-height ratio an aspect locks a frame's crop to.
@@ -279,8 +330,8 @@ struct CropFrame {
 /// is. One that is not becomes the crop the engine would resolve it to: shrunk
 /// about its centre, keeping its aspect, or moved when nothing fits there
 /// (ADR 014). An automatic crop is returned as it is. A crop that disagrees
-/// with its locked aspect is refused, not reshaped: ::arraw::withAspect is the
-/// rule that reshapes a crop to a ratio.
+/// with its locked aspect is rewritten to the snapped crop the engine resolves
+/// it to (inscribed in the stored rectangle, about its centre).
 /// @param source Shape of the photograph.
 /// @param geometry Geometry whose crop is fitted.
 /// @throws std::invalid_argument if @p geometry is not valid for @p source in any other way

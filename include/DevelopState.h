@@ -52,7 +52,9 @@ struct DevelopState {
 /// ::arraw::rawDefaultColorNoiseReduction instead, as in Lightroom, because
 /// demosaiced sensor data always carries colour noise; anything else starts
 /// neutral, as an encoded picture has been through someone's noise reduction
-/// already.
+/// already. Every kind starts with the Original crop aspect locked, unlike
+/// ::arraw::CropSettings, whose neutral default is free: a sidecar that omits
+/// the aspect keeps meaning free.
 ///
 /// What uses it: a photograph opened with no sidecar, or with one that records
 /// no develop settings (::arraw::SidecarContents::state), a photograph made from

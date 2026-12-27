@@ -210,7 +210,7 @@ TEST_CASE("Resetting clears the spots and keeps both counters", "[spots]") {
     CHECK(reset.spots.empty());
     CHECK(reset.nextSpotId == SpotId{4});
     CHECK(reset.nextLocalAdjustmentId == LocalAdjustmentId{5});
-    CHECK(reset.settings == DevelopSettings{});
+    CHECK(reset.settings == defaultStateFor(workingEncoding).settings);
 }
 
 TEST_CASE("Copied settings leave the target's spots and counter alone", "[spots][copied]") {

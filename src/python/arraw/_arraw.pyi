@@ -1940,7 +1940,7 @@ class SidecarContents:
 @overload
 def default_state(metadata: ImageMetadata) -> DevelopState:
     """
-    The state a photograph of this kind starts from: colour noise reduction 25 for a RAW, the neutral DevelopState() for anything else. What open() gives a photograph with no sidecar.
+    The state a photograph of this kind starts from: colour noise reduction 25 for a RAW, otherwise neutral, with the original crop aspect locked for any kind. What open() gives a photograph with no sidecar.
     """
 
 @overload
@@ -2116,7 +2116,7 @@ class Photo:
         **kwargs: Any,
     ) -> Photo:
         """
-        Return a photograph with `state` (and `marks`, and `negative`) replacing the current ones wholesale, then flat snake_case keywords applied, e.g. exposure=0.7, which edit the settings of the state. `rating` and `label` change the marks instead (label=None clears it). Applies no rules: each keyword is assigned as it is, so a turn leaves the crop where it was. `edited` applies the rules of the editing frontends.
+        Return a photograph with `state` (and `marks`, and `negative`) replacing the current ones wholesale, then flat snake_case keywords applied, e.g. exposure=0.7, which edit the settings of the state. `rating` and `label` change the marks instead (label=None clears it). Applies no rules: each keyword is assigned as it is, so a turn leaves the crop where it was, and a crop_rectangle keeps the crop aspect, which by default is locked to the original: a rectangle off that ratio is trimmed to it when developed, unless crop_aspect is FreeCropAspect(). `edited` applies the rules of the editing frontends, where a crop rectangle frees the aspect.
         """
 
 def open(path: str | os.PathLike, *, sidecar: bool = True) -> Photo:

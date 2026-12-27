@@ -443,6 +443,7 @@ TEST_CASE("A photograph without a sidecar opens with what its kind starts from",
     // A RAW: colour noise reduction at Lightroom's 25 and the newest base look, everything else
     // neutral.
     DevelopState expected;
+    expected.settings.geometry.crop.aspect = OriginalCropAspect{};
     expected.settings.noiseReduction.color = rawDefaultColorNoiseReduction;
     expected.settings.tone.baseLook.token = std::string(defaultBaseLook());
     REQUIRE(photo.state() == expected);
