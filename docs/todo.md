@@ -408,6 +408,13 @@ on branch `brush-prototype`.
 
 ## Lightroom XMP import (user, 2026-10-20; later, when the develop set is mature)
 
+Widened (user, 2026-12-27): import development settings from other editors too, "with some
+degree of reliability". Candidates beyond Camera Raw `crs:`: darktable (its `darktable:history`
+XMP, binary-encoded module params per version), RawTherapee (`.pp3`, plain INI), Capture One
+(`.cos`, XML), DxO (`.dop`). Same rules as below: explicit, approximated, with a report of what
+mapped, what was approximated and what was dropped. Reliability per source to be judged in the
+ADR; Camera Raw first, RawTherapee is likely the cheapest second.
+
 Not planned. An explicit import of a Lightroom (Camera Raw, `crs:`) XMP sidecar into the
 matching arraw settings, never automatic. To scope in an ADR before any code:
 - **Mapping table:** `crs:` keys (Exposure2012, Contrast2012, Highlights2012, Shadows2012,
