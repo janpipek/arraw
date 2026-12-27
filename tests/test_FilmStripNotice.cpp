@@ -3,8 +3,11 @@
 #include "ui/FilmStrip.h"
 
 #include <QApplication>
+#include <QClipboard>
 #include <QContextMenuEvent>
+#include <QDir>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QItemSelectionModel>
 #include <QLabel>
 #include <QListView>
@@ -513,4 +516,89 @@ TEST_CASE("Copy and Paste Settings are in the strip's context menu", "[app][film
     choose(at("b.jpg"), "Paste Settings");
     REQUIRE(pasted.size() == 2);
     CHECK(pasted.back() == QStringList{name("b.jpg")});
+}
+
+TEST_CASE("Copy Path and Delete Settings are in the strip's context menu",
+          "[app][filmstrip][copy]") {
+    Tree tree;
+    Strip holder;
+    FilmStrip& strip = holder.strip;
+    strip.resize(700, 160);
+    strip.setFolder(tree.folder.path());
+    strip.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&strip));
+    REQUIRE(listed(strip));
+    auto* list = strip.findChild<QListView*>();
+    REQUIRE(list);
+    REQUIRE(QTest::qWaitFor([&] { return list->model()->rowCount() == 1; }, 10000));
+    touch(tree.folder.file("b.jpg"));
+    touch(tree.folder.file("c.jpg"));
+    strip.refreshFolder();
+    REQUIRE(QTest::qWaitFor([&] { return list->model()->rowCount() == 3; }, 10000));
+
+    QList<QStringList> deleted;
+    QObject::connect(&strip, &FilmStrip::deleteSettingsRequested, &strip,
+                     [&](const QStringList& primaries) { deleted << primaries; });
+    // Triggers the action with an object name and tells its text; empty when there is none.
+    const auto choose = [&](const QModelIndex& at, const QString& objectName) {
+        QString text;
+        QTimer pick;
+        QObject::connect(&pick, &QTimer::timeout, &pick, [&] {
+            auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            if (menu == nullptr) {
+                return;
+            }
+            for (QAction* action : menu->actions()) {
+                if (action->objectName() == objectName) {
+                    text = action->text();
+                    action->trigger();
+                }
+            }
+            menu->close();
+        });
+        pick.start(10);
+        const QPoint where = list->visualRect(at).center();
+        QContextMenuEvent event(QContextMenuEvent::Mouse, where,
+                                list->viewport()->mapToGlobal(where));
+        QApplication::sendEvent(list->viewport(), &event);
+        return text;
+    };
+    const auto at = [&](const char* file) {
+        for (int row = 0; row < list->model()->rowCount(); ++row) {
+            if (list->model()->index(row, 0).data(Qt::DisplayRole).toString() == QString(file)) {
+                return list->model()->index(row, 0);
+            }
+        }
+        return QModelIndex();
+    };
+    const auto native = [&](const char* file) {
+        return QDir::toNativeSeparators(
+            QFileInfo(QString::fromStdU16String(tree.folder.file(file).u16string()))
+                .absoluteFilePath());
+    };
+    REQUIRE(at("a.jpg").isValid());
+    REQUIRE(at("b.jpg").isValid());
+    REQUIRE(at("c.jpg").isValid());
+
+    // One shot: its path alone, no trailing newline.
+    list->selectionModel()->select(at("a.jpg"), QItemSelectionModel::ClearAndSelect);
+    CHECK(choose(at("b.jpg"), "filmStripCopyPathAction") == "Copy Path");
+    CHECK(QGuiApplication::clipboard()->text() == native("b.jpg"));
+
+    // A selection holding the clicked shot: every path, one per line.
+    list->selectionModel()->select(at("c.jpg"), QItemSelectionModel::Select);
+    CHECK(choose(at("a.jpg"), "filmStripCopyPathAction") == "Copy Paths");
+    const QStringList lines = QGuiApplication::clipboard()->text().split('\n');
+    CHECK(lines.size() == 2);
+    CHECK(lines.contains(native("a.jpg")));
+    CHECK(lines.contains(native("c.jpg")));
+    CHECK_FALSE(QGuiApplication::clipboard()->text().endsWith('\n'));
+
+    // Delete Settings asks for the same shots as Paste does.
+    CHECK(choose(at("b.jpg"), "filmStripDeleteSettingsAction") == "Delete Settings…");
+    REQUIRE(deleted.size() == 1);
+    CHECK(deleted.back().size() == 1);
+    CHECK(choose(at("c.jpg"), "filmStripDeleteSettingsAction") == "Delete Settings…");
+    REQUIRE(deleted.size() == 2);
+    CHECK(deleted.back().size() == 2);
 }

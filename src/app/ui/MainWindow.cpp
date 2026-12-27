@@ -10,6 +10,7 @@
 #include "DebugDiagnostics.h"
 #include "DebugLog.h"
 #include "DebugWindow.h"
+#include "DeleteSettingsDialog.h"
 #include "DevelopPanel.h"
 #include "DisplayImage.h"
 #include "ExportDialog.h"
@@ -25,6 +26,7 @@
 #include "RenderDelay.h"
 #include "RenderProgressPie.h"
 #include "SettingPresentation.h"
+#include "SettingsDeletion.h"
 #include "SettingsDialog.h"
 #include "SnapshotModel.h"
 #include "SpotEditing.h"
@@ -2711,6 +2713,114 @@ void MainWindow::pasteSettingsOntoShots(const QStringList& primaries) {
         tr("Pasting settings onto %n shot(s)…", nullptr, static_cast<int>(count)));
 }
 
+void MainWindow::deleteSettingsOnShots(const QStringList& primaries) {
+    if (primaries.isEmpty()) {
+        return;
+    }
+    std::vector<std::filesystem::path> others;
+    std::optional<std::filesystem::path> openPath;
+    for (const QString& primary : primaries) {
+        std::filesystem::path path(primary.toStdU16String());
+        if (open_ && open_->session.photo().path() == path) {
+            openPath = std::move(path);
+        } else {
+            others.push_back(std::move(path));
+        }
+    }
+    const auto refuseOpen = [this](const QString& name) {
+        statusLine_->showMessage(
+            tr("Settings cannot be deleted from %1 now: it is loading, cropped, saving a "
+               "snapshot or showing one.")
+                .arg(name),
+            6000);
+    };
+    const QString openName = openPath ? toQString(openPath->filename()) : QString();
+    if (openPath &&
+        (!editable() || photoView_->isCropMode() || open_->structuralTicket.has_value())) {
+        refuseOpen(openName);
+        return;
+    }
+    const std::size_t total = others.size() + (openPath ? 1 : 0);
+    const QString firstName =
+        toQString(openPath && others.empty() ? openPath->filename() : others.front().filename());
+    const bool discards = openPath && open_->session.hasUnsavedChanges();
+    std::optional<SettingsDeletion> scope;
+    if (deletePrompts_.choose) {
+        scope = deletePrompts_.choose(total, firstName, openPath ? openName : QString());
+    } else {
+        DeleteSettingsDialog dialog(total, firstName, openPath ? openName : QString(), this);
+        if (dialog.exec() == QDialog::Accepted) {
+            scope = dialog.scope();
+        }
+    }
+    // The window may have changed under the question.
+    if (!scope) {
+        return;
+    }
+    if (openPath && (!open_ || open_->session.photo().path() != *openPath || !editable() ||
+                     photoView_->isCropMode() || open_->structuralTicket.has_value())) {
+        refuseOpen(openName);
+        return;
+    }
+    PasteBatch batch;
+    batch.deletion = true;
+    batch.tally.total = total;
+    if (openPath) {
+        // Not through the writer: the session must not save, or take another step, between the
+        // deletion and the reload, and it is one file.
+        bool carried = false;
+        guarded([&] {
+            developPanel_->finishPendingEdit();
+            cancelOverlayGestures();
+            ShotDeletion deleted = ShotDeletion::NothingToDelete;
+            try {
+                deleted = deleteShotSettings(*openPath, *scope);
+            } catch (const std::exception& error) {
+                ++batch.tally.failed;
+                batch.details << QStringLiteral("%1: %2").arg(openName,
+                                                              QString::fromUtf8(error.what()));
+                carried = true;
+                return;
+            }
+            carried = true;
+            filmStrip_->noteOwnWrite(*openPath);
+            filmStrip_->noteSettingsSaved(*openPath);
+            // What the sidecar holds now becomes the session, edits and history included.
+            try {
+                DebugDiagnostics log(debugLog_.diagnostics);
+                adoptReadDocument(openDocument(*openPath, log));
+            } catch (const std::exception& error) {
+                ++batch.tally.failed;
+                batch.details << tr("%1: cannot reload the sidecar: %2")
+                                     .arg(openName, QString::fromUtf8(error.what()));
+                return;
+            }
+            if (deleted == ShotDeletion::Deleted || discards) {
+                ++batch.tally.pasted;
+            } else {
+                ++batch.tally.unchanged;
+            }
+        });
+        if (!carried) {
+            ++batch.tally.failed;
+            batch.details << tr("%1: the settings could not be deleted").arg(openName);
+        }
+    }
+    if (others.empty()) {
+        statusLine_->showMessage(deletionSummary(batch.tally),
+                                 batch.tally.failed > 0 ? 12000 : 8000, batch.details.join('\n'));
+        return;
+    }
+    batch.owed = others.size();
+    const std::size_t count = others.size();
+    PasteJob job;
+    job.deletion = *scope;
+    const std::uint64_t number = pasteWriter_.submit(std::move(others), std::move(job));
+    pasteBatches_.emplace(number, std::move(batch));
+    statusLine_->showMessage(
+        tr("Deleting settings of %n shot(s)…", nullptr, static_cast<int>(count)));
+}
+
 void MainWindow::pasteWriteLanded(const PasteWriteResult& result) {
     const auto found = pasteBatches_.find(result.batch);
     if (found == pasteBatches_.end()) {
@@ -2767,8 +2877,8 @@ void MainWindow::showPasteSummary(std::uint64_t batch) {
         lines = lines.first(shown);
         lines << tr("… and %n more", nullptr, static_cast<int>(rest));
     }
-    statusLine_->showMessage(pasteSummary(done.tally), done.tally.failed > 0 ? 12000 : 8000,
-                             lines.join('\n'));
+    statusLine_->showMessage(done.deletion ? deletionSummary(done.tally) : pasteSummary(done.tally),
+                             done.tally.failed > 0 ? 12000 : 8000, lines.join('\n'));
     pasteBatches_.erase(found);
 }
 
@@ -3309,6 +3419,8 @@ void MainWindow::buildFilmStripDock() {
     connect(filmStrip_, &FilmStrip::copySettingsRequested, this, &MainWindow::copySettingsFromShot);
     connect(filmStrip_, &FilmStrip::pasteSettingsRequested, this,
             &MainWindow::pasteSettingsOntoShots);
+    connect(filmStrip_, &FilmStrip::deleteSettingsRequested, this,
+            &MainWindow::deleteSettingsOnShots);
     filmStrip_->setExportPresetMenuFiller([this](QMenu& menu, const QStringList& primaries) {
         fillExportPresetMenu(menu, [this, primaries](const ExportSettings& settings) {
             exportShotsWith(primaries, settings);
@@ -3329,6 +3441,27 @@ void MainWindow::writeMarks(const std::filesystem::path& primary, const PhotoMar
     } else {
         writeSidecarMarks(primary, marks);
     }
+}
+
+void MainWindow::adoptReadDocument(OpenDocument&& document) {
+    // The pixels are the same file's; only the settings and marks are read again, and the view
+    // stays where it is.
+    auto decoded = open_->decoded;
+    const DecodeOptions decodedOptions = open_->decodedOptions;
+    auto cameraPreview = std::move(open_->cameraPreview);
+    auto lastCropImage = std::move(open_->lastCropImage);
+    const auto ticket = open_->structuralTicket;
+    open_.emplace(OpenPhoto{EditSession(std::move(document), lensDatabase_), std::move(decoded),
+                            decodedOptions, std::move(cameraPreview), std::move(lastCropImage)});
+    // A new session: results of the old one are dropped, and any preview is over.
+    open_->serial = ++sessionSerial_;
+    // A structural write still in flight keeps the actions off until its result is dropped.
+    open_->structuralTicket = ticket;
+    snapshotModel_->clear();
+    shownSnapshots_.reset();
+    updateEditingActions(); // The preview, if any, is over.
+    refreshPanel();         // Re-decodes if the sidecar's negative is not the shown pixels'.
+    beginSnapshotThumbnails();
 }
 
 void MainWindow::sidecarChangedOnDisk(const QString& primary) {
@@ -3386,25 +3519,7 @@ void MainWindow::sidecarChangedOnDisk(const QString& primary) {
         return;
     }
     try {
-        // The pixels are the same file's; only the settings and marks are read again, and the
-        // view stays where it is.
-        auto decoded = open_->decoded;
-        const DecodeOptions decodedOptions = open_->decodedOptions;
-        auto cameraPreview = std::move(open_->cameraPreview);
-        auto lastCropImage = std::move(open_->lastCropImage);
-        const auto ticket = open_->structuralTicket;
-        open_.emplace(OpenPhoto{EditSession(std::move(document), lensDatabase_), std::move(decoded),
-                                decodedOptions, std::move(cameraPreview),
-                                std::move(lastCropImage)});
-        // A new session: results of the old one are dropped, and any preview is over.
-        open_->serial = ++sessionSerial_;
-        // A structural write still in flight keeps the actions off until its result is dropped.
-        open_->structuralTicket = ticket;
-        snapshotModel_->clear();
-        shownSnapshots_.reset();
-        updateEditingActions(); // The preview, if any, is over.
-        refreshPanel();         // Re-decodes if the sidecar's negative is not the shown pixels'.
-        beginSnapshotThumbnails();
+        adoptReadDocument(std::move(document));
         const QString reloaded = tr("Reloaded %1: its sidecar changed on disk.").arg(name);
         statusLine_->showMessage(reloaded, 5000);
         if (open_->decoded) {

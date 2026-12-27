@@ -76,4 +76,10 @@ struct PasteTally {
 /// @return The translated summary.
 [[nodiscard]] QString pasteSummary(const PasteTally& tally);
 
+/// @brief Words the summary of a deletion of settings from several shots, in one line.
+/// @param tally What the deletion did: `pasted` counts the shots whose settings were deleted,
+/// `unchanged` those that had none.
+/// @return The translated summary.
+[[nodiscard]] QString deletionSummary(const PasteTally& tally);
+
 } // namespace arraw::app
