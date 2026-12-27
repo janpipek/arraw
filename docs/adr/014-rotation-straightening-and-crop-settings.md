@@ -67,7 +67,10 @@ per render, since `geometryPlanFor` runs on every render and never logs. The app
 checks against the decoded frame, when a decode lands, after its sidecar is read
 again from disk and after a paste that changes the geometry, and says so in the
 status bar; `export` prints the warning on stderr. Ratios are named as the
-Develop panel names them (`2:3`, not `3:2`), from one shared table.
+Develop panel names them (`2:3`, not `3:2`), from one shared table. A snap that
+trims less than one source pixel is made but not reported: the declared and the
+decoded frame may differ by such noise, and a warning on every open would be
+worse than none.
 Resetting all geometry restores every field's default.
 
 **Crops always stay inside valid image content.** There is no allow-empty-corners

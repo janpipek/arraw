@@ -109,13 +109,21 @@ struct CropSnap {
     double stored = 0.0;
     /// Width over height the crop is locked to.
     double locked = 0.0;
+    /// Source pixels the snap trims from the longer side of the stored rectangle.
+    double trimmed = 0.0;
 };
+
+/// @brief Smallest trim, in source pixels, that ::arraw::cropSnapFor reports.
+inline constexpr double minimumReportedCropTrim = 1.0;
 
 /// @brief Tells whether geometryPlanFor() would snap the stored crop to its locked aspect.
 ///
 /// A cheap query that shares geometryPlanFor()'s test and tolerance; it plans nothing and logs
-/// nothing, so a caller raises ::arraw::Notice::CropSnapped once per photograph.
-/// @return The ratios, or nothing when there is no rectangle, no locked aspect or they agree.
+/// nothing, so a caller raises ::arraw::Notice::CropSnapped once per photograph. A snap that trims
+/// less than ::arraw::minimumReportedCropTrim pixels is still made by the plan but not reported:
+/// it is size noise, not a visible change.
+/// @return The ratios and the trim, or nothing when there is no rectangle, no locked aspect, they
+/// agree, or the trim is below a pixel.
 /// @throws std::invalid_argument as geometryPlanFor() does for invalid geometry.
 [[nodiscard]] std::optional<CropSnap> cropSnapFor(SourceShape source,
                                                   const GeometrySettings& settings);

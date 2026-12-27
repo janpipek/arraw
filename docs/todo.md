@@ -572,8 +572,9 @@ To scope:
   metadata, LibRaw's resizing off, or the decoded shape wherever it exists.
 - **Crop snap warning may repeat (2026-12-27):** the crop editor writes rectangles on the metadata
   frame (`MainWindow.cpp`), while the preview plans on the decoded one. Where they differ, a crop
-  just drawn can snap by a sub-pixel and warn on every open and export. Options: warn only above a
-  visible threshold, or make the editor use the decoded size (the root cause). Undecided.
+  just drawn can snap by a sub-pixel and warn on every open and export. Decided (user, 2026-12-27):
+  warn only when the snap trims at least one source pixel (`minimumReportedCropTrim`); the size
+  mismatch itself stays open (see the LibRaw resize item above).
 - **Responsiveness, not measured:** leaving the crop mode and rotating, the
   crop overlay's pixmap conversion, strip painting with many cells, folders far
   larger than 300 shots or on a network share (ADR 043).

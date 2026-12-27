@@ -363,7 +363,15 @@ std::optional<CropSnap> arraw::cropSnapFor(SourceShape source, const GeometrySet
     if (!offAspect(ratio, aspect)) {
         return std::nullopt;
     }
-    return CropSnap{ratio, *aspect};
+    // The snap trims the longer side; less than a pixel is size noise, not worth a warning.
+    const auto& r = *settings.crop.rectangle;
+    const double width = (r.right - r.left) * plan.uprightWidth;
+    const double height = (r.bottom - r.top) * plan.uprightHeight;
+    const double trimmed = ratio > *aspect ? width - height * *aspect : height - width / *aspect;
+    if (trimmed < minimumReportedCropTrim) {
+        return std::nullopt;
+    }
+    return CropSnap{ratio, *aspect, trimmed};
 }
 
 GeometryPlan arraw::geometryPlanFor(ImageSize size, ImageOrientation orientation,

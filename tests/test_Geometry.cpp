@@ -552,6 +552,7 @@ TEST_CASE("The snap query agrees with the plan about which rectangles are snappe
         CHECK(plan.width / plan.height == Catch::Approx(1.5).epsilon(1e-6));
         CHECK(snap->locked == 1.5);
         CHECK(snap->stored == Catch::Approx(1.5).margin(0.01));
+        CHECK(snap->trimmed > 10.0);
         CHECK(snap->stored != Catch::Approx(1.5).epsilon(1e-6));
     }
     SECTION("the frame it was drawn on is not") {
@@ -577,6 +578,18 @@ TEST_CASE("The snap query agrees with the plan about which rectangles are snappe
         CHECK_FALSE(cropSnapFor({{6244, 4168}}, settings));
         settings.crop = {std::nullopt, CropRatio{1.5}};
         CHECK_FALSE(cropSnapFor({{6244, 4168}}, settings));
+    }
+    SECTION("a trim of less than a pixel is snapped but not reported") {
+        // 0.5 px too wide at 2:3 on 6000x4000: 3000.5 x 2000.
+        settings.crop.rectangle = UprightCropRect{0.25, 0.25, 0.25 + 3000.5 / 6000.0, 0.75};
+        CHECK_FALSE(cropSnapFor({{6000, 4000}}, settings));
+        const GeometryPlan plan = geometryPlanFor({6000, 4000}, ImageOrientation::Normal, settings);
+        CHECK(plan.width / plan.height == Catch::Approx(1.5).epsilon(1e-9));
+        // 2 px too wide is reported, with the trim.
+        settings.crop.rectangle = UprightCropRect{0.25, 0.25, 0.25 + 3002.0 / 6000.0, 0.75};
+        const auto snap = cropSnapFor({{6000, 4000}}, settings);
+        REQUIRE(snap);
+        CHECK(snap->trimmed == Catch::Approx(2.0));
     }
     SECTION("invalid geometry throws as the plan does") {
         settings.crop.rectangle = UprightCropRect{0.5, 0, 0.1, 1};
