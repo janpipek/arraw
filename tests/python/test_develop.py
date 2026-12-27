@@ -157,7 +157,10 @@ def test_size_float_is_a_scale_factor(png):
 
 
 def test_size_applies_after_the_crop(dng):
-    photo = arraw.open(dng).with_(crop_rectangle=arraw.UprightCropRect(0.0, 0.0, 0.5, 1.0))
+    # with_ sets fields as they are, so the default Original lock has to be freed too.
+    photo = arraw.open(dng).with_(
+        crop_rectangle=arraw.UprightCropRect(0.0, 0.0, 0.5, 1.0),
+        crop_aspect=arraw.FreeCropAspect())
     whole = arraw.develop(photo)
     assert _dims(whole) == (16, 24)
     assert _dims(arraw.develop(photo, size=12)) == (8, 12)

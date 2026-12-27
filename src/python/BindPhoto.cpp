@@ -470,8 +470,11 @@ void bindPhoto(nb::module_& m) {
              "which edit the "
              "settings of the state. `rating` and "
              "`label` change the marks instead (label=None clears it). Applies no rules: each "
-             "keyword is assigned as it is, so a turn leaves the crop where it was. `edited` "
-             "applies the rules of the editing frontends.")
+             "keyword is assigned as it is, so a turn leaves the crop where it was, and a "
+             "crop_rectangle keeps the crop aspect, which by default is locked to the original: a "
+             "rectangle off that ratio is trimmed to it when developed, unless crop_aspect is "
+             "FreeCropAspect(). `edited` applies the rules of the editing frontends, where a crop "
+             "rectangle frees the aspect.")
         .def(
             "edited",
             [](const Photo& photo, const nb::kwargs& keywords) {
