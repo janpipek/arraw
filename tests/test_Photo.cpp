@@ -14,6 +14,7 @@
 #include <fstream>
 #include <stdexcept>
 #include <string_view>
+#include <variant>
 
 using namespace arraw;
 
@@ -46,17 +47,22 @@ TEST_CASE("A photograph's defaults depend on its kind", "[photo]") {
     // A RAW starts with colour noise reduction, as Lightroom, and the newest base look (ADR 060);
     // everything else is neutral.
     DevelopState rawDefaults;
+    rawDefaults.settings.geometry.crop.aspect = OriginalCropAspect{};
     rawDefaults.settings.noiseReduction.color = rawDefaultColorNoiseReduction;
     rawDefaults.settings.tone.baseLook.token = std::string(defaultBaseLook());
     REQUIRE(defaultStateFor(raw.encoding) == rawDefaults);
-    REQUIRE(defaultStateFor(card.encoding) == DevelopState{});
+    DevelopState cardDefaults;
+    cardDefaults.settings.geometry.crop.aspect = OriginalCropAspect{};
+    REQUIRE(defaultStateFor(card.encoding) == cardDefaults);
+    // Only a photograph with no record starts Original; the settings' own default stays free.
+    REQUIRE(std::holds_alternative<FreeCropAspect>(DevelopSettings{}.geometry.crop.aspect));
     // The descriptor table's default stays neutral.
     REQUIRE(DevelopSettings{}.noiseReduction.color == 0.0F);
     // A document made without a state starts there; one given a state keeps it.
     REQUIRE(Photo(test::fixture(neutralFixture), raw).state() == rawDefaults);
-    REQUIRE(Photo(test::fixture(testCard), card).state() == DevelopState{});
+    REQUIRE(Photo(test::fixture(testCard), card).state() == cardDefaults);
     REQUIRE(Photo(test::fixture(neutralFixture), raw, DevelopState{}).state() == DevelopState{});
-    REQUIRE(openPhoto(test::fixture(testCard)).state() == DevelopState{});
+    REQUIRE(openPhoto(test::fixture(testCard)).state() == cardDefaults);
 }
 
 TEST_CASE("A photograph that is not a RAW is a document too", "[photo]") {

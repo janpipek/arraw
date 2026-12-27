@@ -392,7 +392,7 @@ TEST_CASE("A photograph cannot be built from out-of-range settings", "[settings]
     const Photo photo("a.dng", someMetadata());
     REQUIRE_THROWS_AS(photo.with({.settings = {.geometry = {.straighten = 90.0}}}),
                       std::invalid_argument);
-    REQUIRE(photo.state() == DevelopState{});
+    REQUIRE(photo.state() == defaultStateFor(someMetadata().encoding));
 }
 
 TEST_CASE("Validation refuses a crop that could fit no image", "[settings]") {

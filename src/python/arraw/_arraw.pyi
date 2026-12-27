@@ -1940,7 +1940,7 @@ class SidecarContents:
 @overload
 def default_state(metadata: ImageMetadata) -> DevelopState:
     """
-    The state a photograph of this kind starts from: colour noise reduction 25 for a RAW, the neutral DevelopState() for anything else. What open() gives a photograph with no sidecar.
+    The state a photograph of this kind starts from: colour noise reduction 25 for a RAW, otherwise neutral, with the original crop aspect locked for any kind. What open() gives a photograph with no sidecar.
     """
 
 @overload

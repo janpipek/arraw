@@ -40,18 +40,21 @@ def test_develop_without_state_uses_defaults(dng):
 
 def test_default_state_depends_on_the_kind(dng, fixtures):
     card = fixtures / "testcard-61x41-srgb8.png"
-    assert arraw.default_state(arraw.read_metadata(card)) == arraw.DevelopState()
-    assert arraw.default_state(arraw.load(card)) == arraw.DevelopState()
+    # Every kind locks the original aspect; the neutral DevelopState() leaves it free.
+    plain = arraw.DevelopState(settings=arraw.DevelopSettings().with_(
+        crop_aspect=arraw.OriginalCropAspect()))
+    assert arraw.default_state(arraw.read_metadata(card)) == plain
+    assert arraw.default_state(arraw.load(card)) == plain
     raw = arraw.default_state(arraw.read_metadata(dng))
     assert raw.settings == arraw.DevelopSettings().with_(
-        color_noise_reduction=25.0, base_look="standard")
+        color_noise_reduction=25.0, base_look="standard", crop_aspect=arraw.OriginalCropAspect())
     # The descriptor default stays neutral.
     assert arraw.DevelopSettings().noise_reduction.color == 0.0
     assert arraw.DevelopSettings().tone.base_look == "linear"
     # What open() gives, with or without reading a sidecar, when there is none.
     assert arraw.open(dng).state == raw
     assert arraw.open(dng, sidecar=False).state == raw
-    assert arraw.open(card).state == arraw.DevelopState()
+    assert arraw.open(card).state == plain
 
 
 def test_a_half_size_decode_says_its_pixel_scale(dng):

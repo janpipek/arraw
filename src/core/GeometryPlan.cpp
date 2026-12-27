@@ -317,8 +317,19 @@ GeometryPlan arraw::geometryPlanFor(ImageSize size, ImageOrientation orientation
         plan.width = (crop.right - crop.left) * plan.uprightWidth;
         plan.height = (crop.bottom - crop.top) * plan.uprightHeight;
         const double ratio = plan.width / plan.height;
-        if (aspect && std::abs(ratio / *aspect - 1.0) > 1e-6) {
-            throw std::invalid_argument("Explicit crop does not match its aspect constraint");
+        if (aspect && std::abs(ratio / *aspect - 1.0) > kAspectTolerance) {
+            // A frame that decodes a little differently than when the rectangle was drawn leaves
+            // it off its ratio. Refusing would strand the photograph, so the rectangle shrinks
+            // about its centre to the ratio and stays inside what the user drew.
+            const double centreX = plan.left + plan.width / 2;
+            const double centreY = plan.top + plan.height / 2;
+            if (ratio > *aspect) {
+                plan.width = plan.height * *aspect;
+            } else {
+                plan.height = plan.width / *aspect;
+            }
+            plan.left = centreX - plan.width / 2;
+            plan.top = centreY - plan.height / 2;
         }
         const UprightBox fitted = fittedToContent(plan, plan.crop());
         plan.left = fitted.left;

@@ -12,6 +12,9 @@
 
 arraw::DevelopState arraw::defaultStateFor(const ColorEncoding& encoding) {
     DevelopState state;
+    // The sidecar and CropSettings default stay Free: a file that omits the aspect keeps the
+    // meaning it had when it was written. Only a photograph with no record starts Original.
+    state.settings.geometry.crop.aspect = OriginalCropAspect{};
     if (std::holds_alternative<CameraNative>(encoding)) {
         state.settings.noiseReduction.color = rawDefaultColorNoiseReduction;
         state.settings.tone.baseLook.token = std::string(defaultBaseLook());

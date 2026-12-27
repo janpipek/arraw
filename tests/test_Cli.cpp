@@ -1716,7 +1716,7 @@ TEST_CASE("Flips and geometry keys the flags do not name stay as the sidecar has
     const auto raw = copyRaw(directory, "frame.dng");
     DevelopSettings settings = photoDefaults(raw);
     settings.geometry.flipHorizontal = true;
-    settings.geometry.crop.rectangle = UprightCropRect{0.1, 0.1, 0.5, 0.9};
+    settings.geometry.crop = {UprightCropRect{0.1, 0.1, 0.5, 0.9}, FreeCropAspect{}};
     sidecarWith(raw, settings);
 
     /// Naming the tone alone touches no geometry: the flip and the rectangle stay.
@@ -3514,7 +3514,8 @@ TEST_CASE("Info --json is one document with the settings in table order", "[cli]
         REQUIRE(file.value("marks").toObject().value("label").isNull());
         // What a RAW starts from, against the neutral settings the document assumes.
         const QJsonObject settings = file.value("settings").toObject();
-        REQUIRE(settings.size() == 2);
+        REQUIRE(settings.size() == 3);
+        REQUIRE(settings.value("cropAspect").toString() == "original");
         REQUIRE(settings.value("baseLook").toString() == "standard");
         REQUIRE(settings.value("colorNoiseReduction").toDouble() == 25.0);
     }

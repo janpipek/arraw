@@ -393,8 +393,8 @@ void bindPhoto(nb::module_& m) {
         [](const ImageMetadata& metadata) { return defaultStateFor(metadata.encoding); },
         "metadata"_a,
         "The state a photograph of this kind starts from: colour noise reduction 25 for a RAW, "
-        "the neutral DevelopState() for anything else. What open() gives a photograph with no "
-        "sidecar.");
+        "otherwise neutral, with the original crop aspect locked for any kind. What open() gives "
+        "a photograph with no sidecar.");
     m.def(
         "default_state",
         [](const ImageBuffer& buffer) { return defaultStateFor(buffer.encoding()); }, "buffer"_a,

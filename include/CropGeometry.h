@@ -130,8 +130,9 @@ struct CropFrame {
 /// @param geometry Geometry to resolve.
 /// @return The upright frame, the resolved crop and the valid content.
 /// @throws std::invalid_argument if @p geometry is not valid for @p source, as
-/// ::arraw::develop refuses it: a straighten out of its limits, a crop that is
-/// not well formed, or one that disagrees with its locked aspect.
+/// ::arraw::develop refuses it: a straighten out of its limits, or a crop that is
+/// not well formed. A crop that disagrees with its locked aspect is not refused; the frame's
+/// crop is the stored rectangle snapped to the aspect (::arraw::geometryPlanFor).
 [[nodiscard]] CropFrame cropFrameFor(SourceShape source, const GeometrySettings& geometry);
 
 /// @brief Gives the width-over-height ratio an aspect locks a frame's crop to.
@@ -279,8 +280,8 @@ struct CropFrame {
 /// is. One that is not becomes the crop the engine would resolve it to: shrunk
 /// about its centre, keeping its aspect, or moved when nothing fits there
 /// (ADR 014). An automatic crop is returned as it is. A crop that disagrees
-/// with its locked aspect is refused, not reshaped: ::arraw::withAspect is the
-/// rule that reshapes a crop to a ratio.
+/// with its locked aspect is rewritten to the snapped crop the engine resolves
+/// it to (inscribed in the stored rectangle, about its centre).
 /// @param source Shape of the photograph.
 /// @param geometry Geometry whose crop is fitted.
 /// @throws std::invalid_argument if @p geometry is not valid for @p source in any other way

@@ -50,8 +50,17 @@ At neutral geometry, free automatic framing is the full image.
 An explicit full-frame rectangle is distinct from absence: it represents a
 user selection and follows the preservation rule below. Resetting the crop
 rectangle returns to automatic framing while retaining its aspect constraint;
-resetting all crop settings also returns the aspect to free. Resetting all
-geometry restores every field's default.
+resetting all crop settings also returns the aspect to the photograph's
+default, which is Original (the neutral `CropSettings` default, which a
+sidecar that omits the aspect decodes to, stays free).
+
+**A rectangle that disagrees with its locked aspect is snapped, not refused.**
+*Updated 2026-12-27: snapped, not refused; Original is the default aspect.*
+A frame may decode at a slightly different size than it was drawn on, leaving
+the stored rectangle off its ratio. The plan shrinks it about its centre to the
+ratio, inscribed in the stored rectangle, and then fits it to valid content.
+The stored edges stay as they are until the next crop edit rewrites them.
+Resetting all geometry restores every field's default.
 
 **Crops always stay inside valid image content.** There is no allow-empty-corners
 switch or canvas background setting. A rotated image's bounding rectangle
@@ -136,10 +145,10 @@ and a portable preset needs no transfer data beyond the settings.
 Straighten and all coordinates must be finite; straighten is within its named
 limits, ratios are positive and finite, enum values are recognised, and edges
 satisfy `0 <= left < right <= 1` and `0 <= top < bottom <= 1`.
-Actual-content containment and aspect agreement require resolved geometry.
+Actual-content containment requires resolved geometry.
 Nonfinite, unordered or out-of-range direct input is rejected per ADR 008.
-Explicit rectangles must agree with a locked aspect to a relative tolerance
-of 1e-6. A finite out-of-range straighten
+An explicit rectangle that disagrees with a locked aspect beyond a relative
+tolerance of 1e-6 is snapped to it, not rejected (see above). A finite out-of-range straighten
 loaded from storage may be clamped with a warning. An unusable crop (nonfinite,
 empty or inverted) falls back to automatic framing with a warning; an invalid
 aspect falls back to free. A usable rectangle that falls outside valid content

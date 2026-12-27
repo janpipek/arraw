@@ -563,7 +563,7 @@ void DevelopPanel::chooseCustomAspect() {
 
 void DevelopPanel::applyGeometryReset() {
     DevelopState next = shown_;
-    next.settings.geometry = GeometrySettings{};
+    next.settings.geometry = defaultGeometry_;
     if (next.settings.geometry == shown_.settings.geometry) {
         return;
     }
@@ -593,7 +593,7 @@ void DevelopPanel::showGeometry(const GeometrySettings& geometry) {
     aspectCombo_->setItemText(custom, customText);
     aspectCombo_->setCurrentIndex(aspectCombo_->findData(static_cast<int>(entry)));
     lockButton_->setChecked(entry != AspectEntry::Free);
-    cropResetButton_->setEnabled(geometry != GeometrySettings{});
+    cropResetButton_->setEnabled(geometry != defaultGeometry_);
 }
 
 void DevelopPanel::setCropMode(bool cropping) {
@@ -840,6 +840,7 @@ DevelopPanel::DevelopPanel(QWidget* parent) : QWidget(parent) {
 
 void DevelopPanel::showState(const DevelopState& state, const PanelContext& context) {
     shown_ = state;
+    defaultGeometry_ = context.defaults.geometry;
     photo_ = context.photo;
     const ColorSettings& color = shown_.settings.color;
 
@@ -1029,8 +1030,8 @@ void DevelopPanel::applyEdit(const SettingSlider& row, double value) {
         try {
             emit stateEdited(withDisplayedStraighten(photo_, editStart_, value));
         } catch (const std::invalid_argument&) {
-            // A geometry that is not valid for the frame (a crop that disagrees with its
-            // locked aspect, say) cannot be fitted; assign the angle alone and let the render
+            // A geometry that is not valid for the frame (a malformed rectangle, say)
+            // cannot be fitted; assign the angle alone and let the render
             // report the geometry, as it does without an edit.
             DevelopState next = editStart_;
             next.settings.geometry.straighten = storedStraighten(next.settings.geometry, value);

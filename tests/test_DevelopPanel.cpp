@@ -1,4 +1,5 @@
 #include "CurveEditing.h"
+#include "GeometryPlan.h"
 #include "SettingPresentation.h"
 #include "ui/CollapsibleSection.h"
 #include "ui/CurveEditor.h"
@@ -32,6 +33,7 @@
 #include <QTest>
 #include <QTimer>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
@@ -496,7 +498,7 @@ TEST_CASE("Dragging the Angle row back restores the crop", "[app][panel][crop]")
     }
 }
 
-TEST_CASE("Dragging the Angle row on a crop that disagrees with its aspect sets the angle only",
+TEST_CASE("Dragging the Angle row on a crop that disagrees with its aspect sets the angle",
           "[app][panel][crop]") {
     DevelopState start;
     start.settings.geometry.crop.rectangle = UprightCropRect{0.05, 0.05, 0.95, 0.95};
@@ -512,22 +514,35 @@ TEST_CASE("Dragging the Angle row on a crop that disagrees with its aspect sets 
     CHECK_NOTHROW(drag(angle, {8.0}));
     REQUIRE(edited);
     CHECK(edited->settings.geometry.straighten == 8.0);
-    CHECK(edited->settings.geometry.crop == start.settings.geometry.crop);
+    // The crop is snapped to its aspect, which is kept.
+    CHECK(edited->settings.geometry.crop.aspect == start.settings.geometry.crop.aspect);
+    // The emitted rectangle is on the ratio, in pixels of the straightened frame.
+    const auto& rectangle = edited->settings.geometry.crop.rectangle;
+    REQUIRE(rectangle);
+    const GeometryPlan plan =
+        geometryPlanFor(ImageSize{40, 20}, ImageOrientation::Normal, edited->settings.geometry);
+    CHECK((rectangle->right - rectangle->left) * plan.uprightWidth ==
+          Catch::Approx((rectangle->bottom - rectangle->top) * plan.uprightHeight).epsilon(1e-6));
 }
 
 TEST_CASE("Reset returns the geometry to its defaults as one edit", "[app][panel][crop]") {
     DevelopPanel panel;
     QAbstractButton* reset = buttonOf(panel, "cropReset");
-    panel.showState(DevelopState{}, PanelContext{});
+    // An unedited photograph holds the defaults, which lock the original aspect.
+    PanelContext context;
+    context.defaults.geometry.crop.aspect = OriginalCropAspect{};
+    DevelopState unedited;
+    unedited.settings.geometry = context.defaults.geometry;
+    panel.showState(unedited, context);
     CHECK_FALSE(reset->isEnabled());
 
-    DevelopState state;
+    DevelopState state = unedited;
     state.settings.tone.exposure = 0.5F;
     state.settings.geometry.rotation = QuarterTurn::Clockwise90;
     state.settings.geometry.straighten = 3.0;
     state.settings.geometry.crop.rectangle = UprightCropRect{0.1, 0.1, 0.9, 0.9};
     state.settings.geometry.crop.aspect = CropRatio{1.5};
-    panel.showState(state, PanelContext{});
+    panel.showState(state, context);
     REQUIRE(reset->isEnabled());
 
     std::vector<QString> events;
@@ -543,7 +558,8 @@ TEST_CASE("Reset returns the geometry to its defaults as one edit", "[app][panel
     const std::vector<QString> expected{"start", "edit", "finish"};
     CHECK(events == expected);
     REQUIRE(edited);
-    CHECK(edited->settings.geometry == GeometrySettings{});
+    CHECK(edited->settings.geometry == context.defaults.geometry);
+    CHECK(std::holds_alternative<OriginalCropAspect>(edited->settings.geometry.crop.aspect));
     // Only the geometry went back.
     CHECK(edited->settings.tone.exposure == 0.5F);
 }
