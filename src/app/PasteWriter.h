@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Edits.h>
+#include <Sidecar.h>
 #include <SidecarPaste.h>
 
 #include <condition_variable>
@@ -22,7 +23,7 @@ class LensDatabase;
 
 namespace arraw::app {
 
-/// @brief Settings one batch pastes, shared by its shots.
+/// @brief Settings one batch pastes, or deletes, shared by its shots.
 struct PasteJob {
     /// @brief Settings to paste, and whether they came from a RAW.
     CopiedSettings copiedSettings;
@@ -32,6 +33,11 @@ struct PasteJob {
 
     /// @brief Database to record lens matches in; null for none. Not owned; outlives the writer.
     const LensDatabase* lensDatabase = nullptr;
+
+    /// @brief When set, the batch deletes the settings of its shots instead of pasting: what to
+    /// delete, with the old sidecar moved to the trash first (::arraw::app::deleteShotSettings).
+    /// A shot that had settings to delete is reported as written, any other as unchanged.
+    std::optional<SettingsDeletion> deletion;
 };
 
 /// @brief Result of pasting onto one shot.

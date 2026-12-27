@@ -69,6 +69,7 @@ add_executable(arraw-tests
         test_Spots.cpp
         test_SpotsJson.cpp
         test_SpotsSidecar.cpp
+        test_SidecarDelete.cpp
         test_SpotEdits.cpp
         test_EmbeddedPreview.cpp
         test_ExifInfo.cpp
@@ -183,6 +184,7 @@ add_executable(arraw-widget-tests
         test_MainWindowCopy.cpp
         test_MainWindowExport.cpp
         test_MainWindowPasteShots.cpp
+        test_MainWindowDeleteSettings.cpp
         test_MainWindowCrop.cpp
         test_MainWindowMasks.cpp
         test_MainWindowNegative.cpp

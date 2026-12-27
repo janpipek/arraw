@@ -376,6 +376,10 @@ signals:
     /// @param primaries Primary files of the shots, the selection when the click was on it.
     void pasteSettingsRequested(const QStringList& primaries);
 
+    /// @brief Asks for the arraw settings of shots to be deleted.
+    /// @param primaries Primary files of the shots, the selection when the click was on it.
+    void deleteSettingsRequested(const QStringList& primaries);
+
     /// @brief Announces that the active shot changed.
     void activeChanged();
 

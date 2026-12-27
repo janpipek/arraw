@@ -620,6 +620,8 @@ add_library(arraw-app-core STATIC
         src/app/SnapshotModel.h
         src/app/PasteWriter.cpp
         src/app/PasteWriter.h
+        src/app/SettingsDeletion.cpp
+        src/app/SettingsDeletion.h
         src/app/SnapshotWriter.cpp
         src/app/SnapshotWriter.h
         src/app/SettingPresentation.cpp
@@ -657,6 +659,8 @@ add_library(arraw-app-ui STATIC
         src/app/ui/DebugWindow.h
         src/app/ui/DevelopPanel.cpp
         src/app/ui/DevelopPanel.h
+        src/app/ui/DeleteSettingsDialog.cpp
+        src/app/ui/DeleteSettingsDialog.h
         src/app/ui/ExportDialog.cpp
         src/app/ui/ExportDialog.h
         src/app/ui/HistogramPanel.cpp
