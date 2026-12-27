@@ -4,14 +4,19 @@
 #include "RowBands.h"
 #include "TimingTrace.h"
 
+#include <CropGeometry.h>
 #include <Progress.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <format>
 #include <limits>
 #include <numbers>
 #include <optional>
 #include <stdexcept>
+#include <string>
+#include <utility>
 
 using namespace arraw;
 
@@ -271,8 +276,19 @@ bool GeometryPlan::isIdentity() const noexcept {
            height == sourceSize.height;
 }
 
-GeometryPlan arraw::geometryPlanFor(ImageSize size, ImageOrientation orientation,
-                                    const GeometrySettings& settings) {
+namespace {
+
+/// @brief Uncropped upright frame of a photograph, and the ratio its crop is locked to.
+struct Framing {
+    /// Plan with the orientation resolved and no crop yet.
+    GeometryPlan plan;
+    /// Locked physical width over height, absent when the crop is free.
+    std::optional<double> aspect;
+};
+
+/// @brief Resolves everything of a plan except its crop.
+/// @throws std::invalid_argument if the geometry is not valid.
+Framing framingFor(ImageSize size, ImageOrientation orientation, const GeometrySettings& settings) {
     if (size.empty() || !std::isfinite(settings.straighten) ||
         settings.straighten < minimumStraighten || settings.straighten > maximumStraighten) {
         throw std::invalid_argument(
@@ -307,17 +323,61 @@ GeometryPlan arraw::geometryPlanFor(ImageSize size, ImageOrientation orientation
         }
         aspect = custom->widthOverHeight;
     }
+    return {std::move(plan), aspect};
+}
+
+/// @brief Tells whether a stored rectangle's ratio is off its locked aspect.
+bool offAspect(double ratio, std::optional<double> aspect) {
+    return aspect && std::abs(ratio / *aspect - 1.0) > kAspectTolerance;
+}
+
+/// @brief Measures a stored rectangle on the upright frame: width over height.
+/// @throws std::invalid_argument if the rectangle is not well formed.
+double storedRatio(const GeometryPlan& plan, const UprightCropRect& crop) {
+    if (!isWellFormed(crop)) {
+        throw std::invalid_argument("Crop edges must be finite, ordered and within 0 to 1");
+    }
+    return (crop.right - crop.left) * plan.uprightWidth /
+           ((crop.bottom - crop.top) * plan.uprightHeight);
+}
+
+} // namespace
+
+std::string arraw::aspectName(double ratio) {
+    for (const NamedAspect& named : namedAspects) {
+        for (const double value : {named.widthOverHeight, 1.0 / named.widthOverHeight}) {
+            if (std::abs(ratio / value - 1.0) < 1e-3) {
+                return named.label;
+            }
+        }
+    }
+    return ratio >= 1.0 ? std::format("{:.2f}:1", ratio) : std::format("1:{:.2f}", 1.0 / ratio);
+}
+
+std::optional<CropSnap> arraw::cropSnapFor(SourceShape source, const GeometrySettings& settings) {
+    const auto [plan, aspect] = framingFor(source.size, source.orientation, settings);
+    if (!settings.crop.rectangle) {
+        return std::nullopt;
+    }
+    const double ratio = storedRatio(plan, *settings.crop.rectangle);
+    if (!offAspect(ratio, aspect)) {
+        return std::nullopt;
+    }
+    return CropSnap{ratio, *aspect};
+}
+
+GeometryPlan arraw::geometryPlanFor(ImageSize size, ImageOrientation orientation,
+                                    const GeometrySettings& settings) {
+    auto [plan, aspect] = framingFor(size, orientation, settings);
     if (settings.crop.rectangle) {
         const auto& crop = *settings.crop.rectangle;
-        if (!isWellFormed(crop)) {
-            throw std::invalid_argument("Crop edges must be finite, ordered and within 0 to 1");
-        }
+        storedRatio(plan, crop); // Validates the rectangle.
         plan.left = crop.left * plan.uprightWidth;
         plan.top = crop.top * plan.uprightHeight;
         plan.width = (crop.right - crop.left) * plan.uprightWidth;
         plan.height = (crop.bottom - crop.top) * plan.uprightHeight;
         const double ratio = plan.width / plan.height;
-        if (aspect && std::abs(ratio / *aspect - 1.0) > kAspectTolerance) {
+        if (offAspect(ratio, aspect)) {
             // A frame that decodes a little differently than when the rectangle was drawn leaves
             // it off its ratio. Refusing would strand the photograph, so the rectangle shrinks
             // about its centre to the ratio and stays inside what the user drew.

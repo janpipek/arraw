@@ -4,6 +4,7 @@
 #include "support/RowBandLimit.h"
 #include "support/TempDir.h"
 
+#include <CropGeometry.h>
 #include <Develop.h>
 #include <DevelopState.h>
 #include <Edits.h>
@@ -536,4 +537,59 @@ TEST_CASE("Straightening is bit-identical on any number of threads", "[geometry]
     REQUIRE(banded.size() == plan.outputSize);
     REQUIRE(banded.byteSize() == single.byteSize());
     REQUIRE(std::memcmp(banded.bytes().data(), single.bytes().data(), single.byteSize()) == 0);
+}
+
+TEST_CASE("The snap query agrees with the plan about which rectangles are snapped",
+          "[geometry][crop]") {
+    const UprightCropRect rectangle{0.010243091993658316, 0, 0.980449569050684, 0.9733101446099911};
+    GeometrySettings settings;
+    settings.crop = {rectangle, CropRatio{1.5}};
+
+    SECTION("a frame that decodes off the drawn size is snapped") {
+        const auto snap = cropSnapFor({{6244, 4168}}, settings);
+        REQUIRE(snap);
+        const GeometryPlan plan = geometryPlanFor({6244, 4168}, ImageOrientation::Normal, settings);
+        CHECK(plan.width / plan.height == Catch::Approx(1.5).epsilon(1e-6));
+        CHECK(snap->locked == 1.5);
+        CHECK(snap->stored == Catch::Approx(1.5).margin(0.01));
+        CHECK(snap->stored != Catch::Approx(1.5).epsilon(1e-6));
+    }
+    SECTION("the frame it was drawn on is not") {
+        CHECK_FALSE(cropSnapFor({{6272, 4168}}, settings));
+        const GeometryPlan plan = geometryPlanFor({6272, 4168}, ImageOrientation::Normal, settings);
+        CHECK(plan.left == Catch::Approx(0.010243091993658316 * 6272));
+    }
+    SECTION("Original snaps against the photograph's own ratio") {
+        settings.crop.aspect = OriginalCropAspect{};
+        // An exact 3:2 is not the photograph's 1.5048.
+        const auto snap = cropSnapFor({{6272, 4168}}, settings);
+        REQUIRE(snap);
+        CHECK(snap->locked == Catch::Approx(6272.0 / 4168.0));
+        const auto turned = cropSnapFor({{4168, 6272}}, settings);
+        REQUIRE(turned);
+        CHECK(turned->locked == Catch::Approx(4168.0 / 6272.0));
+        // A rectangle of the frame's own proportions agrees.
+        settings.crop.rectangle = UprightCropRect{0.1, 0.1, 0.6, 0.6};
+        CHECK_FALSE(cropSnapFor({{6272, 4168}}, settings));
+    }
+    SECTION("a free crop, or none, is never snapped") {
+        settings.crop.aspect = FreeCropAspect{};
+        CHECK_FALSE(cropSnapFor({{6244, 4168}}, settings));
+        settings.crop = {std::nullopt, CropRatio{1.5}};
+        CHECK_FALSE(cropSnapFor({{6244, 4168}}, settings));
+    }
+    SECTION("invalid geometry throws as the plan does") {
+        settings.crop.rectangle = UprightCropRect{0.5, 0, 0.1, 1};
+        CHECK_THROWS_AS(cropSnapFor({{6244, 4168}}, settings), std::invalid_argument);
+    }
+}
+
+TEST_CASE("Aspect ratios are named as the Develop panel names them", "[geometry][crop]") {
+    CHECK(aspectName(1.5) == "2:3");
+    CHECK(aspectName(1.0 / 1.5) == "2:3");
+    CHECK(aspectName(1.25) == "4:5");
+    CHECK(aspectName(4.0 / 3.0) == "4:3");
+    CHECK(aspectName(1.0) == "1:1");
+    CHECK(aspectName(1.7) == "1.70:1");
+    CHECK(aspectName(1.0 / 1.7) == "1:1.70");
 }

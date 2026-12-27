@@ -10,6 +10,7 @@
 #include "WhiteBalanceChoice.h"
 
 #include <BaseLooks.h>
+#include <CropGeometry.h>
 #include <Edits.h>
 #include <SettingDescriptors.h>
 
@@ -64,14 +65,18 @@ struct PresetRatio {
     AspectEntry entry;
     const char* label;
     double widthOverHeight;
+
+    /// Builds the entry from the shared table of named ratios.
+    constexpr PresetRatio(AspectEntry which, const NamedAspect& named)
+        : entry(which), label(named.label), widthOverHeight(named.widthOverHeight) {}
 };
 
 constexpr std::array<PresetRatio, 5> presetRatios{{
-    {AspectEntry::Square, "1:1", 1.0},
-    {AspectEntry::FourByFive, "4:5", 5.0 / 4.0},
-    {AspectEntry::FiveBySeven, "5:7", 7.0 / 5.0},
-    {AspectEntry::TwoByThree, "2:3", 3.0 / 2.0},
-    {AspectEntry::SixteenByNine, "16:9", 16.0 / 9.0},
+    {AspectEntry::Square, namedAspects[0]},
+    {AspectEntry::FourByFive, namedAspects[1]},
+    {AspectEntry::FiveBySeven, namedAspects[2]},
+    {AspectEntry::TwoByThree, namedAspects[3]},
+    {AspectEntry::SixteenByNine, namedAspects[4]},
 }};
 
 /// How close two ratios must be to be the same preset.

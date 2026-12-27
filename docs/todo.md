@@ -570,6 +570,10 @@ To scope:
   `ImageMetadata::size`, which the CLI, Python and `Edits.h` plan against;
   unverified, needs a sample file. Options: the post-processing size in the
   metadata, LibRaw's resizing off, or the decoded shape wherever it exists.
+- **Crop snap warning may repeat (2026-12-27):** the crop editor writes rectangles on the metadata
+  frame (`MainWindow.cpp`), while the preview plans on the decoded one. Where they differ, a crop
+  just drawn can snap by a sub-pixel and warn on every open and export. Options: warn only above a
+  visible threshold, or make the editor use the decoded size (the root cause). Undecided.
 - **Responsiveness, not measured:** leaving the crop mode and rotating, the
   crop overlay's pixmap conversion, strip painting with many cells, folders far
   larger than 300 shots or on a network share (ADR 043).

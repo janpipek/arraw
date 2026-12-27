@@ -16,6 +16,7 @@
 #include "TimingTrace.h"
 
 #include <BaseLooks.h>
+#include <CropGeometry.h>
 #include <Develop.h>
 #include <DevelopSettings.h>
 #include <DevelopState.h>
@@ -1352,6 +1353,14 @@ int exportAll(const ExportRequest& request, std::ostream& err) {
             // any exception from them, an image larger than the device's
             // textures included, means "the GPU could not".
             (void)planFor(source, photo.state(), lens, request.render);
+            // Said once per photograph, here rather than where the plan is made, which runs
+            // for every render: a stored crop off its locked aspect is narrowed (ADR 014).
+            if (const auto snap = cropSnapFor(shapeOf(source), photo.state().settings.geometry)) {
+                log.record({.notice = Notice::CropSnapped,
+                            .severity = Severity::Warning,
+                            .subject = input,
+                            .values = {snap->stored, snap->locked}});
+            }
             std::optional<ImageBuffer> developed;
             if (context) {
                 try {

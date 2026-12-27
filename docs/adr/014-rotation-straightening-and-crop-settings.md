@@ -60,6 +60,14 @@ A frame may decode at a slightly different size than it was drawn on, leaving
 the stored rectangle off its ratio. The plan shrinks it about its centre to the
 ratio, inscribed in the stored rectangle, and then fits it to valid content.
 The stored edges stay as they are until the next crop edit rewrites them.
+*Updated 2026-12-27: the snap is reported.* `cropSnapFor` is the plan's own test
+as a cheap query; a caller raises `Notice::CropSnapped` (a warning on the
+photograph, carrying the stored and the locked ratio) once per photograph, not
+per render, since `geometryPlanFor` runs on every render and never logs. The app
+checks against the decoded frame, when a decode lands, after its sidecar is read
+again from disk and after a paste that changes the geometry, and says so in the
+status bar; `export` prints the warning on stderr. Ratios are named as the
+Develop panel names them (`2:3`, not `3:2`), from one shared table.
 Resetting all geometry restores every field's default.
 
 **Crops always stay inside valid image content.** There is no allow-empty-corners

@@ -4459,3 +4459,30 @@ TEST_CASE("The top-level help lists export-preset", "[cli][presets]") {
     REQUIRE_THAT(invoke({"export-preset", "--help"}).out, ContainsSubstring("--config-dir"));
     REQUIRE_THAT(invoke({"export", "--help"}).out, ContainsSubstring("--export-preset"));
 }
+
+TEST_CASE("An export warns once that a stored crop was narrowed to its aspect, and succeeds",
+          "[cli][sidecar][crop]") {
+    const test::TempDir directory;
+    const auto raw = copyRaw(directory, "frame.dng");
+    // 0.6 over 0.5 of a 4:3 frame is 1.6, off the 4:3 the crop is locked to.
+    DevelopSettings settings = photoDefaults(raw);
+    settings.geometry.crop = {UprightCropRect{0.0, 0.0, 0.6, 0.5}, CropRatio{4.0 / 3.0}};
+    sidecarWith(raw, settings);
+
+    int code = -1;
+    std::string err;
+    const QImage image = exportedPng(raw, {}, &code, &err);
+    CHECK(code == 0);
+    CHECK_FALSE(image.isNull());
+    CHECK(err.find("narrowed to that aspect") != std::string::npos);
+    CHECK(err.find("4:3") != std::string::npos);
+    CHECK(err.find("narrowed to that aspect") == err.rfind("narrowed to that aspect"));
+
+    // A crop that agrees with its aspect says nothing.
+    settings.geometry.crop = {UprightCropRect{0.0, 0.0, 0.5, 0.5}, CropRatio{4.0 / 3.0}};
+    sidecarWith(raw, settings);
+    err.clear();
+    (void)exportedPng(raw, {}, &code, &err);
+    CHECK(code == 0);
+    CHECK(err.find("narrowed") == std::string::npos);
+}

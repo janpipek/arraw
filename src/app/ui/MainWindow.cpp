@@ -2558,9 +2558,15 @@ MainWindow::SessionPaste MainWindow::pasteIntoSession() {
     // section 6); the one copied from is never carried.
     result.done = true;
     result.changed = applied.state != photo.state() || applied.negative != photo.negative();
+    const bool geometryChanged = applied.state.settings.geometry != photo.state().settings.geometry;
     // Both parts in one step; refreshPanel() re-decodes when the negative changed.
     open_->session.setState(applied.negative, applied.state, EditOrigin::Paste);
     refreshPanel();
+    if (geometryChanged && open_->decoded) {
+        // A crop drawn on another frame may not fit this one.
+        open_->cropSnapNoticed = false;
+        noteCropSnap(shapeOf(*open_->decoded));
+    }
     return result;
 }
 
@@ -3399,7 +3405,12 @@ void MainWindow::sidecarChangedOnDisk(const QString& primary) {
         updateEditingActions(); // The preview, if any, is over.
         refreshPanel();         // Re-decodes if the sidecar's negative is not the shown pixels'.
         beginSnapshotThumbnails();
-        statusLine_->showMessage(tr("Reloaded %1: its sidecar changed on disk.").arg(name), 5000);
+        const QString reloaded = tr("Reloaded %1: its sidecar changed on disk.").arg(name);
+        statusLine_->showMessage(reloaded, 5000);
+        if (open_->decoded) {
+            // Without pixels, the decode landing checks it.
+            noteCropSnap(shapeOf(*open_->decoded), reloaded);
+        }
     } catch (const std::exception& error) {
         statusLine_->showMessage(
             tr("Cannot reload the sidecar of %1: %2").arg(name, QString::fromUtf8(error.what())),
@@ -4245,6 +4256,37 @@ void MainWindow::showPhoto(OpenDocument document) {
     QSettings().setValue("lastFile", QFileInfo(toQString(path)).absoluteFilePath());
 }
 
+void MainWindow::noteCropSnap(SourceShape shape, const QString& preface) {
+    if (!open_ || open_->cropSnapNoticed || shape.size.empty()) {
+        return;
+    }
+    const Photo& photo = open_->session.photo();
+    const GeometrySettings& geometry = photo.state().settings.geometry;
+    std::optional<CropSnap> snap;
+    try {
+        snap = cropSnapFor(shape, geometry);
+    } catch (const std::exception&) {
+        return; // Geometry the renderer will report on.
+    }
+    if (!snap) {
+        return;
+    }
+    open_->cropSnapNoticed = true;
+    DebugDiagnostics log(debugLog_.diagnostics);
+    log.record({.notice = Notice::CropSnapped,
+                .severity = Severity::Warning,
+                .subject = photo.path(),
+                .values = {snap->stored, snap->locked}});
+    const QString aspect =
+        std::holds_alternative<OriginalCropAspect>(geometry.crop.aspect)
+            ? tr("original aspect")
+            : tr("%1 aspect").arg(QString::fromStdString(aspectName(snap->locked)));
+    const QString warning =
+        tr("Crop narrowed to its %1; it no longer matched this photo's frame.").arg(aspect);
+    statusLine_->showMessage(preface.isEmpty() ? warning : preface + QLatin1Char(' ') + warning,
+                             10000);
+}
+
 void MainWindow::showStandIn() {
     const Photo& photo = open_->session.photo();
     QSize frame;
@@ -4323,6 +4365,7 @@ void MainWindow::decodeLanded(const DecodedPhoto& result) {
     open_->decoded = result.decoded;
     open_->decodedOptions = result.options;
     previewRenderer_.setSource(result.decoded);
+    noteCropSnap(shapeOf(*result.decoded));
     updateEditingActions();
     refreshPanel(); // Requests the first render, and re-decodes if the negative changed since.
 }
