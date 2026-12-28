@@ -40,7 +40,7 @@ struct UnusableExportPreset {
     std::string reason; ///< Why it cannot be used, as a phrase.
 };
 
-/// @brief What reading the presets file found.
+/// @brief What reading the presets file, or the external tools file, found.
 enum class ExportPresetFileState {
     Missing,    ///< There is no file: no presets, and nothing is created by reading.
     Read,       ///< The file was read, empty or not.

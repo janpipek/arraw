@@ -359,6 +359,31 @@ inline constexpr float clipBandHigh = 0.99F;
             rolled + chroma * (colour[2] * ratio - rolled)};
 }
 
+/// @brief Where the clip signal moves a blown pixel (ADR 061, ADR 064).
+enum class ClipTarget {
+    /// Toward neutral white (::arraw::whitenClipped): a developed render, where blown stays white.
+    White,
+    /// Toward the pixel's largest channel (::arraw::neutralizeClipped): a linear render, where a
+    /// blown pixel keeps its level and loses only the white balance's cast.
+    LargestChannel,
+};
+
+/// @brief Gives the clip signal of a pixel as it entered the chain (ADR 061).
+///
+/// `s = smoothstep(low, high, min(source))`: 0 at and below @p clipBandLow, 1 from
+/// ::arraw::clipBandHigh. The one expression both blends read.
+/// @param clipBandLow ::arraw::PointwisePlan::clipBandLow, above 0.
+/// @param source The pixel as it entered the chain, in the source's encoding.
+/// @return The signal, from 0 to 1.
+///
+/// Mirrored by `src/gpu/shaders/develop.frag`, which must change with it.
+[[nodiscard]] constexpr float clipSignal(float clipBandLow, Colour source) {
+    const float least = std::min({source[0], source[1], source[2]});
+    const float x =
+        std::clamp((least - clipBandLow) * (1.0F / (clipBandHigh - clipBandLow)), 0.0F, 1.0F);
+    return x * x * (3.0F - 2.0F * x);
+}
+
 /// @brief Blends a pixel the sensor clipped to white, after the shoulder (ADR 061).
 ///
 /// The clip signal is `s = smoothstep(low, high, min(source))`, from the pixel as it entered the
@@ -376,15 +401,54 @@ inline constexpr float clipBandHigh = 0.99F;
     if (!(clipBandLow > 0.0F)) {
         return colour;
     }
-    const float least = std::min({source[0], source[1], source[2]});
-    const float x =
-        std::clamp((least - clipBandLow) * (1.0F / (clipBandHigh - clipBandLow)), 0.0F, 1.0F);
-    const float s = x * x * (3.0F - 2.0F * x);
+    const float s = clipSignal(clipBandLow, source);
     if (!(s > 0.0F)) {
         return colour;
     }
     return {colour[0] + s * (1.0F - colour[0]), colour[1] + s * (1.0F - colour[1]),
             colour[2] + s * (1.0F - colour[2])};
+}
+
+/// @brief Moves a pixel the sensor clipped toward its largest channel (ADR 064, section 2).
+///
+/// The linear render's blend in place of ::arraw::whitenClipped: the decode clipped every
+/// white-balanced channel at 1, so a blown pixel is neutral under the white balance it was
+/// decoded with, and a new white balance would give it a cast. `colour + s * (max(colour) -
+/// colour)`, with the same signal `s` from the source, takes the cast away and keeps the pixel's
+/// level. It is scale-invariant, so the Exposure gain before it does not change where it acts,
+/// and a pixel with `s = 0` is returned untouched. Written `(1 - s) * colour + s * max(colour)`,
+/// so that a wholly blown pixel (`s = 1`) is exactly neutral.
+/// @param clipBandLow ::arraw::PointwisePlan::clipBandLow; 0 turns the blend off.
+/// @param source The pixel as it entered the chain, in the source's encoding.
+/// @param colour The colour with the white balance and Exposure gains applied.
+/// @return The colour moved toward its largest channel by the clip signal.
+///
+/// Mirrored by `src/gpu/shaders/develop.frag`, which must change with it.
+[[nodiscard]] constexpr Colour neutralizeClipped(float clipBandLow, Colour source, Colour colour) {
+    if (!(clipBandLow > 0.0F)) {
+        return colour;
+    }
+    const float s = clipSignal(clipBandLow, source);
+    if (!(s > 0.0F)) {
+        return colour;
+    }
+    // std::max(a, b) is `a < b ? b : a`, which the shader spells out alike.
+    const float largest = std::max(std::max(colour[0], colour[1]), colour[2]);
+    const float keep = 1.0F - s;
+    return {keep * colour[0] + s * largest, keep * colour[1] + s * largest,
+            keep * colour[2] + s * largest};
+}
+
+/// @brief Applies the clip blend a plan names, after the shoulder.
+/// @param target Where the blend moves a blown pixel.
+/// @param clipBandLow ::arraw::PointwisePlan::clipBandLow; 0 turns the blend off.
+/// @param source The pixel as it entered the chain, in the source's encoding.
+/// @param colour The colour after the shoulder.
+/// @return ::arraw::whitenClipped or ::arraw::neutralizeClipped of @p colour.
+[[nodiscard]] constexpr Colour blendClipped(ClipTarget target, float clipBandLow, Colour source,
+                                            Colour colour) {
+    return target == ClipTarget::LargestChannel ? neutralizeClipped(clipBandLow, source, colour)
+                                                : whitenClipped(clipBandLow, source, colour);
 }
 
 /// @brief Checks the tone settings are finite and clamps them into their ranges.

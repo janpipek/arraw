@@ -24,6 +24,12 @@ build reads the same capture information — see
 provides lens profiles; it is optional in a development build and required in a Linux release
 ([ADR 050](docs/adr/050-lens-corrections-are-a-stage-between-noise-reduction-and-the-chain.md)).
 
+The built-in merges (panorama, focus stack) run **Hugin's tools** (`hugin-tools` on Ubuntu,
+`hugin` on Fedora), **enblend** and **enfuse**; they are optional and found in the folders the tools file lists, then
+on the `PATH` (see
+[ADR 063](docs/adr/063-external-tools-run-on-exported-frames-and-their-result-is-imported.md)).
+The tests that run them skip without them; Linux CI sets `ARRAW_REQUIRE_MERGE_TOOLS=1`.
+
 ```bash
 just build     # configure and build (Debug)
 just test      # build and run the suite
@@ -47,8 +53,9 @@ and `arraw-cli`, and adds arraw to the file manager's "Open With" for the RAW
 formats it opens, JPEG, PNG, TIFF and folders; see
 [ADR 046](docs/adr/046-the-rewrite-ships-a-fedora-rpm-and-opens-from-the-desktop.md).
 
-For containerized agent sessions, the [VibePod overlay](.vibepod/README.md)
-provides the Linux build dependencies and developer tools automatically.
+For containerized agent sessions, `just sandbox-build` builds an image with the
+Linux build dependencies and developer tools, and `just sandbox` opens it in this
+checkout; see [ADR 016](docs/adr/016-a-sandboxed-dev-container.md).
 
 ## Using
 
@@ -56,12 +63,16 @@ provides the Linux build dependencies and developer tools automatically.
 arraw-cli --help                          # the commands that exist
 arraw-cli export *.arw -o out/            # render a shoot, JPEG by default
 arraw-cli export photo.dng -o out/ --format png --bit-depth 16
+arraw-cli export photo.arw -o out/ --format dng                 # linear DNG, RAW only
+arraw-cli export photo.arw -o out/ --format tiff --encoding camera-linear --bit-depth 32
 arraw-cli export photo.arw -o out/ --exposure -0.5 --temperature 3200   # RAW only
 arraw-cli export photo.arw -o out/ --rotate 2.5 --crop-aspect 3:2
 arraw-cli export photo.arw -o out/ --rotate 90 --crop 0.1,0.2,0.8,0.9
 arraw-cli export photo.arw -o out/ --device gpu --gpu-backend vulkan   # no CPU fallback
 arraw-cli info photo.arw                  # includes the snapshots of its sidecar and their IDs
 arraw-cli export photo.arw -o out/ --snapshot 2   # render the settings of snapshot 2 (see `info`)
+arraw-cli tool list                       # external tools: Hugin panorama, enfuse focus stack, your own
+arraw-cli tool run hugin-panorama a.arw b.arw c.arw   # frames go to Hugin; a linear DNG comes back
 arraw-cli gpu-test                        # check the GPU backend works on this machine
 ```
 
@@ -86,9 +97,11 @@ which device was used (silenced by `--quiet`).
 
 The desktop app (`arraw-ui`) renders its preview on the GPU when it can, uploading
 the photograph once, and on the CPU otherwise; the status bar says which, and
-why not the GPU when it fell back (tooltip). `ARRAW_PREVIEW_DEVICE=cpu` forces
-the CPU, for comparison or a broken driver; anything else, or unset, means
-"GPU when available". Software rasterisers are not used for the preview.
+why not the GPU when it fell back (tooltip). `ARRAW_DISABLE_GPU` (any value but
+empty or `0`) forces the CPU, for comparison or a broken driver, as it does for the
+command line; unset, it means "GPU when available". `ARRAW_PREVIEW_DEVICE=cpu` still
+does the same in the app only, but is deprecated and will be removed. Software
+rasterisers are not used for the preview.
 
 `arraw-ui [path]` opens a photograph or folder. Without a path, it reopens the
 last photograph and its folder. If that file is gone, it opens the remembered
@@ -151,7 +164,8 @@ The desktop app offers **Edit → Settings…** (the application Settings menu o
 The Processing tab selects Automatic, CPU only, or a detected hardware GPU for previews
 and exports. Preferences use Qt's native `QSettings` storage and take effect after restart.
 A selected GPU that is unavailable falls back to CPU; the preview device label explains why.
-`ARRAW_PREVIEW_DEVICE=cpu` continues to override the saved preference for that session.
+`ARRAW_DISABLE_GPU` (or the deprecated `ARRAW_PREVIEW_DEVICE=cpu`) overrides the saved
+preference for that session.
 
 To trace development performance, enable the `arraw.timing` Qt logging category:
 

@@ -186,6 +186,14 @@ ARRAW_TEST_GPU_BACKEND=opengl QT_QPA_PLATFORM=xcb xvfb-run build/debug/tests/arr
 Windows and macOS now build the suite but it has never been run there, so what
 it finds on Direct3D and Metal is unknown.
 
+## Update (ADR 062)
+
+The rules above no longer live in the CLI. They are applied by `openRenderDevice` and `Renderer`
+in core (`RenderDevice.h`, `Renderer.h`), so `ExportQueue` and `PreviewRenderer` follow them too.
+`ARRAW_DISABLE_GPU` governs every front end. The CLI still words the problems itself, and its
+messages and exit codes are unchanged. The app's `ARRAW_PREVIEW_DEVICE=cpu` remains an
+app-only, deprecated alias.
+
 ## What was rejected, and why
 
 **Fall back silently.** The most convenient behaviour and the one ADR 015 forbids

@@ -18,6 +18,7 @@ BuildRequires:  ninja-build
 BuildRequires:  pkgconfig(exiv2) >= 0.28
 BuildRequires:  pkgconfig(lensfun)
 BuildRequires:  pkgconfig(libraw) >= 0.21
+BuildRequires:  pkgconfig(libtiff-4) >= 4.5
 BuildRequires:  qt6-qtbase-devel >= 6.10
 BuildRequires:  qt6-qtbase-private-devel >= 6.10
 # The tests write TIFF through Qt, whose plugin lives here.

@@ -33,12 +33,16 @@ void translateExportPresetError(const std::exception_ptr& pointer, void*) {
 void bindExport(nb::module_& m) {
     bindFrozen<ExportSettings>(
         m, "ExportSettings",
-        "What an export is asked for: file format, output colour, 16 bits or 8, the box to fit "
-        "(`resize` with `width` and `height`, which `allow_enlarging` lets exceed the "
-        "photograph's own size), JPEG `quality`, output `sharpening`, and the metadata groups "
+        "What an export is asked for: file format, output colour, `linear` (the camera's own "
+        "values, as TIFF or DNG, a RAW only) with `float_samples` (32-bit, TIFF only), 16 bits "
+        "or 8, the box to fit (`resize` with `width` and `height`, which `allow_enlarging` "
+        "lets exceed the photograph's own size), JPEG `quality`, output `sharpening`, and the "
+        "metadata groups "
         "(`capture_info`, `location`, `descriptive`) the file carries. Presets are named "
         "ExportSettings; `develop_size` gives the `size` for `develop`.",
         field("format", &ExportSettings::format), field("encoding", &ExportSettings::encoding),
+        field("linear", &ExportSettings::linear),
+        field("float_samples", &ExportSettings::floatSamples),
         field("sixteen_bit", &ExportSettings::sixteenBit), field("resize", &ExportSettings::resize),
         field("width", &ExportSettings::width), field("height", &ExportSettings::height),
         field("allow_enlarging", &ExportSettings::allowEnlarging),
@@ -62,12 +66,16 @@ void bindExport(nb::module_& m) {
         .def(
             "canonical", [](const ExportSettings& self) { return canonical(self); },
             "The settings without what the format and size do not use: width, height and "
-            "enlarging are 0 and False when not resizing, and 16 bits is off for JPEG. Two "
-            "settings that export alike have one canonical form.")
+            "enlarging are 0 and False when not resizing, and 16 bits is off for JPEG. A DNG is "
+            "always linear and never float; `linear` is dropped for formats other than TIFF and "
+            "DNG; a linear export has no sharpening and its encoding resets to sRGB; "
+            "`float_samples` is dropped unless linear; and a linear export's `sixteen_bit` "
+            "follows `float_samples`. Two settings that export alike have one canonical form.")
         .def(
             "validate", [](const ExportSettings& self) { validate(self); },
             "Raise ValueError unless the settings can be exported: quality and sharpening 0 to "
-            "100, a box of 1 to 99999 on each side when resizing.");
+            "100, a box of 1 to 99999 on each side when resizing; linear needs TIFF or DNG, a DNG "
+            "must be linear and cannot have float samples, and float samples need linear.");
 
     nb::enum_<ExportPresetProblem>(m, "ExportPresetProblem",
                                    "Why a change to the export presets did not happen.")

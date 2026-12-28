@@ -288,6 +288,86 @@ TEST_CASE("The presets notices have sentences", "[presets][json][diagnostics]") 
     CHECK_THAT(describe(bad), Catch::Matchers::ContainsSubstring("it is not JSON"));
 }
 
+TEST_CASE("A DNG preset is written and read back", "[presets][json][linear][dng]") {
+    ParsedPresets parsed;
+    const ExportPreset dng{"Linear DNG", canonical({.format = ImageFileFormat::Dng})};
+    parsed.entries.push_back(presetEntry(dng, nullptr));
+
+    const std::string text = writeExportPresets(parsed);
+    CHECK_THAT(text, Catch::Matchers::ContainsSubstring("\"dng\""));
+    CHECK_THAT(text, Catch::Matchers::ContainsSubstring("\"camera-linear\""));
+    CollectedDiagnostics log;
+    const auto reread = parse(text, log).catalog();
+    CHECK(log.entries().empty());
+    REQUIRE(reread.presets.size() == 1);
+    CHECK(reread.presets[0] == dng);
+    CHECK(reread.presets[0].settings.linear);
+    CHECK(reread.presets[0].settings.sixteenBit);
+
+    // A bare format is enough: a DNG is linear whatever else the file says.
+    CollectedDiagnostics bare;
+    const auto minimal =
+        parse(fileOf(R"({"name": "x", "format": "dng", "bitDepth": 8})"), bare).catalog();
+    REQUIRE(minimal.presets.size() == 1);
+    CHECK(minimal.presets[0].settings.linear);
+    CHECK(minimal.presets[0].settings.sixteenBit);
+}
+
+TEST_CASE("A linear TIFF preset is written and read back", "[presets][json][linear]") {
+    ParsedPresets parsed;
+    const ExportPreset sixteen{"Linear 16",
+                               canonical({.format = ImageFileFormat::Tiff, .linear = true})};
+    const ExportPreset real{
+        "Linear float",
+        canonical({.format = ImageFileFormat::Tiff, .linear = true, .floatSamples = true})};
+    parsed.entries.push_back(presetEntry(sixteen, nullptr));
+    parsed.entries.push_back(presetEntry(real, nullptr));
+
+    const std::string text = writeExportPresets(parsed);
+    CHECK_THAT(text, Catch::Matchers::ContainsSubstring("\"camera-linear\""));
+    CHECK_THAT(text, Catch::Matchers::ContainsSubstring("\"bitDepth\": 32"));
+    CollectedDiagnostics log;
+    const auto reread = parse(text, log).catalog();
+    CHECK(log.entries().empty());
+    REQUIRE(reread.presets.size() == 2);
+    CHECK(reread.presets[1] == real);
+    CHECK(reread.presets[0] == sixteen);
+    CHECK(reread.presets[0].settings.sixteenBit);
+
+    // A linear JPEG is read as a developed one.
+    CollectedDiagnostics other;
+    const auto jpeg = parse(fileOf(R"({"name": "x", "format": "jpeg", "encoding": "camera-linear",
+                                      "bitDepth": 16})"),
+                            other)
+                          .catalog();
+    REQUIRE(jpeg.presets.size() == 1);
+    CHECK_FALSE(jpeg.presets[0].settings.linear);
+    CHECK_FALSE(jpeg.presets[0].settings.floatSamples);
+
+    // Float is for a linear TIFF only.
+    CollectedDiagnostics refused;
+    const auto deep =
+        parse(fileOf(R"({"name": "y", "format": "png", "bitDepth": 32})"), refused).catalog();
+    CHECK(deep.presets.empty());
+    CHECK(deep.unusable.size() == 1);
+
+    // A TIFF at 32 bits without the camera-linear colour is no float TIFF either.
+    CollectedDiagnostics plainTiff;
+    const auto deepTiff =
+        parse(fileOf(R"({"name": "z", "format": "tiff", "bitDepth": 32})"), plainTiff).catalog();
+    CHECK(deepTiff.presets.empty());
+    CHECK(deepTiff.unusable.size() == 1);
+
+    // Likewise a JPEG with camera-linear and 32 bits.
+    CollectedDiagnostics floatJpeg;
+    const auto deepJpeg = parse(fileOf(R"({"name": "w", "format": "jpeg",
+                                          "encoding": "camera-linear", "bitDepth": 32})"),
+                                floatJpeg)
+                              .catalog();
+    CHECK(deepJpeg.presets.empty());
+    CHECK(deepJpeg.unusable.size() == 1);
+}
+
 TEST_CASE("Every stored version of the presets file is still read, and written as the current one",
           "[presets][json][versions]") {
     // Fixtures of a version are frozen: a change that breaks reading one is a breaking change, so
@@ -328,6 +408,17 @@ TEST_CASE("Every stored version of the presets file is still read, and written a
                 // Every key is there, so nothing is added or lost.
                 CHECK(written == QJsonDocument::fromJson(QByteArray::fromStdString(text)).object());
                 CHECK(parsed.catalog().presets.size() == 3);
+            }
+            if (stored.path().filename() == "dng.json") {
+                CHECK(written == QJsonDocument::fromJson(QByteArray::fromStdString(text)).object());
+                REQUIRE(parsed.catalog().presets.size() == 1);
+                CHECK(parsed.catalog().presets[0].settings.format == ImageFileFormat::Dng);
+            }
+            if (stored.path().filename() == "linear.json") {
+                CHECK(written == QJsonDocument::fromJson(QByteArray::fromStdString(text)).object());
+                REQUIRE(parsed.catalog().presets.size() == 2);
+                CHECK(parsed.catalog().presets[1].settings.floatSamples);
+                CHECK(parsed.catalog().presets[0].settings.linear);
             }
         }
     }

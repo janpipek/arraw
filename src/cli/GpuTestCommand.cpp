@@ -10,6 +10,7 @@
 #include <Diagnostics.h>
 #include <ImageBuffer.h>
 #include <ImageOrientation.h>
+#include <RenderDevice.h>
 
 #include <QCommandLineOption>
 #include <QCommandLineParser>
@@ -550,7 +551,7 @@ int cli::runGpuTestCommand(const QStringList& arguments, std::ostream& out, std:
     // any application: the honest report is that the GPU was turned off, and
     // turning it off means no platform plugin is loaded.
     StreamDiagnostics log(err, request->logFormat);
-    if (gpuDisabled()) {
+    if (gpuDisabledByEnvironment()) {
         log.record({.notice = Notice::GpuDisabled,
                     .severity = Severity::Error,
                     .values = {std::string(disableGpuVariable)}});

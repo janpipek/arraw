@@ -81,6 +81,9 @@ forced by promises arraw has already made:
 
 With `gamm = {1, 1}`, `output_bps = 16` and `highlight = 0` (clip; a 16-bit
 integer output has no headroom to carry unclipped values anyway).
+`use_camera_matrix = 1` is set in `openFile`, before `open_file`, because LibRaw
+reads it while opening: a DNG's embedded colour matrix then wins over LibRaw's
+table entry for the Make and Model it names (ADR 064).
 
 `use_camera_wb = 1` **only when there is a camera white balance to use.**
 The flag does not mean what its name suggests for a file that declares no

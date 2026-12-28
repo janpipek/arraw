@@ -30,6 +30,7 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <variant>
 
@@ -357,6 +358,17 @@ private:
 
 static_assert(StageBackend<CpuStages>);
 
+/// @brief Refuses a linear request on a path that keeps checkpoints.
+///
+/// No front end checkpoints a linear render yet (ADR 064, section 2), and a checkpoint after the
+/// pointwise pass would be tagged in the working encoding.
+/// @param verb What the caller does, for the message.
+void refuseLinear(const RenderRequest& request, const char* verb) {
+    if (request.rendering == Rendering::LinearCamera) {
+        throw std::invalid_argument(std::string("A linear render cannot ") + verb);
+    }
+}
+
 /// @brief Tells whether a rung's pixels are on the host.
 bool onHost(const CheckpointState& rung) {
     return std::holds_alternative<ImageBuffer>(rung.pixels);
@@ -376,13 +388,18 @@ ImageBuffer arraw::develop(const ImageBuffer& source, const DevelopState& state,
     StagesRun<CpuStages> run =
         runStages(backend, std::nullopt, HostPixels::borrowed(source), plan, Stage::Effects);
     root.finish(ProgressStep::Effects);
-    return std::move(run.pixels).take();
+    ImageBuffer result = std::move(run.pixels).take();
+    if (plan.rendering == Rendering::LinearCamera) {
+        result.setEncoding(linearEncodingOf(source.encoding(), state));
+    }
+    return result;
 }
 
 RenderCheckpoint arraw::developUntil(const ImageBuffer& source, const DevelopState& state,
                                      const LensCorrection& lens, Stage stopAfter,
                                      const RenderRequest& request, ProgressChannel* progress) {
     requireBoundary(stopAfter);
+    refuseLinear(request, "be developed to a checkpoint");
     // Only a render that reaches the resize plans one: stopping earlier ignores
     // the request, and has no use for the opacity scan.
     ProcessingPlan plan = planFor(source, state, lens, plannedRequest(request, stopAfter));
@@ -403,6 +420,7 @@ RenderCheckpoint arraw::resumeFrom(const RenderCheckpoint& from, const ImageBuff
                                    Stage stopAfter, const RenderRequest& request,
                                    ProgressChannel* progress) {
     requireBoundary(stopAfter);
+    refuseLinear(request, "be resumed from a checkpoint");
     const CheckpointState& held = stateOf(from);
     const auto* pixels = std::get_if<ImageBuffer>(&held.pixels);
     if (pixels == nullptr) {
@@ -434,6 +452,7 @@ LadderRender arraw::resumeOrDevelop(CheckpointLadder& ladder,
     if (!source) {
         throw std::invalid_argument("A render through a ladder needs a source");
     }
+    refuseLinear(request, "go through a ladder");
     // Planned before the ladder is touched, so that a bad request drops nothing.
     ProcessingPlan plan = planFor(*source, state, lens, request);
     LadderAccess::bind(ladder, source);

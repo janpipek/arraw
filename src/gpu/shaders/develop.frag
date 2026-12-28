@@ -115,9 +115,9 @@ layout(std140, binding = 1) uniform Pointwise {
     uint grades;
     float gradeBalanceShift;
     float gradeZoneWidth;
-    // One word of padding, declared so that the vec4s below are plainly
-    // where GpuPointwiseBlock puts them.
-    uint gradePadding;
+    // Where the clip blend moves a blown pixel: 0 toward white, 1 toward its
+    // largest channel (ADR 064). It also pads the grade's scalars to the vec4s below.
+    uint clipTarget;
     vec4 gradeShadowMidtoneTint;
     vec4 gradeHighlightTint;
     vec4 presenceLumaRow;
@@ -576,19 +576,48 @@ vec3 rollHighlights(vec3 colour) {
 // not mix(), to round as the CPU does.
 const float clipBandHigh = 0.99;
 
+// clipSignal in TonePlan.h.
+float clipSignal(vec3 source) {
+    const float least = min(source.x, min(source.y, source.z));
+    const float scale = 1.0 / (clipBandHigh - plan.clipBandLow);
+    const float x = clamp((least - plan.clipBandLow) * scale, 0.0, 1.0);
+    return x * x * (3.0 - 2.0 * x);
+}
+
 vec3 whitenClipped(vec3 source, vec3 colour) {
     if (!(plan.clipBandLow > 0.0)) {
         return colour;
     }
-    const float least = min(source.x, min(source.y, source.z));
-    const float scale = 1.0 / (clipBandHigh - plan.clipBandLow);
-    const float x = clamp((least - plan.clipBandLow) * scale, 0.0, 1.0);
-    const float s = x * x * (3.0 - 2.0 * x);
+    const float s = clipSignal(source);
     if (!(s > 0.0)) {
         return colour;
     }
     return vec3(colour.x + s * (1.0 - colour.x), colour.y + s * (1.0 - colour.y),
                 colour.z + s * (1.0 - colour.z));
+}
+
+// neutralizeClipped in TonePlan.h: a linear render moves a blown pixel toward its
+// largest channel, keeping its level. The largest as std::max picks it, `a < b ? b : a`,
+// and `(1 - s) * c + s * largest`, so that a wholly blown pixel is exactly neutral.
+vec3 neutralizeClipped(vec3 source, vec3 colour) {
+    if (!(plan.clipBandLow > 0.0)) {
+        return colour;
+    }
+    const float s = clipSignal(source);
+    if (!(s > 0.0)) {
+        return colour;
+    }
+    const float redGreen = colour.x < colour.y ? colour.y : colour.x;
+    const float largest = redGreen < colour.z ? colour.z : redGreen;
+    const float keep = 1.0 - s;
+    return vec3(keep * colour.x + s * largest, keep * colour.y + s * largest,
+                keep * colour.z + s * largest);
+}
+
+// blendClipped in TonePlan.h.
+vec3 blendClipped(vec3 source, vec3 colour) {
+    return plan.clipTarget == 1u ? neutralizeClipped(source, colour)
+                                 : whitenClipped(source, colour);
 }
 
 // ColorAdjustments.h and ColorAdjustments.cpp, stage for stage. The colour
@@ -1040,7 +1069,7 @@ void main() {
     }
 
     colour = rollHighlights(colour);
-    colour = whitenClipped(texel.rgb, colour);
+    colour = blendClipped(texel.rgb, colour);
     if (plan.probe == probeAfterShoulder) {
         fragColor = vec4(colour, texel.a);
         return;

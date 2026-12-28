@@ -38,6 +38,14 @@ inline constexpr std::array<std::string_view, 21> openedRawExtensions = {
     "cr2", "cr3", "nef", "arw", "dng", "raf", "orf", "rw2", "pef", "srw", "nrw",
     "crw", "mrw", "srf", "x3f", "kdc", "mos", "raw", "3fr", "iiq", "erf"};
 
+/// @brief Extensions of the other image formats that can share a stem with a photograph,
+///        lower-case and without the dot.
+///
+/// What ::arraw::sidecarPath probes beside a photograph, and what export naming counts as an
+/// image whose sidecar a new file could move.
+inline constexpr std::array<std::string_view, 12> otherImageExtensions = {
+    "jpg", "jpeg", "png", "tif", "tiff", "heic", "heif", "webp", "avif", "jxl", "bmp", "gif"};
+
 /// @brief Checks whether a path's extension is among ::openedRawExtensions.
 /// @param path Path to inspect; its extension is compared case-insensitively.
 [[nodiscard]] bool hasRawExtension(const std::filesystem::path& path);

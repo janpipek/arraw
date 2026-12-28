@@ -1,0 +1,27 @@
+{
+  "arraw": 1,
+  "exportPresets": [
+    {
+      "allowEnlarging": false,
+      "bitDepth": 16,
+      "encoding": "camera-linear",
+      "format": "tiff",
+      "metadata": {"capture": true, "descriptive": true, "location": false},
+      "name": "Linear 16",
+      "quality": 90,
+      "sharpening": 0,
+      "size": null
+    },
+    {
+      "allowEnlarging": false,
+      "bitDepth": 32,
+      "encoding": "camera-linear",
+      "format": "tiff",
+      "metadata": {"capture": true, "descriptive": false, "location": false},
+      "name": "Linear float",
+      "quality": 90,
+      "sharpening": 0,
+      "size": {"height": 4000, "width": 6000}
+    }
+  ]
+}

@@ -2,6 +2,7 @@
 
 #include <PhotoMarks.h>
 
+#include <filesystem>
 #include <set>
 
 namespace arraw {
@@ -46,5 +47,17 @@ struct MarksFilter {
 
     friend bool operator==(const MarksFilter&, const MarksFilter&) = default;
 };
+
+/// @brief Tells whether a photograph passes a filter, by the marks its sidecar holds.
+///
+/// A photograph without a sidecar, or whose sidecar is ignored, has the default marks: no rating
+/// and no label.
+/// @param filter Filter to apply.
+/// @param photograph File to test.
+/// @param useSidecar Whether the sidecar is read.
+/// @return `true` if the photograph is wanted; always for an inactive filter, which reads nothing.
+/// @throws std::runtime_error if the sidecar cannot be read, so that the marks are unknown.
+[[nodiscard]] bool passesMarksFilter(const MarksFilter& filter,
+                                     const std::filesystem::path& photograph, bool useSidecar);
 
 } // namespace arraw

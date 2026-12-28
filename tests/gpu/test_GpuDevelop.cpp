@@ -3,6 +3,7 @@
 #include "GpuTesting.h"
 
 #include <CheckpointLadder.h>
+#include <ColorEncoding.h>
 #include <Develop.h>
 #include <DevelopSettings.h>
 #include <DevelopState.h>
@@ -21,6 +22,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -29,6 +31,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <variant>
 
 #ifndef ARRAW_TEST_DATA_DIR
 #error "ARRAW_TEST_DATA_DIR must name the fixture directory; see tests/CMakeLists.txt"
@@ -418,4 +421,59 @@ TEST_CASE("Every device entry point runs a lens correction, and does nothing for
                        developUntil(source, state, LensCorrection{}, Stage::Lens).readBack(),
                        pointwiseAbsoluteFloor)
               .bitExact);
+}
+
+TEST_CASE("The device's linear render equals the CPU's, blown pixels included",
+          "[gpu][develop][linear]") {
+    // A camera ramp whose rows run from black past the clip, half of them coloured, so that the
+    // blend moves pixels across the whole band (ADR 064, section 2).
+    CameraNative camera =
+        std::get<CameraNative>(fixtureImage("linear-32x24-warmwb.dng").encoding());
+    ImageBuffer source({40, 24}, PixelFormat::RgbaF32, camera, ImageOrientation::Rotate90);
+    const std::span<float> samples = source.samples<float>();
+    for (std::uint32_t y = 0; y < 24; ++y) {
+        for (std::uint32_t x = 0; x < 40; ++x) {
+            const float least = 1.05F * static_cast<float>(x) / 39.0F;
+            const bool coloured = y % 2 == 1;
+            float* pixel = &samples[(static_cast<std::size_t>(y) * 40 + x) * 4];
+            pixel[0] = coloured ? std::min(least * 1.2F, 1.0F) : std::min(least, 1.0F);
+            pixel[1] = std::min(least, 1.0F);
+            pixel[2] = coloured ? std::min(least + 0.15F, 1.0F) : std::min(least, 1.0F);
+            pixel[3] = 1.0F;
+        }
+    }
+
+    const RenderRequest linear{.rendering = Rendering::LinearCamera};
+    for (const float exposure : {-1.0F, 0.0F, 0.8F}) {
+        CAPTURE(exposure);
+        DevelopSettings settings;
+        settings.color = {WhiteBalanceMode::Custom, 3100.0F, 15.0F};
+        settings.tone.exposure = exposure;
+        // Ignored by a linear render, on both.
+        settings.tone.contrast = 50.0F;
+        settings.effects.vignette.amount = -40.0F;
+        settings.geometry.straighten = 4.0;
+        const DevelopState state{settings};
+        const ImageBuffer expected = develop(source, state, LensCorrection{}, linear);
+        const ImageBuffer actual =
+            developOnGpu(gpuContext(), source, state, LensCorrection{}, Stage::Effects, linear)
+                .readBack();
+        REQUIRE(actual.size() == expected.size());
+        const double colour = worstColourError(expected, actual);
+        CAPTURE(colour, compareFloat(expected, actual, pointwiseAbsoluteFloor));
+        CHECK(colour <= endToEndTolerance);
+        CHECK(worstAlphaError(expected, actual) <= endToEndAlphaTolerance);
+
+        // The pointwise pass alone, before the resample blends neighbours.
+        const ImageBuffer cpuChain = develop(
+            source, DevelopState{DevelopSettings{.color = settings.color, .tone = settings.tone}},
+            LensCorrection{}, linear);
+        const ImageBuffer gpuChain =
+            developOnGpu(
+                gpuContext(), source,
+                DevelopState{DevelopSettings{.color = settings.color, .tone = settings.tone}},
+                LensCorrection{}, Stage::Effects, linear)
+                .readBack();
+        CHECK(worstColourError(cpuChain, gpuChain) <= pointwiseRelativeTolerance);
+    }
 }

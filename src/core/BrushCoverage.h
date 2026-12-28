@@ -65,9 +65,9 @@ struct PackedCoverage {
 
     /// Reads the codes of the slots in use at a pixel.
     [[nodiscard]] PixelCoverage at(std::uint32_t x, std::uint32_t y,
-                                   std::uint32_t slots) const noexcept {
+                                   std::uint32_t slotCount) const noexcept {
         PixelCoverage codes;
-        for (std::uint32_t slot = 0; slot < slots; ++slot) {
+        for (std::uint32_t slot = 0; slot < slotCount; ++slot) {
             codes.codes[slot] = code(slot, x, y);
         }
         return codes;

@@ -34,10 +34,22 @@ jobs:
       # its own headless platform, so no QT_QPA_PLATFORM is needed here, and
       # lavapipe stands in for a GPU (the device tests skip without Vulkan).
       # ARRAW_REQUIRE_LENSFUN makes the [lensfun] tests fail rather than skip.
+      # ARRAW_REQUIRE_MERGE_TOOLS does the same for the [real] tests, which run Hugin, enblend
+      # and enfuse (installed with the build dependencies; ADR 063).
+      # Prints the versions of the merge tools, so that a green run shows what the [real] tests
+      # ran against; it must not fail the job if a tool changes its output.
+      - name: Merge tool versions
+        run: |
+          enblend --version 2>&1 | head -n 3 || true
+          enfuse --version 2>&1 | head -n 3 || true
+          nona --help 2>&1 | head -n 3 || true
+          align_image_stack --help 2>&1 | head -n 3 || true
+
       - name: Test
         run: ctest --preset debug -j "$(nproc)"
         env:
           ARRAW_REQUIRE_LENSFUN: "1"
+          ARRAW_REQUIRE_MERGE_TOOLS: "1"
 
   python:
     name: Python bindings (Qt 6.10, Debug)

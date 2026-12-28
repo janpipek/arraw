@@ -35,6 +35,11 @@ public:
         return message_;
     }
 
+    /// @brief Button that cancels the run in progress, hidden unless a run shows it.
+    [[nodiscard]] QToolButton* cancelButton() const noexcept {
+        return cancel_;
+    }
+
     /// @brief Label that names the preview device.
     [[nodiscard]] QLabel* deviceLabel() const noexcept {
         return device_;
@@ -64,6 +69,7 @@ private:
     RenderProgressPie* pie_ = nullptr;
     QLabel* message_ = nullptr;
     QLabel* device_ = nullptr;
+    QToolButton* cancel_ = nullptr;
     QTimer timer_;
     /// Message in full.
     QString text_;

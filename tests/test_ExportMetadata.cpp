@@ -71,6 +71,8 @@ fs::path extensionOf(const test::TempDir& directory, ImageFileFormat format, con
         return directory.file(std::string(stem) + ".png");
     case ImageFileFormat::Tiff:
         return directory.file(std::string(stem) + ".tif");
+    case ImageFileFormat::Dng:
+        return directory.file(std::string(stem) + ".dng");
     }
     return {};
 }

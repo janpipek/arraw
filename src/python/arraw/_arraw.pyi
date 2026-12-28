@@ -1791,6 +1791,22 @@ class ImageFileFormat(enum.Enum):
 
     TIFF = 2
 
+    DNG = 3
+    """
+    Linear DNG: the camera's own values, for a camera-native image (a linear rendering) only.
+    """
+
+class Rendering(enum.Enum):
+    """What a develop renders."""
+
+    DEVELOPED = 0
+    """The whole chain, ending in the working encoding."""
+
+    LINEAR_CAMERA = 1
+    """
+    Linear camera values with white balance, exposure, noise reduction, lens corrections, spots, geometry and size applied and nothing else; a RAW only.
+    """
+
 class ColorLabel(enum.Enum):
     """Colour a photograph is labelled with while culling."""
 
@@ -2148,15 +2164,15 @@ def write_sidecar_marks(path: str | os.PathLike, marks: PhotoMarks) -> None:
     """
 
 @overload
-def develop(source: ImageBuffer, state: DevelopState | None = None, *, size: int | tuple[int, int] | float | None = None, filter: ResizeFilter = ResizeFilter.LANCZOS3, allow_upscale: bool = False, lens: LensCorrection | None = None) -> ImageBuffer:
+def develop(source: ImageBuffer, state: DevelopState | None = None, *, size: int | tuple[int, int] | float | None = None, filter: ResizeFilter = ResizeFilter.LANCZOS3, allow_upscale: bool = False, lens: LensCorrection | None = None, rendering: Rendering = Rendering.DEVELOPED) -> ImageBuffer:
     """
-    Develop a decoded buffer on the CPU; with no state, the defaults of its kind (default_state: colour noise reduction for a RAW, nothing for anything else). `size` renders the cropped result smaller: an int is the long edge, a (width, height) tuple a box to fit inside, a float a scale factor. Sizes only shrink unless `allow_upscale`. `lens` is the correction to apply to the sensor frame, as Photo.lens_correction resolves it; None applies none, since a buffer knows nothing of its photograph.
+    Develop a decoded buffer on the CPU; with no state, the defaults of its kind (default_state: colour noise reduction for a RAW, nothing for anything else). `size` renders the cropped result smaller: an int is the long edge, a (width, height) tuple a box to fit inside, a float a scale factor. Sizes only shrink unless `allow_upscale`. `lens` is the correction to apply to the sensor frame, as Photo.lens_correction resolves it; None applies none, since a buffer knows nothing of its photograph. `rendering` LINEAR_CAMERA gives linear camera values (a RAW only; ValueError otherwise) that save() writes as a linear DNG or TIFF.
     """
 
 @overload
-def develop(source: Photo, state: DevelopState | None = None, *, size: int | tuple[int, int] | float | None = None, filter: ResizeFilter = ResizeFilter.LANCZOS3, allow_upscale: bool = False, lens_database: LensDatabase | None = None) -> ImageBuffer:
+def develop(source: Photo, state: DevelopState | None = None, *, size: int | tuple[int, int] | float | None = None, filter: ResizeFilter = ResizeFilter.LANCZOS3, allow_upscale: bool = False, lens_database: LensDatabase | None = None, rendering: Rendering = Rendering.DEVELOPED) -> ImageBuffer:
     """
-    Decode a photograph and develop it with its own state unless `state` is given; `size`, `filter` and `allow_upscale` are as for a decoded buffer. The photograph's own lens corrections are applied when it asks for any (Photo.lens_correction), looked up in `lens_database`, by default the process's; what cannot be resolved is logged on the 'arraw' logger and the render goes ahead without it.
+    Decode a photograph and develop it with its own state unless `state` is given; `size`, `filter`, `allow_upscale` and `rendering` are as for a decoded buffer. The photograph's own lens corrections are applied when it asks for any (Photo.lens_correction), looked up in `lens_database`, by default the process's; what cannot be resolved is logged on the 'arraw' logger and the render goes ahead without it.
     """
 
 class Tap(enum.Enum):
@@ -2316,21 +2332,27 @@ class MetadataSelection:
 
 def save(image: ImageBuffer, path: str | os.PathLike, *, format: ImageFileFormat | None = None, encoding: NamedEncoding = ..., bit_depth: int = 8, quality: int = 90, embed_profile: bool = True, sharpening: int = 0, metadata_from: Photo | None = None, metadata: MetadataSelection = ...) -> None:
     """
-    Write an image as JPEG, PNG or TIFF; the format comes from the extension unless given. `sharpening` (0-100, default 0 = off) applies an unsharp mask to the final pixels. With `metadata_from` (the photograph the pixels came from) the groups of `metadata` are copied from its file and sidecar, and its marks written as rating and label; without it nothing is written. A source or sidecar that cannot be read is logged as a warning on the 'arraw' logger and its metadata left out; the file is still written.
+    Write an image as JPEG, PNG, TIFF or DNG; the format comes from the extension unless given. A camera-native image (develop with Rendering.LINEAR_CAMERA) is written as it is: as TIFF with `bit_depth` 16 or 32 (float), as DNG with 16, and `encoding` and `embed_profile` do not apply; the default `bit_depth` 8 is refused for it (ValueError), so pass 16 or 32, and so is any `sharpening`, JPEG or PNG. A DNG is refused for any other image (ValueError). `sharpening` (0-100, default 0 = off) applies an unsharp mask to the final pixels. With `metadata_from` (the photograph the pixels came from) the groups of `metadata` are copied from its file and sidecar, and its marks written as rating and label; without it nothing is written. A source or sidecar that cannot be read is logged as a warning on the 'arraw' logger and its metadata left out; the file is still written.
     """
 
 class ExportSettings:
     """
-    What an export is asked for: file format, output colour, 16 bits or 8, the box to fit (`resize` with `width` and `height`, which `allow_enlarging` lets exceed the photograph's own size), JPEG `quality`, output `sharpening`, and the metadata groups (`capture_info`, `location`, `descriptive`) the file carries. Presets are named ExportSettings; `develop_size` gives the `size` for `develop`.
+    What an export is asked for: file format, output colour, `linear` (the camera's own values, as TIFF or DNG, a RAW only) with `float_samples` (32-bit, TIFF only), 16 bits or 8, the box to fit (`resize` with `width` and `height`, which `allow_enlarging` lets exceed the photograph's own size), JPEG `quality`, output `sharpening`, and the metadata groups (`capture_info`, `location`, `descriptive`) the file carries. Presets are named ExportSettings; `develop_size` gives the `size` for `develop`.
     """
 
-    def __init__(self, *, format: ImageFileFormat = ImageFileFormat.JPEG, encoding: NamedEncoding = NamedEncoding.SRGB, sixteen_bit: bool = False, resize: bool = False, width: int | None = 0, height: int | None = 0, allow_enlarging: bool = False, quality: int | None = 90, sharpening: int | None = 0, capture_info: bool = True, location: bool = False, descriptive: bool = True) -> None: ...
+    def __init__(self, *, format: ImageFileFormat = ImageFileFormat.JPEG, encoding: NamedEncoding = NamedEncoding.SRGB, linear: bool = False, float_samples: bool = False, sixteen_bit: bool = False, resize: bool = False, width: int | None = 0, height: int | None = 0, allow_enlarging: bool = False, quality: int | None = 90, sharpening: int | None = 0, capture_info: bool = True, location: bool = False, descriptive: bool = True) -> None: ...
 
     @property
     def format(self) -> ImageFileFormat: ...
 
     @property
     def encoding(self) -> NamedEncoding: ...
+
+    @property
+    def linear(self) -> bool: ...
+
+    @property
+    def float_samples(self) -> bool: ...
 
     @property
     def sixteen_bit(self) -> bool: ...
@@ -2379,12 +2401,12 @@ class ExportSettings:
 
     def canonical(self) -> ExportSettings:
         """
-        The settings without what the format and size do not use: width, height and enlarging are 0 and False when not resizing, and 16 bits is off for JPEG. Two settings that export alike have one canonical form.
+        The settings without what the format and size do not use: width, height and enlarging are 0 and False when not resizing, and 16 bits is off for JPEG. A DNG is always linear and never float; `linear` is dropped for formats other than TIFF and DNG; a linear export has no sharpening and its encoding resets to sRGB; `float_samples` is dropped unless linear; and a linear export's `sixteen_bit` follows `float_samples`. Two settings that export alike have one canonical form.
         """
 
     def validate(self) -> None:
         """
-        Raise ValueError unless the settings can be exported: quality and sharpening 0 to 100, a box of 1 to 99999 on each side when resizing.
+        Raise ValueError unless the settings can be exported: quality and sharpening 0 to 100, a box of 1 to 99999 on each side when resizing; linear needs TIFF or DNG, a DNG must be linear and cannot have float samples, and float samples need linear.
         """
 
 class ExportPresetProblem(enum.Enum):

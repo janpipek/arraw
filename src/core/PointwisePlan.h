@@ -81,9 +81,18 @@ struct PointwisePlan {
     /// @brief The source's minimum channel where the clip blend begins; 0 when it is off.
     ///
     /// Set for a camera-native source whose shoulder is on (ADR 061): a blown pixel is blended to
-    /// white after the shoulder (::arraw::whitenClipped). Part of the plan so that the digest and
-    /// the checkpoint keys follow it.
+    /// white after the shoulder (::arraw::whitenClipped). Set for every linear render too, with
+    /// ::arraw::PointwisePlan::clipTarget naming the other blend. Part of the plan so that the
+    /// digest and the checkpoint keys follow it.
     float clipBandLow = 0.0F;
+
+    /// @brief Where the clip blend moves a blown pixel.
+    ///
+    /// ::arraw::ClipTarget::White for a developed render; ::arraw::ClipTarget::LargestChannel for
+    /// a linear one, whose blend neutralises a blown pixel at its level
+    /// (::arraw::neutralizeClipped, ADR 064). Part of the plan so that the digest and the
+    /// checkpoint keys follow it.
+    ClipTarget clipTarget = ClipTarget::White;
 
     /// @brief Saturation, vibrance, HSL, Black & White and Colour Grading, resolved.
     ///
@@ -346,7 +355,7 @@ inline constexpr float curveRatioFloor = 0x1p-14F;
     colour = developToCurveInput(plan, at, colour, context);
     colour = applyToneCurves(plan.toneCurves, colour);
     colour = rollHighlights(plan.shoulderKnee, colour);
-    colour = whitenClipped(plan.clipBandLow, source, colour);
+    colour = blendClipped(plan.clipTarget, plan.clipBandLow, source, colour);
     return adjustColor(plan.colorAdjustments, at.chroma, colour);
 }
 

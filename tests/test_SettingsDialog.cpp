@@ -1,10 +1,13 @@
+#include "support/ScopedEnvironment.h"
 #include "ui/SettingsDialog.h"
 
 #include <ConfigDirectory.h>
+#include <RenderDevice.h>
 
 #include <QApplication>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QLabel>
 #include <QPushButton>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -21,7 +24,7 @@ int main(int argc, char* argv[]) {
     // The window tests open photographs: settings and the thumbnail cache go to Qt's test
     // locations, not the user's, and previews render on the CPU, the same on every machine.
     QStandardPaths::setTestModeEnabled(true);
-    qputenv("ARRAW_PREVIEW_DEVICE", "cpu");
+    qputenv(arraw::disableGpuVariable, "1");
     // The presets file lives in a directory of this process, never in the user's.
     const QTemporaryDir configuration;
     if (configuration.isValid()) {
@@ -47,6 +50,32 @@ TEST_CASE("Settings dialog opens with automatic or CPU processing", "[app][setti
         REQUIRE(dialog.settings().cpuOnly);
         REQUIRE_FALSE(dialog.settings().gpu);
     }
+}
+
+TEST_CASE("The settings dialog says ARRAW_DISABLE_GPU keeps this session on the CPU",
+          "[app][settings][dialog]") {
+    const test::ScopedEnvironment disabled(disableGpuVariable, "1");
+    const test::ScopedEnvironment alias(app::previewDeviceVariable, nullptr);
+    const app::SettingsDialog dialog({});
+    const auto* label = dialog.findChild<QLabel*>("environmentOverride");
+    REQUIRE(label);
+    REQUIRE(label->text().contains("ARRAW_DISABLE_GPU"));
+    REQUIRE_FALSE(label->text().contains("ARRAW_PREVIEW_DEVICE"));
+
+    const test::ScopedEnvironment enabled(disableGpuVariable, nullptr);
+    const app::SettingsDialog unforced({});
+    REQUIRE_FALSE(unforced.findChild<QLabel*>("environmentOverride"));
+}
+
+TEST_CASE("The settings dialog says the deprecated ARRAW_PREVIEW_DEVICE=cpu keeps this session on "
+          "the CPU",
+          "[app][settings][dialog]") {
+    const test::ScopedEnvironment enabled(disableGpuVariable, nullptr);
+    const test::ScopedEnvironment alias(app::previewDeviceVariable, "cpu");
+    const app::SettingsDialog dialog({});
+    const auto* label = dialog.findChild<QLabel*>("environmentOverride");
+    REQUIRE(label);
+    REQUIRE(label->text().contains("ARRAW_PREVIEW_DEVICE=cpu"));
 }
 
 TEST_CASE("Missing GPU preferences survive opening and accepting the dialog",
@@ -83,6 +112,6 @@ TEST_CASE("An unavailable preferred GPU does not select a different device",
     const GpuAdapterInfo missing{
         .name = "Arraw test GPU that does not exist", .vendorId = 123, .deviceId = 456};
     std::string reason;
-    REQUIRE_FALSE(app::createAppGpuContext({.cpuOnly = false, .gpu = missing}, reason));
+    REQUIRE_FALSE(app::appDeviceFactory({.cpuOnly = false, .gpu = missing})(reason));
     REQUIRE_FALSE(reason.empty());
 }

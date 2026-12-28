@@ -74,6 +74,11 @@ using ProcessedImage = std::unique_ptr<libraw_processed_image_t, ProcessedImageD
 /// @brief Opens a file with LibRaw, without unpacking its pixels.
 /// @return LibRaw's result code.
 int openFile(LibRaw& raw, const std::filesystem::path& path) {
+    // A DNG's own colour matrix, never LibRaw's table entry for the Make and Model it names: a
+    // linear DNG arraw wrote carries its source camera's matrix and must read back with it (ADR
+    // 064). LibRaw's default, but it is read while the file is opened, so it is set here, before
+    // `open_file`, and not with the other decode settings (ADR 005).
+    raw.imgdata.params.use_camera_matrix = 1;
 #ifdef _WIN32
     // std::filesystem::path holds wchar_t here, and LibRaw's wide overload is
     // the only one that can express a path outside the active code page.

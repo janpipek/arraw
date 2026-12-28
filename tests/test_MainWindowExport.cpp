@@ -15,15 +15,19 @@
 #include <Photo.h>
 #include <Sidecar.h>
 
+#include <QAction>
 #include <QApplication>
 #include <QComboBox>
 #include <QContextMenuEvent>
+#include <QDialog>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QImage>
 #include <QItemSelectionModel>
+#include <QLineEdit>
 #include <QListView>
 #include <QMenu>
+#include <QMessageBox>
 #include <QSettings>
 #include <QStringList>
 #include <QTest>
@@ -35,6 +39,7 @@
 #include <fstream>
 #include <functional>
 #include <optional>
+#include <string>
 
 using namespace arraw;
 using namespace arraw::app;
@@ -253,6 +258,24 @@ TEST_CASE("A photograph is never overwritten by its own export", "[app][window][
     CHECK(fs::exists(w.folder.file("c_2.jpg")));
 }
 
+TEST_CASE("Exporting a RAW+JPEG shot as JPEG into its folder skips the camera JPEG",
+          "[app][window][export]") {
+    Window w;
+    w.answer.format = ImageFileFormat::Jpeg;
+    const fs::path camera = w.folder.file("a.jpg");
+    fs::copy_file(fs::path(ARRAW_TEST_DATA_DIR) / "testcard-61x41-srgb8.png", camera);
+    const auto before = fs::file_size(camera);
+    // The strip lists a.jpg as the companion of a.dng, once the folder is read.
+    auto* strip = w.window.findChild<FilmStrip*>();
+    REQUIRE(QTest::qWaitFor([&] { return !strip->companionsOf(w.folder.file("a.dng")).empty(); },
+                            20000));
+    w.chosenFolder = w.folder.path();
+    w.window.findChild<FilmStrip*>()->exportRequested({w.path("a.dng")});
+    REQUIRE(QTest::qWaitFor([&] { return w.message().startsWith("Nothing"); }, 20000));
+    CHECK(w.message().contains("1 file(s) skipped"));
+    CHECK(fs::file_size(camera) == before);
+}
+
 TEST_CASE("A failing file is counted and the others are still written", "[app][window][export]") {
     Window w;
     touch(w.folder.file("broken.dng"));
@@ -260,6 +283,173 @@ TEST_CASE("A failing file is counted and the others are still written", "[app][w
     CHECK(w.message() == "Exported 1 of 2 files, 1 failed");
     CHECK(fs::exists(w.out.file("b.png")));
     CHECK_FALSE(fs::exists(w.out.file("broken.png")));
+}
+
+TEST_CASE("A photograph listed twice is exported once, and its job finishes",
+          "[app][window][export]") {
+    Window w;
+    w.exportShots({w.path("b.dng"), w.path("b.dng")});
+    CHECK(w.message() == "Exported 1 of 1 files");
+    CHECK(fs::exists(w.out.file("b.png")));
+    // Nothing is left running: the window closes without asking about exports.
+    QStringList asked;
+    QTimer::singleShot(0, [&asked] {
+        if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+            asked << box->windowTitle();
+            box->reject();
+        }
+    });
+    CHECK(w.window.close());
+    CHECK(asked.isEmpty());
+}
+
+TEST_CASE("A photograph opened with an unreadable sidecar refuses its export",
+          "[app][window][export]") {
+    Window w;
+    const fs::path broken = w.folder.file("b.dng");
+    std::ofstream(sidecarPath(broken)) << "this is not xml <<<";
+    w.window.openInitialPath(broken);
+    QAction* exportAction = nullptr;
+    for (auto* candidate : w.window.findChildren<QAction*>()) {
+        if (candidate->objectName() == "exportAction") {
+            exportAction = candidate;
+        }
+    }
+    REQUIRE(exportAction != nullptr);
+    REQUIRE(QTest::qWaitFor([&] { return exportAction->isEnabled(); }, 20000));
+
+    // Any dialog but the refusal means the export went on to ask how, or where to.
+    QString title;
+    QString text;
+    int otherDialogs = 0;
+    QTimer timer;
+    QObject::connect(&timer, &QTimer::timeout, &timer, [&] {
+        auto* modal = QApplication::activeModalWidget();
+        if (auto* box = qobject_cast<QMessageBox*>(modal)) {
+            title = box->windowTitle();
+            text = box->text();
+            box->accept();
+        } else if (auto* dialog = qobject_cast<QDialog*>(modal)) {
+            ++otherDialogs;
+            dialog->reject();
+        }
+    });
+    timer.start(10);
+    exportAction->trigger();
+    timer.stop();
+
+    CHECK(title == "Cannot Export Photograph");
+    CHECK(text.contains("b.dng"));
+    CHECK(text.contains("could not be read when it was opened"));
+    CHECK(otherDialogs == 0);
+    CHECK_FALSE(w.message().startsWith("Exporting"));
+    CHECK(fs::is_empty(w.out.path()));
+}
+
+namespace {
+
+/// @brief Outcome of an export of the open photograph through its real dialogs.
+struct SingleExport {
+    int boxes = 0;      ///< Message boxes shown, such as a refusal.
+    QString text;       ///< Text of the last message box shown.
+    bool named = false; ///< Whether the save prompt was answered.
+};
+
+/// @brief Waits until the open photograph can be exported.
+/// @return The export action.
+QAction& readyExportAction(Window& w) {
+    auto* action = w.window.findChild<QAction*>("exportAction");
+    REQUIRE(action != nullptr);
+    REQUIRE(QTest::qWaitFor([&] { return action->isEnabled(); }, 20000));
+    return *action;
+}
+
+/// @brief Exports the open photograph: accepts the settings, names the file in the output folder
+/// and accepts any message box, noting it.
+SingleExport exportOpened(Window& w, const std::string& stem) {
+    QAction& action = readyExportAction(w);
+    const fs::path typed = w.out.file(stem + ".png");
+    SingleExport result;
+    QTimer poll;
+    QObject::connect(&poll, &QTimer::timeout, &poll, [&] {
+        QWidget* modal = QApplication::activeModalWidget();
+        if (auto* box = qobject_cast<QMessageBox*>(modal)) {
+            ++result.boxes;
+            result.text = box->text();
+            box->accept();
+        } else if (auto* files = qobject_cast<QFileDialog*>(modal)) {
+            files->findChild<QLineEdit*>("fileNameEdit")
+                ->setText(QString::fromStdU16String(typed.u16string()));
+            static_cast<QDialog*>(files)->accept();
+            result.named = true;
+        } else if (auto* dialog = qobject_cast<QDialog*>(modal)) {
+            dialog->accept();
+        }
+    });
+    poll.start(10);
+    action.trigger();
+    poll.stop();
+    return result;
+}
+
+/// @brief Waits for a file of the stem in the output folder; the format gives its suffix.
+bool waitForExported(const Window& w, const std::string& stem) {
+    return QTest::qWaitFor(
+        [&] {
+            for (const auto& entry : fs::directory_iterator(w.out.path())) {
+                if (entry.path().stem() == stem) {
+                    return true;
+                }
+            }
+            return false;
+        },
+        20000);
+}
+
+} // namespace
+
+TEST_CASE("A sidecar made readable on disk lifts the refusal of the export",
+          "[app][window][export]") {
+    Window w;
+    const fs::path photo = w.folder.file("b.dng");
+    std::ofstream(sidecarPath(photo)) << "this is not xml <<<";
+    w.window.openInitialPath(photo);
+    readyExportAction(w);
+
+    // Without a sidecar the photograph is the default one, which the session already holds.
+    fs::remove(sidecarPath(photo));
+    emit w.window.findChild<FilmStrip*>()->sidecarChangedExternally(w.path("b.dng"));
+
+    const SingleExport result = exportOpened(w, "b");
+    CHECK(result.boxes == 0);
+    CHECK(result.named);
+    CHECK(waitForExported(w, "b"));
+}
+
+TEST_CASE("A sidecar damaged on disk under unsaved edits does not refuse the export",
+          "[app][window][export]") {
+    Window w;
+    const fs::path photo = w.folder.file("b.dng");
+    fs::remove(sidecarPath(photo));
+    w.window.openInitialPath(photo);
+    readyExportAction(w);
+    for (auto* row : w.window.findChildren<SettingSlider*>()) {
+        if (row->key() == "exposure") {
+            row->findChild<QDoubleSpinBox*>()->setValue(3.0);
+        }
+    }
+    w.window.findChild<DevelopPanel*>()->finishPendingEdit();
+
+    // Read as the default photograph, the damaged sidecar matches the saved state; the session
+    // holds everything there is.
+    std::ofstream(sidecarPath(photo)) << "this is not xml <<<";
+    emit w.window.findChild<FilmStrip*>()->sidecarChangedExternally(w.path("b.dng"));
+
+    const SingleExport result = exportOpened(w, "b");
+    CHECK(result.boxes == 0);
+    CHECK(result.text.isEmpty());
+    CHECK(result.named);
+    CHECK(waitForExported(w, "b"));
 }
 
 namespace {

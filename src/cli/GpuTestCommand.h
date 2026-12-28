@@ -17,7 +17,7 @@ namespace arraw::cli {
 /// back. The round trip must be exact bit for bit, and the device a GPU: a
 /// software rasteriser is refused unless accepting one was asked for, because a
 /// probe that waved it through would be the fallback ADR 015 forbids. While
-/// ::arraw::cli::disableGpuVariable turns the GPU off, it fails without trying.
+/// ::arraw::disableGpuVariable turns the GPU off, it fails without trying.
 ///
 /// `--device auto`, the default, tests every adapter the backend lists, each
 /// in a block labelled `gpu0`, `gpu1` and so on, and continues past a failure.

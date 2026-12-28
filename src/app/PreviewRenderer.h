@@ -1,13 +1,12 @@
 #pragma once
 
-#include "AppSettings.h"
-
 #include <CurveHistogram.h>
 #include <DevelopState.h>
 #include <ImageBuffer.h>
 #include <LensCorrection.h>
 #include <Progress.h>
 #include <RenderCheckpoint.h>
+#include <RenderDevice.h>
 
 #include <QImage>
 #include <QRect>
@@ -192,18 +191,17 @@ struct PreviewResult {
 /// while someone shows it (setCurveHistogramWanted()) and the curve input may
 /// have changed since the last count (ADR 036): a curve drag never costs one.
 ///
-/// Renders on the GPU when there is one: the first render creates the device,
-/// on the worker, and the decoded photograph is uploaded once per source rather
-/// than once per render. Whatever the GPU cannot do, the CPU does, and the
-/// result says which it was (see PreviewResult::device).
+/// Renders on the GPU when the device policy allows one and there is one: the first render
+/// opens the device through ::arraw::openRenderDevice, on the worker, and the decoded
+/// photograph is uploaded once per source rather than once per render. Whatever the GPU cannot
+/// do, the CPU does, and the result says which it was and why (PreviewResult::onGpu,
+/// PreviewResult::fallbackReason, worded by ::arraw::app::describeForApp). A preview always
+/// falls back: a policy without fallback still renders on the CPU, and says why. Only a device
+/// with a GPU context (a ::arraw::GpuRenderDevice) renders previews, as they go through
+/// checkpoint ladders on it; another device leaves them to the CPU. A device found lost is
+/// dropped, after everything on it, and the CPU renders from then on.
 class PreviewRenderer {
 public:
-    /// @brief Where previews may be rendered.
-    enum class Device {
-        Auto, ///< On the GPU when one can be used, else on the CPU.
-        Cpu,  ///< Always on the CPU, without ever creating a GPU device.
-    };
-
     /// @brief Receiver of the progress of the render of a request.
     ///
     /// Called on the worker thread with the identifier PreviewRenderer::request
@@ -211,27 +209,21 @@ public:
     /// is needed. Must not throw; what it throws stops the render, as a failure.
     using ProgressCallback = std::function<void(std::uint64_t request, const Progress& progress)>;
 
-    /// @brief Maker of the GPU context, in place of ::arraw::app::createAppGpuContext.
-    ///
-    /// Called once, on the worker thread, when the first render needs a device. Returns null and
-    /// sets the problem if there is none. For tests, which can run on a software device the
-    /// application refuses.
-    using GpuContextFactory = std::function<std::unique_ptr<GpuContext>(std::string& problem)>;
-
     /// @brief Starts the worker thread.
     /// @param onResult Receives each finished render, called on the worker
     /// thread; the caller marshals it to wherever it is needed. Must not throw;
     /// what it throws is dropped.
-    /// @param device Where previews may be rendered.
-    /// @param settings Desktop GPU preference, captured for the lifetime of the worker.
+    /// @param policy What the front end asked of the device; for the app,
+    /// ::arraw::app::appDevicePolicy. The CPU is always the fallback.
     /// @param onProgress Receives the progress of the render of each request,
     /// thinned (see ::arraw::app::previewProgressInterval); may be empty.
     /// Neither the fallback's nor the histogram's renders report.
-    /// @param contextFactory Makes the GPU context; empty for the application's choice.
-    explicit PreviewRenderer(std::function<void(PreviewResult)> onResult,
-                             Device device = Device::Auto, AppSettings settings = {},
-                             ProgressCallback onProgress = {},
-                             GpuContextFactory contextFactory = {});
+    /// @param factory Makes the device, once, on the worker thread, when the first render needs
+    /// it; for the app, ::arraw::app::appDeviceFactory. Empty for the CPU alone.
+    /// @param environment The switch and the platform default the policy is applied in.
+    explicit PreviewRenderer(std::function<void(PreviewResult)> onResult, DevicePolicy policy = {},
+                             ProgressCallback onProgress = {}, RenderDeviceFactory factory = {},
+                             DeviceEnvironment environment = currentDeviceEnvironment());
 
     PreviewRenderer(const PreviewRenderer&) = delete;
     PreviewRenderer& operator=(const PreviewRenderer&) = delete;
@@ -317,14 +309,14 @@ private:
     /// Receiver of the progress of each request's render, called on the worker thread.
     ProgressCallback onProgress_;
 
-    /// Where previews may be rendered; fixed before the worker starts.
-    Device device_;
+    /// What the front end asked of the device; fixed before the worker starts.
+    DevicePolicy policy_;
 
-    /// Desktop preferences captured before the worker starts.
-    AppSettings settings_;
+    /// Maker of the device, called on the worker; empty for the CPU alone.
+    RenderDeviceFactory factory_;
 
-    /// Maker of the GPU context, or empty for the application's choice.
-    GpuContextFactory contextFactory_;
+    /// Switch and platform default the policy is applied in; fixed before the worker starts.
+    DeviceEnvironment environment_;
 
     /// Least modelled drawing time of brush coverage that earns a stand-in; see
     /// setStandInThreshold.

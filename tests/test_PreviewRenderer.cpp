@@ -1,7 +1,9 @@
+#include "AppSettings.h"
 #include "BrushCoverage.h"
 #include "DisplayImage.h"
 #include "PreviewRenderer.h"
 #include "support/BrushGenerators.h"
+#include "support/FakeRenderDevice.h"
 #include "support/LensTables.h"
 #include "support/ProgressGate.h"
 #include "support/TestImages.h"
@@ -13,6 +15,7 @@
 #include <LocalAdjustmentEdits.h>
 #include <LocalAdjustments.h>
 #include <Progress.h>
+#include <RenderDevice.h>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -23,6 +26,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <string>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -34,6 +38,12 @@ namespace {
 
 /// Bound on every wait, so a hang fails the test instead of the run.
 constexpr auto timeout = 60s;
+
+/// Policy that keeps a renderer on the CPU, without ever looking for a device.
+constexpr DevicePolicy cpuPolicy{.preference = DevicePreference::Cpu};
+
+/// Environment in which a policy tries a device: no switch, and a platform that uses the GPU.
+constexpr DeviceEnvironment gpuEnvironment{.gpuDisabled = false, .gpuByDefault = true};
 
 /// Results delivered by a renderer's callback, collected for the test thread.
 class Collector {
@@ -157,7 +167,7 @@ std::shared_ptr<const ImageBuffer> makeLargeSource() {
 TEST_CASE("A large source in a small viewport is developed from a reduced level",
           "[app][preview][pyramid]") {
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu);
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy);
     renderer.setSource(makeLargeSource());
 
     const std::uint64_t id =
@@ -176,7 +186,7 @@ TEST_CASE("A large source in a small viewport is developed from a reduced level"
 TEST_CASE("A reduced level is denoised with radii divided by its scale",
           "[app][preview][pyramid][denoise]") {
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu);
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy);
     const auto source = makeLargeSource();
     renderer.setSource(source);
     DevelopState state;
@@ -207,7 +217,7 @@ TEST_CASE("A reduced level is denoised with radii divided by its scale",
 TEST_CASE("A viewport as large as the source is developed from the source itself",
           "[app][preview][pyramid][slow]") {
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu);
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy);
     renderer.setSource(makeLargeSource());
 
     const std::uint64_t id =
@@ -223,7 +233,7 @@ TEST_CASE("A viewport as large as the source is developed from the source itself
 TEST_CASE("The pyramid stops before its levels become too small to be of use",
           "[app][preview][pyramid]") {
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu);
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy);
     renderer.setSource(makeLargeSource());
 
     const std::uint64_t id =
@@ -239,7 +249,7 @@ TEST_CASE("The pyramid stops before its levels become too small to be of use",
 
 TEST_CASE("A new source starts a new pyramid", "[app][preview][pyramid]") {
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu);
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy);
     renderer.setSource(makeLargeSource());
     const std::uint64_t first =
         renderer.request({}, LensCorrection{}, app::PreviewView::wholeFrame({512, 512}));
@@ -259,7 +269,7 @@ TEST_CASE("A new source starts a new pyramid", "[app][preview][pyramid]") {
 
 TEST_CASE("A renderer told to use the CPU says so and needs no fallback reason", "[app][preview]") {
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu);
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy);
     renderer.setSource(makeSource());
 
     const std::uint64_t id =
@@ -274,7 +284,9 @@ TEST_CASE("A renderer told to use the CPU says so and needs no fallback reason",
 
 TEST_CASE("An automatic renderer without a usable GPU falls back and says why", "[app][preview]") {
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback());
+    // The app's factory, without a preferred adapter, as the app's policy tries it.
+    app::PreviewRenderer renderer(collector.callback(), DevicePolicy{}, {},
+                                  app::appDeviceFactory({}), gpuEnvironment);
     renderer.setSource(makeSource());
 
     const std::uint64_t first =
@@ -438,7 +450,7 @@ app::PreviewResult renderOne(app::PreviewRenderer& renderer, Collector& collecto
 /// @brief Renders a request on a renderer that has never seen another.
 QImage freshImage(const DevelopState& state, QSize viewport) {
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu);
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy);
     renderer.setSource(makeSource());
     return *renderOne(renderer, collector, state, viewport).image;
 }
@@ -458,7 +470,7 @@ DevelopState stateWith(float exposure, double straighten, float vignette = 0.0F,
 TEST_CASE("An edit resumes from the newest checkpoint it can still use",
           "[app][preview][resume][slow]") {
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu);
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy);
     renderer.setSource(makeSource());
     const QSize wide{200, 200};
     const QSize narrow{150, 150};
@@ -512,7 +524,7 @@ TEST_CASE("An edit resumes from the newest checkpoint it can still use",
 
 TEST_CASE("A new source starts with no checkpoints", "[app][preview][resume]") {
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu);
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy);
     renderer.setSource(makeSource());
     const DevelopState state = stateWith(0.5F, 3.0);
     REQUIRE_FALSE(renderOne(renderer, collector, state, {200, 200}).resumedFrom.has_value());
@@ -527,7 +539,7 @@ TEST_CASE("A new source starts with no checkpoints", "[app][preview][resume]") {
 TEST_CASE("A region request renders that part of the frame at the size asked for",
           "[app][preview][region]") {
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu);
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy);
     renderer.setSource(makeLargeSource());
 
     const QRect region(512, 256, 256, 128);
@@ -552,7 +564,7 @@ TEST_CASE("A region request renders that part of the frame at the size asked for
 TEST_CASE("A region off the level's pixels reports where it was actually rendered",
           "[app][preview][region]") {
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu);
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy);
     renderer.setSource(makeLargeSource());
 
     // Odd edges at full resolution; level 1 has pixels twice as wide, so the
@@ -574,7 +586,7 @@ TEST_CASE("A region off the level's pixels reports where it was actually rendere
 TEST_CASE("A small region at one image pixel per output pixel is developed from level 0",
           "[app][preview][region][pyramid]") {
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu);
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy);
     renderer.setSource(makeLargeSource());
 
     const std::uint64_t id = renderer.request(
@@ -590,7 +602,7 @@ TEST_CASE("A small region at one image pixel per output pixel is developed from 
 
 TEST_CASE("A request without a region reports the whole frame", "[app][preview][region]") {
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu);
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy);
     renderer.setSource(makeLargeSource());
 
     const std::uint64_t id =
@@ -604,7 +616,7 @@ TEST_CASE("A request without a region reports the whole frame", "[app][preview][
 
 TEST_CASE("A region outside the frame is reported as a failure", "[app][preview][region]") {
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu);
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy);
     renderer.setSource(makeLargeSource());
 
     const std::uint64_t id = renderer.request(
@@ -619,7 +631,7 @@ TEST_CASE("A region outside the frame is reported as a failure", "[app][preview]
 
 TEST_CASE("A region carries the last whole frame beneath it", "[app][preview][region][slow]") {
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu);
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy);
     renderer.setSource(makeLargeSource());
     auto id = renderer.request({}, LensCorrection{}, app::PreviewView::wholeFrame({1024, 1024}));
     REQUIRE(collector.waitFor(id));
@@ -645,7 +657,7 @@ TEST_CASE("A region carries the last whole frame beneath it", "[app][preview][re
 TEST_CASE("An edit shows the earlier fallback until a refreshed one follows",
           "[app][preview][region][slow]") {
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu);
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy);
     renderer.setSource(makeLargeSource());
     const app::PreviewView view{.region = QRect(100, 100, 200, 100), .outputSize = {200, 100}};
     auto id = renderer.request({}, LensCorrection{}, view);
@@ -684,7 +696,7 @@ TEST_CASE("An edit shows the earlier fallback until a refreshed one follows",
 TEST_CASE("A vignetting amount keeps the fallback beneath a region, a geometry change drops it",
           "[app][preview][region][lens][slow]") {
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu);
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy);
     renderer.setSource(makeLargeSource());
     LensCorrection lens = test::barrelCorrection(-0.05F, 2.0);
     lens.vignetting = test::vignettingCorrection(0.6F, 2.0).vignetting;
@@ -724,8 +736,10 @@ TEST_CASE("A vignetting amount keeps the fallback beneath a region, a geometry c
 TEST_CASE("Desktop CPU preference overrides automatic preview rendering",
           "[app][preview][settings]") {
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Auto,
-                                  {.cpuOnly = true, .gpu = std::nullopt});
+    const app::AppSettings settings{.cpuOnly = true, .gpu = std::nullopt};
+    app::PreviewRenderer renderer(collector.callback(),
+                                  app::appDevicePolicy(settings, gpuEnvironment), {},
+                                  app::appDeviceFactory(settings), gpuEnvironment);
     renderer.setSource(makeSource());
     const auto id = renderer.request({}, LensCorrection{}, app::PreviewView::wholeFrame({128, 64}));
     REQUIRE(collector.waitFor(id));
@@ -736,9 +750,62 @@ TEST_CASE("Desktop CPU preference overrides automatic preview rendering",
     REQUIRE(result.fallbackReason.empty());
 }
 
+TEST_CASE("A lost device is dropped after the ladders and previews continue on the CPU",
+          "[app][preview][settings]") {
+    // A fake device has no GPU context, so the CPU renders beside it until it is lost; the
+    // ladders and levels on a real device go before it (GpuPreview::dropIfLost).
+    test::FakeDeviceControl control;
+    std::thread::id madeOn;
+    const RenderDeviceFactory fakes = test::fakeDeviceFactory(control);
+    Collector collector;
+    app::PreviewRenderer renderer(
+        collector.callback(), DevicePolicy{}, {},
+        [&](std::string& problem) {
+            madeOn = std::this_thread::get_id();
+            return fakes(problem);
+        },
+        gpuEnvironment);
+    renderer.setSource(makeSource());
+    const auto view = app::PreviewView::wholeFrame({128, 64});
+
+    const std::uint64_t first = renderer.request({}, LensCorrection{}, view);
+    REQUIRE(collector.waitFor(first));
+    {
+        const app::PreviewResult result = collector.results().back();
+        REQUIRE(result.image);
+        REQUIRE_FALSE(result.onGpu);
+        REQUIRE(result.fallbackReason == "The render device cannot render previews");
+    }
+    REQUIRE(control.created == 1);
+    REQUIRE(control.destroyed == 0);
+    // Opened on the worker, which owns it.
+    REQUIRE(madeOn != std::this_thread::get_id());
+
+    // Written before the request, which the worker takes under the renderer's lock.
+    control.lost = true;
+    const std::uint64_t second = renderer.request({}, LensCorrection{}, view);
+    REQUIRE(collector.waitFor(second));
+    {
+        const app::PreviewResult result = collector.results().back();
+        REQUIRE(result.image);
+        REQUIRE(result.error.empty());
+        REQUIRE_FALSE(result.onGpu);
+        REQUIRE(result.fallbackReason == "GPU device lost");
+    }
+    REQUIRE(control.destroyed == 1);
+
+    // Never opened again: the CPU renders from now on.
+    const std::uint64_t third = renderer.request({}, LensCorrection{}, view);
+    REQUIRE(collector.waitFor(third));
+    REQUIRE(collector.results().back().image);
+    REQUIRE(collector.results().back().fallbackReason == "GPU device lost");
+    REQUIRE(control.created == 1);
+    REQUIRE(control.developed == 0);
+}
+
 TEST_CASE("The curve histogram is counted once requests pause", "[app][preview][histogram]") {
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu);
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy);
     renderer.setCurveHistogramWanted(true);
     const auto source = makeLargeSource();
     renderer.setSource(source);
@@ -765,7 +832,7 @@ TEST_CASE("The curve histogram is counted once requests pause", "[app][preview][
 TEST_CASE("A curve edit keeps the histogram, an exposure edit recounts it",
           "[app][preview][histogram][slow]") {
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu);
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy);
     renderer.setCurveHistogramWanted(true);
     renderer.setSource(makeSource());
     const app::PreviewView view = app::PreviewView::wholeFrame({200, 200});
@@ -801,7 +868,7 @@ TEST_CASE("A curve edit keeps the histogram, an exposure edit recounts it",
 
 TEST_CASE("A new source recounts the histogram", "[app][preview][histogram]") {
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu);
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy);
     renderer.setCurveHistogramWanted(true);
     renderer.setSource(makeSource());
     auto id = renderer.request({}, LensCorrection{}, app::PreviewView::wholeFrame({200, 200}));
@@ -815,7 +882,7 @@ TEST_CASE("A new source recounts the histogram", "[app][preview][histogram]") {
 
 TEST_CASE("No histogram is counted while none is wanted", "[app][preview][histogram]") {
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu);
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy);
     renderer.setSource(makeSource());
     const app::PreviewView view = app::PreviewView::wholeFrame({200, 200});
     auto id = renderer.request({}, LensCorrection{}, view);
@@ -837,7 +904,7 @@ TEST_CASE("No histogram is counted while none is wanted", "[app][preview][histog
 
 TEST_CASE("Becoming wanted counts once for the state last rendered", "[app][preview][histogram]") {
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu);
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy);
     const auto source = makeSource();
     renderer.setSource(source);
     DevelopState state;
@@ -867,7 +934,7 @@ TEST_CASE("Becoming wanted counts once for the state last rendered", "[app][prev
 
 TEST_CASE("Becoming wanted with no render yet counts nothing", "[app][preview][histogram]") {
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu);
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy);
     renderer.setSource(makeSource());
     renderer.setCurveHistogramWanted(true);
     std::this_thread::sleep_for(300ms);
@@ -934,8 +1001,7 @@ TEST_CASE("A newer request cancels the render in flight, and only the newest is 
           "[app][preview][cancel]") {
     Collector collector;
     ProgressCollector progress;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu,
-                                  app::AppSettings{}, progress.callback());
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy, progress.callback());
     renderer.setSource(makeLargeSource());
 
     // At level 0 with everything slow on: far longer than the test waits for it.
@@ -962,8 +1028,7 @@ TEST_CASE("A newer request cancels the render in flight, and only the newest is 
 TEST_CASE("A burst of slow requests ends with the newest shown", "[app][preview][cancel]") {
     Collector collector;
     ProgressCollector progress;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu,
-                                  app::AppSettings{}, progress.callback());
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy, progress.callback());
     renderer.setSource(makeLargeSource());
 
     std::uint64_t last = 0;
@@ -996,8 +1061,7 @@ TEST_CASE("Progress is handed on at about thirty reports a second",
           "[app][preview][progress][slow]") {
     Collector collector;
     ProgressCollector progress;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu,
-                                  app::AppSettings{}, progress.callback());
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy, progress.callback());
     renderer.setSource(makeLargeSource());
     const auto begin = std::chrono::steady_clock::now();
     const std::uint64_t id =
@@ -1016,8 +1080,7 @@ TEST_CASE("Destroying the renderer cancels the render in flight", "[app][preview
     Collector collector;
     ProgressCollector progress;
     std::optional<app::PreviewRenderer> renderer;
-    renderer.emplace(collector.callback(), app::PreviewRenderer::Device::Cpu, app::AppSettings{},
-                     progress.callback());
+    renderer.emplace(collector.callback(), cpuPolicy, progress.callback());
     renderer->setSource(makeLargeSource());
     const std::uint64_t slow = renderer->request(slowState(), LensCorrection{},
                                                  app::PreviewView::wholeFrame({2048, 1024}));
@@ -1074,7 +1137,7 @@ TEST_CASE("A level 0 render whose brush coverage is not made delivers level 1 fi
           "[app][preview][brush][provisional]") {
     detail::brushCoverageCache().clear();
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu);
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy);
     renderer.setStandInThreshold(0.0);
     const auto source = makeMediumSource();
     renderer.setSource(source);
@@ -1110,7 +1173,7 @@ TEST_CASE("A render whose coverage is held delivers one result",
           "[app][preview][brush][provisional]") {
     detail::brushCoverageCache().clear();
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu);
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy);
     renderer.setStandInThreshold(0.0);
     renderer.setSource(makeMediumSource());
     const DevelopState state = brushState(9002);
@@ -1157,7 +1220,7 @@ TEST_CASE("Only a level 0 render of a state with a brush gets a stand-in",
           "[app][preview][brush][provisional]") {
     detail::brushCoverageCache().clear();
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu);
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy);
     renderer.setStandInThreshold(0.0);
     renderer.setSource(makeMediumSource());
 
@@ -1191,7 +1254,7 @@ TEST_CASE("The fallback beneath a region and the histogram are never provisional
           "[app][preview][brush][provisional]") {
     detail::brushCoverageCache().clear();
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu);
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy);
     renderer.setStandInThreshold(0.0);
     renderer.setSource(makeMediumSource());
     renderer.setCurveHistogramWanted(true);
@@ -1223,7 +1286,7 @@ TEST_CASE("A source too small for a level 1 renders level 0 only",
           "[app][preview][brush][provisional]") {
     detail::brushCoverageCache().clear();
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu);
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy);
     renderer.setStandInThreshold(0.0);
     renderer.setSource(std::make_shared<const ImageBuffer>(
         test::rainbow({500, 300}, PixelFormat::RgbaF32, workingEncoding)));
@@ -1248,19 +1311,18 @@ TEST_CASE("A newer request during the stand-in cancels it, and nothing provision
     const DevelopState replacement = brushState(9008);
     ProgressCollector progress;
     const auto onProgress = progress.callback();
-    app::PreviewRenderer instance(collector.callback(), app::PreviewRenderer::Device::Cpu, {},
-                                  [&](std::uint64_t request, const Progress& report) {
-                                      onProgress(request, report);
-                                      // The first report of the older request is its stand-in's
-                                      // start.
-                                      const std::scoped_lock lock(mutex);
-                                      if (!asked && request == older && older != 0) {
-                                          asked = true;
-                                          newer = renderer->request(
-                                              replacement, LensCorrection{},
-                                              app::PreviewView::wholeFrame(fullSize));
-                                      }
-                                  });
+    app::PreviewRenderer instance(
+        collector.callback(), cpuPolicy, [&](std::uint64_t request, const Progress& report) {
+            onProgress(request, report);
+            // The first report of the older request is its stand-in's
+            // start.
+            const std::scoped_lock lock(mutex);
+            if (!asked && request == older && older != 0) {
+                asked = true;
+                newer = renderer->request(replacement, LensCorrection{},
+                                          app::PreviewView::wholeFrame(fullSize));
+            }
+        });
     {
         const std::scoped_lock lock(mutex);
         renderer = &instance;
@@ -1288,7 +1350,7 @@ TEST_CASE("A brush cheap to draw gets no stand-in, whatever the threshold says",
           "[app][preview][brush][provisional]") {
     detail::brushCoverageCache().clear();
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu);
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy);
     renderer.setSource(makeMediumSource());
     const app::PreviewView view = app::PreviewView::wholeFrame(fullSize);
 
@@ -1316,8 +1378,7 @@ TEST_CASE("The progress of a request with a stand-in never falls between its two
     detail::brushCoverageCache().clear();
     Collector collector;
     ProgressCollector progress;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu, {},
-                                  progress.callback());
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy, progress.callback());
     renderer.setStandInThreshold(0.0);
     renderer.setSource(makeMediumSource());
     const std::uint64_t id = renderer.request(brushState(9013), LensCorrection{},
@@ -1350,8 +1411,7 @@ TEST_CASE("A Queue request lets the render in flight finish, then delivers its o
           "[app][preview][queue]") {
     Collector collector;
     test::ProgressGate gate;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu,
-                                  app::AppSettings{}, gate.callback());
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy, gate.callback());
     renderer.setSource(makeSource());
     const app::PreviewView view = app::PreviewView::wholeFrame({256, 128});
     gate.close();
@@ -1376,8 +1436,7 @@ TEST_CASE("Three Queue requests during one render deliver the first and the last
           "[app][preview][queue]") {
     Collector collector;
     test::ProgressGate gate;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu,
-                                  app::AppSettings{}, gate.callback());
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy, gate.callback());
     renderer.setSource(makeSource());
     const app::PreviewView view = app::PreviewView::wholeFrame({256, 128});
     gate.close();
@@ -1405,8 +1464,7 @@ TEST_CASE("A Cancel request after a Queue one cancels the render in flight as be
           "[app][preview][queue]") {
     Collector collector;
     test::ProgressGate gate;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu,
-                                  app::AppSettings{}, gate.callback());
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy, gate.callback());
     renderer.setSource(makeSource());
     const app::PreviewView view = app::PreviewView::wholeFrame({256, 128});
     gate.close();
@@ -1429,8 +1487,7 @@ TEST_CASE("A Cancel request before a Queue one still cancels the render in fligh
           "[app][preview][queue]") {
     Collector collector;
     test::ProgressGate gate;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu,
-                                  app::AppSettings{}, gate.callback());
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy, gate.callback());
     renderer.setSource(makeSource());
     const app::PreviewView view = app::PreviewView::wholeFrame({256, 128});
     gate.close();
@@ -1453,7 +1510,7 @@ TEST_CASE("A Cancel request before a Queue one still cancels the render in fligh
 
 TEST_CASE("A Queue request cancels a fallback refresh in flight", "[app][preview][queue][region]") {
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu);
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy);
     renderer.setSource(makeLargeSource());
     app::PreviewView region = app::PreviewView::wholeFrame({256, 128});
     region.region = QRect(0, 0, 512, 256);
@@ -1477,7 +1534,7 @@ TEST_CASE("A Queue request cancels a fallback refresh in flight", "[app][preview
 TEST_CASE("A Queue request cancels a histogram count in flight",
           "[app][preview][queue][histogram]") {
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu);
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy);
     renderer.setCurveHistogramWanted(true);
     renderer.setSource(makeLargeSource());
     const std::uint64_t first = renderer.request(exposureState(0.4F), LensCorrection{},
@@ -1498,7 +1555,7 @@ TEST_CASE("A Queue request cancels a histogram count in flight",
 
 TEST_CASE("A request with no thumbnail edge delivers no thumbnail", "[app][preview][queue]") {
     Collector collector;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu);
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy);
     renderer.setSource(makeSource());
     app::PreviewView view = app::PreviewView::wholeFrame({256, 128});
     view.thumbnailEdge = 0;
@@ -1522,8 +1579,7 @@ TEST_CASE("The newest of a mixed run of requests always ends with a result",
     for (const bool endWithQueue : {false, true}) {
         Collector collector;
         test::ProgressGate gate;
-        app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu,
-                                      app::AppSettings{}, gate.callback());
+        app::PreviewRenderer renderer(collector.callback(), cpuPolicy, gate.callback());
         renderer.setSource(makeSource());
         const app::PreviewView view = app::PreviewView::wholeFrame({256, 128});
         gate.close();
@@ -1556,7 +1612,7 @@ TEST_CASE("A lens toggle resumes from the Denoise rung, a develop edit from the 
     Collector collector;
     std::mutex stepsMutex;
     std::vector<std::pair<std::uint64_t, ProgressStep>> steps;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu, {},
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy,
                                   [&](std::uint64_t request, const Progress& progress) {
                                       const std::scoped_lock lock(stepsMutex);
                                       steps.emplace_back(request, progress.step);
@@ -1609,8 +1665,7 @@ TEST_CASE("A lens correction cancels like any stage, and the next request resume
           "[app][preview][lens]") {
     Collector collector;
     test::ProgressGate gate;
-    app::PreviewRenderer renderer(collector.callback(), app::PreviewRenderer::Device::Cpu, {},
-                                  gate.callback());
+    app::PreviewRenderer renderer(collector.callback(), cpuPolicy, gate.callback());
     renderer.setSource(makeLargeSource());
     DevelopState state;
     state.settings.noiseReduction.color = 40.0F;

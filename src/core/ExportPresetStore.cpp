@@ -1,12 +1,10 @@
+#include "ConfigFileLock.h"
 #include "ExportPresetsJson.h"
 
 #include <ConfigDirectory.h>
 #include <ExportPresets.h>
 
 #include <QDateTime>
-#include <QLockFile>
-#include <QSaveFile>
-#include <QString>
 
 #include <algorithm>
 #include <array>
@@ -20,14 +18,6 @@ namespace arraw {
 namespace {
 
 namespace fs = std::filesystem;
-
-/// How long to wait for another process's change to finish, in milliseconds.
-constexpr int lockWaitMs = 2000;
-
-/// @brief Makes a QString of a path.
-QString qpath(const fs::path& path) {
-    return QString::fromStdU16String(path.u16string());
-}
 
 /// @brief Builds a built-in preset.
 ExportPreset builtIn(std::string name, ExportSettings settings) {
@@ -78,49 +68,45 @@ ParsedPresets readFile(const fs::path& file, DiagnosticLog& log) {
     return readExportPresets(text, log, file);
 }
 
+/// @brief Maps a refused change of the file to the store's problem.
+ExportPresetProblem problemOf(ConfigFileFailure failure) {
+    switch (failure) {
+    case ConfigFileFailure::Busy:
+        return ExportPresetProblem::Busy;
+    case ConfigFileFailure::Newer:
+        return ExportPresetProblem::NewerFile;
+    case ConfigFileFailure::Unreadable:
+        return ExportPresetProblem::UnreadableFile;
+    case ConfigFileFailure::Failed:
+        break;
+    }
+    return ExportPresetProblem::WriteFailed;
+}
+
 /// @brief Runs one change under the lock: re-read, refuse a file never to be written, apply,
 /// replace the file.
 void change(const fs::path& directory, const std::function<void(ParsedPresets&)>& apply) {
-    const fs::path file = directory / exportPresetsFileName;
-    std::error_code error;
-    fs::create_directories(directory, error);
-    if (error) {
-        throw ExportPresetError(ExportPresetProblem::WriteFailed,
-                                "cannot create " + directory.string() + ": " + error.message());
-    }
-    QLockFile lock(qpath(file) + QStringLiteral(".lock"));
-    if (!lock.tryLock(lockWaitMs)) {
-        if (lock.error() == QLockFile::LockFailedError) {
-            throw ExportPresetError(ExportPresetProblem::Busy, "another process is changing " +
-                                                                   file.string() +
-                                                                   "; try again in a moment");
-        }
-        throw ExportPresetError(ExportPresetProblem::WriteFailed,
-                                "cannot lock " + file.string() + " for writing");
-    }
-    ParsedPresets parsed = readFile(file, discardedDiagnostics());
-    if (parsed.state == ExportPresetFileState::Newer) {
-        throw ExportPresetError(ExportPresetProblem::NewerFile,
-                                file.string() + " was written by a newer arraw (version " +
-                                    std::to_string(parsed.version) + "), so it is not changed");
-    }
-    if (parsed.state == ExportPresetFileState::Unreadable) {
-        throw ExportPresetError(ExportPresetProblem::UnreadableFile,
-                                file.string() + " cannot be read (" + parsed.problem +
-                                    "), so it is not written over");
-    }
-    parsed.state = ExportPresetFileState::Read;
-    apply(parsed);
-    const std::string text = writeExportPresets(parsed);
-    QSaveFile out(qpath(file));
-    out.setDirectWriteFallback(false);
-    if (!out.open(QIODevice::WriteOnly) ||
-        out.write(text.data(), static_cast<qint64>(text.size())) !=
-            static_cast<qint64>(text.size()) ||
-        !out.commit()) {
-        throw ExportPresetError(ExportPresetProblem::WriteFailed,
-                                "cannot write " + file.string() + ": " +
-                                    out.errorString().toStdString());
+    ParsedPresets parsed;
+    try {
+        changeConfigFile(
+            directory / exportPresetsFileName,
+            [&] {
+                parsed = readFile(directory / exportPresetsFileName, discardedDiagnostics());
+                ConfigFileCheck check{.version = parsed.version, .problem = parsed.problem};
+                if (parsed.state == ExportPresetFileState::Newer) {
+                    check.state = ConfigFileCheck::State::Newer;
+                } else if (parsed.state == ExportPresetFileState::Unreadable) {
+                    check.state = ConfigFileCheck::State::Unreadable;
+                }
+                return check;
+            },
+            [&] {
+                parsed.state = ExportPresetFileState::Read;
+                apply(parsed);
+                return writeExportPresets(parsed);
+            });
+    } catch (const ConfigFileError& error) {
+        throw ExportPresetError(problemOf(error.failure()), error.what());
     }
 }
 
@@ -271,9 +257,9 @@ std::filesystem::path ExportPresetStore::setAside() {
         throw ExportPresetError(ExportPresetProblem::NotFound,
                                 "there is no presets file at " + source.string());
     }
-    QLockFile lock(qpath(source) + QStringLiteral(".lock"));
-    if (!lock.tryLock(lockWaitMs)) {
-        throw ExportPresetError(lock.error() == QLockFile::LockFailedError
+    const ConfigFileLock lock(source);
+    if (lock.status() != ConfigFileLock::Status::Held) {
+        throw ExportPresetError(lock.status() == ConfigFileLock::Status::Busy
                                     ? ExportPresetProblem::Busy
                                     : ExportPresetProblem::WriteFailed,
                                 "cannot lock " + source.string() + " to set it aside");

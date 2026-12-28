@@ -61,10 +61,8 @@ void addMarksFilterOptions(QCommandLineParser& parser);
                                                          std::string_view command,
                                                          std::ostream& err, int& code);
 
-/// @brief Tells whether a photograph passes a filter, by the marks its sidecar holds.
-///
-/// A photograph without a sidecar, or whose sidecar is ignored, has the default
-/// marks: no rating and no label.
+/// @brief Tells whether a photograph passes a filter, as ::arraw::passesMarksFilter does, with
+///        the command line's hint added to its error.
 /// @param filter Filter to apply.
 /// @param photograph File to test.
 /// @param useSidecar Whether the sidecar is read; false is `--no-sidecar`.

@@ -1,0 +1,1 @@
+{"arraw": "external-tools", "version": 1, "tools": [{"name": "Copy", "suffix": "-copy", "steps": [["cp", "{first}", "{output}"]]}]}

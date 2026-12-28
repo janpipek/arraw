@@ -211,8 +211,8 @@ TEST_CASE("The plan has one block per stage, and the pointwise blocks have no st
     /// The guards ADR 011 wanted from reflection: a member added to a plan
     /// without a line in stagesOf, or to curveInputFieldsOf's blocks without a
     /// look at it, fails here.
-    // decode is the one header outside the stages (ADR 049).
-    STATIC_REQUIRE(test::fieldCount<ProcessingPlan> == stageCount + 1);
-    STATIC_REQUIRE(test::fieldCount<PointwisePlan> == 9);
+    // decode (ADR 049) and rendering (ADR 064) are the headers outside the stages.
+    STATIC_REQUIRE(test::fieldCount<ProcessingPlan> == stageCount + 2);
+    STATIC_REQUIRE(test::fieldCount<PointwisePlan> == 10);
     STATIC_REQUIRE(test::fieldCount<TonePlan> == 9);
 }

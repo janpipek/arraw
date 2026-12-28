@@ -7,6 +7,7 @@
 
 #include <exiv2/exiv2.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -186,6 +187,74 @@ bool addCapture(const SourceData& source, Exiv2::ExifData& exif, Exiv2::XmpData&
     return any;
 }
 
+/// @brief Sets an EXIF tag, and replaces its XMP twin when the output holds one.
+void setCapture(Exiv2::ExifData& exif, Exiv2::XmpData& xmp, const CaptureTag& tag,
+                const Exiv2::Value& value) {
+    exif[tag.exif] = value;
+    if (tag.xmp != nullptr) {
+        const Exiv2::XmpKey key(tag.xmp);
+        if (const auto found = xmp.findKey(key); found != xmp.end()) {
+            // Erased first: assigning to an array property would append to it.
+            xmp.erase(found);
+            xmp[tag.xmp] = value.toString();
+        }
+    }
+}
+
+/// @brief Makes an exact EXIF RATIONAL value.
+Exiv2::URationalValue rationalValue(const URational& fraction) {
+    Exiv2::URationalValue value;
+    value.value_.emplace_back(fraction.numerator, fraction.denominator);
+    return value;
+}
+
+/// @brief Makes an EXIF SHORT value, clamping to its range.
+Exiv2::UShortValue shortValue(std::uint32_t number) {
+    Exiv2::UShortValue value;
+    value.value_.push_back(static_cast<std::uint16_t>(std::min<std::uint32_t>(number, 65535)));
+    return value;
+}
+
+constexpr CaptureTag exposureTimeTag{"Exif.Photo.ExposureTime", "Xmp.exif.ExposureTime"};
+constexpr CaptureTag fNumberTag{"Exif.Photo.FNumber", "Xmp.exif.FNumber"};
+constexpr CaptureTag isoTag{"Exif.Photo.ISOSpeedRatings", "Xmp.exif.ISOSpeedRatings"};
+constexpr CaptureTag focalLengthTag{"Exif.Photo.FocalLength", "Xmp.exif.FocalLength"};
+constexpr CaptureTag focalLength35Tag{"Exif.Photo.FocalLengthIn35mmFilm",
+                                      "Xmp.exif.FocalLengthIn35mmFilm"};
+
+/// @brief Whether the output records a 35 mm focal length; 0 means unknown in EXIF.
+bool hasFocalLength35(const Exiv2::ExifData& exif, const Exiv2::XmpData& xmp) {
+    try {
+        if (const auto found = exif.findKey(Exiv2::ExifKey(focalLength35Tag.exif));
+            found != exif.end() && found->toInt64() != 0) {
+            return true;
+        }
+        const auto twin = xmp.findKey(Exiv2::XmpKey(focalLength35Tag.xmp));
+        return twin != xmp.end() && twin->toInt64() != 0;
+    } catch (const std::exception&) {
+        return true; // Unreadable: leave the source's own.
+    }
+}
+
+/// @brief Applies the capture overrides to the output.
+void applyOverrides(const CaptureOverrides& overrides, Exiv2::ExifData& exif, Exiv2::XmpData& xmp) {
+    if (overrides.exposureTime) {
+        setCapture(exif, xmp, exposureTimeTag, rationalValue(*overrides.exposureTime));
+    }
+    if (overrides.fNumber) {
+        setCapture(exif, xmp, fNumberTag, rationalValue(*overrides.fNumber));
+    }
+    if (overrides.iso) {
+        setCapture(exif, xmp, isoTag, shortValue(*overrides.iso));
+    }
+    if (overrides.focalLength) {
+        setCapture(exif, xmp, focalLengthTag, rationalValue(*overrides.focalLength));
+    }
+    if (overrides.focalLength35mm && !hasFocalLength35(exif, xmp)) {
+        setCapture(exif, xmp, focalLength35Tag, shortValue(*overrides.focalLength35mm));
+    }
+}
+
 /// @brief Adds the GPS group of the source to the output.
 bool addLocation(const SourceData& source, Exiv2::ExifData& exif, Exiv2::XmpData& xmp,
                  const Warnings& warnings) {
@@ -295,6 +364,10 @@ QByteArray arraw::embedMetadata(const QByteArray& encoded, const ExportMetadata&
         const auto& selection = metadata.selection;
         if (selection.capture) {
             any = addCapture(source, exif, xmp, warnings) || any;
+            if (metadata.overrides.any()) {
+                applyOverrides(metadata.overrides, exif, xmp);
+                any = true;
+            }
         }
         if (selection.location) {
             any = addLocation(source, exif, xmp, warnings) || any;

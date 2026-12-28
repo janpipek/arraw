@@ -31,6 +31,20 @@ enum class Quality {
     Export, ///< Full resolution all the way, the result an export would write.
 };
 
+/// @brief What a render makes of a photograph.
+enum class Rendering {
+    /// The whole chain, ending in the working encoding: the photograph as it is developed.
+    Developed,
+    /// Linear camera values, the contract a decoded RAW has (ADR 064, section 1).
+    ///
+    /// Noise reduction, the lens corrections, the spots, white balance (as camera-channel gains),
+    /// Exposure (as a gain), orientation, rotation and crop, and the requested size apply, and the
+    /// clip signal (ADR 061) moves a blown pixel toward its largest channel rather than toward
+    /// white. Nothing else of the chain does: no camera matrix, base look, Basic Tone, Presence,
+    /// curves, shoulder, colour controls, local adjustments or effects. A RAW only.
+    LinearCamera,
+};
+
 /// @brief Named position inside the pointwise chain whose values a render can hand back.
 ///
 /// A tap is not a pass boundary: inside the fused pointwise chain a colour is
@@ -103,6 +117,13 @@ struct RenderRequest {
 
     /// @brief Effort the render spends on exactness.
     Quality quality = Quality::Export;
+
+    /// @brief What the render makes of the photograph; see ::arraw::develop.
+    ///
+    /// ::arraw::Rendering::LinearCamera is refused with `std::invalid_argument` when the render is
+    /// planned for a source that is not in a camera's own encoding, and by ::arraw::developUntil,
+    /// ::arraw::resumeFrom and ::arraw::resumeOrDevelop, which no linear render needs yet.
+    Rendering rendering = Rendering::Developed;
 };
 
 /// @brief Gives the part of a frame a request's region actually renders.
@@ -191,6 +212,13 @@ struct RenderRequest {
 /// The state's spots (ADR 058) run after the lens corrections and before the chain, mapped into
 /// the corrected frame through the distortion; with none they cost nothing.
 ///
+/// A request for ::arraw::Rendering::LinearCamera keeps noise reduction, the lens corrections,
+/// the spots, geometry and the resize, and reduces the chain to the white balance and Exposure
+/// gains in camera space, with a blown pixel moved toward its largest channel by the clip signal
+/// (ADR 064, section 2); the effects do not run. The result is in the source's camera encoding
+/// with the white balance now in the pixels as its applied multipliers: the contract of a decoded
+/// RAW, so it can be developed again. Exposure is in the pixels and in no field.
+///
 /// @param source Decoded photograph, in the working or a camera encoding.
 /// @param state How the photograph is developed.
 /// @param lens Lens corrections to apply; empty for none.
@@ -198,9 +226,11 @@ struct RenderRequest {
 /// own resolution.
 /// @param progress Channel for progress and cancellation (ADR 042), or null
 /// for none, which costs nothing and changes no bit of the result.
-/// @return A new buffer in the working encoding.
+/// @return A new buffer in the working encoding, or for a linear render in the source's camera
+/// encoding with the white balance of @p state applied.
 /// @throws std::invalid_argument if @p source is in an encoding development
-/// cannot start from, if geometry is invalid, or if @p request is invalid.
+/// cannot start from, if geometry is invalid, or if @p request is invalid, or asks for a linear
+/// render of a source that is not a RAW.
 /// @throws ::arraw::Cancelled if @p progress was cancelled before the render finished.
 [[nodiscard]] ImageBuffer develop(const ImageBuffer& source, const DevelopState& state,
                                   const LensCorrection& lens, const RenderRequest& request = {},
@@ -232,8 +262,8 @@ struct RenderRequest {
 /// measured against the whole render, so it ends at @p stopAfter's share.
 /// @return A host checkpoint; in the working encoding, with no pending
 /// orientation, at every boundary after ::arraw::Stage::Spots.
-/// @throws std::invalid_argument as ::arraw::develop, and if @p stopAfter is not
-/// a boundary.
+/// @throws std::invalid_argument as ::arraw::develop, if @p stopAfter is not
+/// a boundary, and if @p request asks for a linear render.
 /// @throws ::arraw::Cancelled if @p progress was cancelled before the render finished.
 [[nodiscard]] RenderCheckpoint developUntil(const ImageBuffer& source, const DevelopState& state,
                                             const LensCorrection& lens, Stage stopAfter,
@@ -271,7 +301,7 @@ struct RenderRequest {
 /// of the same arguments gives, bit for bit.
 /// @throws std::invalid_argument if @p from is resident on a device, its plan
 /// prefix or pixels do not match this render, @p stopAfter is not a boundary or
-/// is before the checkpoint's, or as ::arraw::develop.
+/// is before the checkpoint's, @p request asks for a linear render, or as ::arraw::develop.
 /// @throws ::arraw::Cancelled if @p progress was cancelled before the render finished.
 [[nodiscard]] RenderCheckpoint resumeFrom(const RenderCheckpoint& from, const ImageBuffer& source,
                                           const DevelopState& state, const LensCorrection& lens,
@@ -327,7 +357,8 @@ struct RenderRequest {
 /// is measured from the share of the rung it resumes from.
 /// @return The checkpoint at the effects, equal to what ::arraw::develop
 /// renders, and the boundary resumed from.
-/// @throws std::invalid_argument as ::arraw::develop, and if @p source is null.
+/// @throws std::invalid_argument as ::arraw::develop, if @p source is null, and if @p request
+/// asks for a linear render.
 /// @throws ::arraw::Cancelled if @p progress was cancelled before the render finished.
 [[nodiscard]] LadderRender resumeOrDevelop(CheckpointLadder& ladder,
                                            std::shared_ptr<const ImageBuffer> source,

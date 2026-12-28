@@ -54,22 +54,4 @@ using StartApplication = std::function<void(ApplicationKind)>;
 [[nodiscard]] int run(const std::vector<std::string>& arguments, std::ostream& out,
                       std::ostream& err, const StartApplication& start);
 
-/// @brief Name of the environment variable that keeps `arraw-cli` off the GPU.
-inline constexpr char disableGpuVariable[] = "ARRAW_DISABLE_GPU";
-
-/// @brief Checks whether a value of ::arraw::cli::disableGpuVariable turns the GPU off.
-///
-/// Any non-empty value other than `0` does, so `1` and `yes` do, and so, for
-/// want of guessing, does `false`; unset, empty and `0` leave the GPU on. Off,
-/// `gpu-test` fails saying why, before asking for the `QGuiApplication` that
-/// would load a platform plugin and touch a graphics driver.
-///
-/// @param value The variable's value, or `nullptr` if it is unset.
-/// @return `true` if the GPU is to be left alone.
-[[nodiscard]] bool disablesGpu(const char* value) noexcept;
-
-/// @brief Checks whether this process's environment turns the GPU off.
-/// @return ::arraw::cli::disablesGpu of ::arraw::cli::disableGpuVariable's value.
-[[nodiscard]] bool gpuDisabled();
-
 } // namespace arraw::cli
