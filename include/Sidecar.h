@@ -372,6 +372,36 @@ void writeSidecarMarks(const std::filesystem::path& photo, const PhotoMarks& mar
 /// @throws ::arraw::SidecarLockTimeout if another writer holds the lock for too long.
 void writeResultSidecar(const Photo& result, const Provenance& provenance, bool withState);
 
+/// @brief What ::arraw::deleteDevelopSettings removes.
+enum class SettingsDeletion {
+    /// The active develop state: the settings, local adjustments and spots, as a Reset All.
+    /// Snapshots and the negative stay.
+    Active,
+
+    /// Everything arraw wrote about the photograph's development: the active state, and also the
+    /// snapshots, the saved base and the negative settings (demosaic and lens corrections).
+    Everything,
+};
+
+/// @brief Removes the develop settings arraw wrote into the sidecar of a photograph.
+///
+/// Like every sidecar writer it takes the lock, rereads the latest file, patches only what it
+/// owns and replaces the file atomically. The rating, the colour label and everything foreign
+/// (`crs:`, other namespaces, unknown elements and unknown `arraw:` keys) stay. The result
+/// records no develop state (`arraw:activeStatePresent` is `False`, ADR 056), so the photograph
+/// reads as unedited and starts from what its kind does (::arraw::defaultStateFor), as one with
+/// no sidecar. The counters of the masks and spots go with the state: nothing that remains holds
+/// one of their ids, as a snapshot has its own state and counters. When the sidecar then holds
+/// nothing but arraw's version and marker, the file is deleted.
+/// @param photo Path of the photograph.
+/// @param scope What to remove.
+/// @return Whether the sidecar held something to remove and was changed or deleted; false for no
+/// sidecar, or one that held none of it, which is left as it is.
+/// @throws std::runtime_error if the sidecar is not XMP or is of a newer ::arraw::sidecarVersion
+/// (left alone, naming it), or cannot be written or deleted.
+/// @throws ::arraw::SidecarLockTimeout if another writer holds the lock for too long.
+bool deleteDevelopSettings(const std::filesystem::path& photo, SettingsDeletion scope);
+
 /// @brief The marks a writer means to change, and no others.
 ///
 /// A session that writes the whole of its marks would put back a rating another process set

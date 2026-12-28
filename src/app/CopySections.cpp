@@ -181,4 +181,21 @@ QString pasteSummary(const PasteTally& tally) {
     return parts.join(' ');
 }
 
+QString deletionSummary(const PasteTally& tally) {
+    const auto count = [](std::size_t value) { return static_cast<int>(value); };
+    QStringList parts;
+    if (tally.pasted == tally.total) {
+        parts << tr("Deleted settings of %n shot(s).", count(tally.total));
+    } else {
+        parts << tr("Deleted settings of %1 of %n shot(s).", count(tally.total)).arg(tally.pasted);
+    }
+    if (tally.unchanged > 0) {
+        parts << tr("%n had no settings to delete.", count(tally.unchanged));
+    }
+    if (tally.failed > 0) {
+        parts << tr("%n could not be changed; the details say what happened.", count(tally.failed));
+    }
+    return parts.join(' ');
+}
+
 } // namespace arraw::app

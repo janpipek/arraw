@@ -408,6 +408,13 @@ on branch `brush-prototype`.
 
 ## Lightroom XMP import (user, 2026-10-20; later, when the develop set is mature)
 
+Widened (user, 2026-12-27): import development settings from other editors too, "with some
+degree of reliability". Candidates beyond Camera Raw `crs:`: darktable (its `darktable:history`
+XMP, binary-encoded module params per version), RawTherapee (`.pp3`, plain INI), Capture One
+(`.cos`, XML), DxO (`.dop`). Same rules as below: explicit, approximated, with a report of what
+mapped, what was approximated and what was dropped. Reliability per source to be judged in the
+ADR; Camera Raw first, RawTherapee is likely the cheapest second.
+
 Not planned. An explicit import of a Lightroom (Camera Raw, `crs:`) XMP sidecar into the
 matching arraw settings, never automatic. To scope in an ADR before any code:
 - **Mapping table:** `crs:` keys (Exposure2012, Contrast2012, Highlights2012, Shadows2012,
@@ -563,6 +570,11 @@ To scope:
   `ImageMetadata::size`, which the CLI, Python and `Edits.h` plan against;
   unverified, needs a sample file. Options: the post-processing size in the
   metadata, LibRaw's resizing off, or the decoded shape wherever it exists.
+- **Crop snap warning may repeat (2026-12-27):** the crop editor writes rectangles on the metadata
+  frame (`MainWindow.cpp`), while the preview plans on the decoded one. Where they differ, a crop
+  just drawn can snap by a sub-pixel and warn on every open and export. Decided (user, 2026-12-27):
+  warn only when the snap trims at least one source pixel (`minimumReportedCropTrim`); the size
+  mismatch itself stays open (see the LibRaw resize item above).
 - **Responsiveness, not measured:** leaving the crop mode and rotating, the
   crop overlay's pixmap conversion, strip painting with many cells, folders far
   larger than 300 shots or on a network share (ADR 043).

@@ -260,14 +260,17 @@ GeometrySettings withCropMovedBy(SourceShape source, GeometrySettings geometry, 
 
 GeometrySettings fittedCrop(SourceShape source, GeometrySettings geometry) {
     const GeometryPlan frame = frameOf(source, geometry);
-    // Throws for a rectangle that is not well formed or disagrees with its aspect.
+    // Throws for a rectangle that is not well formed; one off its aspect is snapped to it.
     const UprightBox box = geometryPlanFor(source.size, source.orientation, geometry).crop();
     if (geometry.crop.rectangle) {
         const auto& r = *geometry.crop.rectangle;
         const UprightBox stored{r.left * frame.uprightWidth, r.top * frame.uprightHeight,
                                 (r.right - r.left) * frame.uprightWidth,
                                 (r.bottom - r.top) * frame.uprightHeight};
-        if (!isInsideContent(frame, stored)) {
+        const auto locked = lockedRatio(cropFrameFor(source, geometry), geometry.crop.aspect);
+        const bool offAspect =
+            locked && std::abs(stored.width / stored.height / *locked - 1.0) > kAspectTolerance;
+        if (offAspect || !isInsideContent(frame, stored)) {
             CropAspect aspect = geometry.crop.aspect;
             geometry = withBox(std::move(geometry), frame.uprightWidth, frame.uprightHeight,
                                toBox(box), std::move(aspect));

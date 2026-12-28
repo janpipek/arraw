@@ -13,6 +13,7 @@
 #include "TimingTrace.h"
 
 #include <BaseLooks.h>
+#include <CropGeometry.h>
 #include <Develop.h>
 #include <DevelopSettings.h>
 #include <DevelopState.h>
@@ -711,7 +712,8 @@ void configure(QCommandLineParser& parser) {
         "after colour and tone; crops always stay inside valid image content.\n"
         "Geometry flags set the rotation, straighten and flips as the Develop panel does:\n"
         "an explicit crop in the sidecar is carried with the content it selects, and kept\n"
-        "inside valid content. --crop with a rectangle replaces it and leaves the aspect\n"
+        "inside valid content. A photograph with no recorded crop starts with the original\n"
+        "aspect locked. --crop with a rectangle replaces it and leaves the aspect\n"
         "free unless --crop-aspect is given too; --crop-aspect alone fits the largest crop\n"
         "of that ratio inside the sidecar's rectangle. A --crop that disagrees with\n"
         "--crop-aspect is reshaped to the aspect. A sidecar that cannot be read fails\n"
@@ -805,7 +807,9 @@ void configure(QCommandLineParser& parser) {
     parser.addOption(
         {"crop", "auto or normalised upright left,top,right,bottom. Default: auto.", "rectangle"});
     parser.addOption(
-        {"crop-aspect", "free, original, or width:height (3:2, 2:3). Default: free.", "aspect"});
+        {"crop-aspect",
+         "free, original, or width:height (3:2, 2:3). Default: the sidecar's, else original.",
+         "aspect"});
     parser.addOption({"resize",
                       "Shrink to a size, after the crop: N is the long edge, WxH fits inside "
                       "a box, N% scales (12.5% is fine). A bare number is the long edge. "

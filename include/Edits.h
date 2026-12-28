@@ -198,7 +198,7 @@ void assignSetting(const FieldDescriptor& descriptor, Field& field, const T& val
 /// (::arraw::shapeOf(const ImageMetadata&)): @p photo must declare its size,
 /// and @p state's geometry must be one ::arraw::develop accepts for it (a crop
 /// outside valid content is accepted and fitted; one that disagrees with its
-/// locked aspect is not). The rotation and the flips do not read the frame.
+/// locked aspect is accepted and snapped to it). The rotation and the flips do not read the frame.
 ///
 /// **Geometry: a run of straighten edits.** A slider drag or a typed angle
 /// passes the state from before the run every time, not the previous result:

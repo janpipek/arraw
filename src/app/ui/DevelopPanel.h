@@ -377,6 +377,8 @@ private:
 
     /// Last state shown, kept only to build the next one.
     DevelopState shown_;
+    /// Geometry a reset restores, from the photograph's defaults.
+    GeometrySettings defaultGeometry_{};
     /// @brief State from before the row edit under way, the baseline of a run of straighten edits.
     DevelopState editStart_;
 

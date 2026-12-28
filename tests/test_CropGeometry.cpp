@@ -278,7 +278,7 @@ TEST_CASE("Resetting the crop keeps the aspect", "[cropgeometry]") {
     CHECK(std::holds_alternative<CropRatio>(reset.crop.aspect));
 }
 
-TEST_CASE("A crop inside content is kept, one outside is fitted, a mismatch is refused",
+TEST_CASE("A crop inside content is kept, one outside is fitted, a mismatch is snapped",
           "[cropgeometry]") {
     const GeometrySettings inside = explicitCrop({0.2, 0.2, 0.6, 0.6}, FreeCropAspect{}, 5.0);
     CHECK(fittedCrop(landscape, inside) == inside);
@@ -291,8 +291,13 @@ TEST_CASE("A crop inside content is kept, one outside is fitted, a mismatch is r
     CHECK(cropOf(landscape, fitted).width == Approx(cropOf(landscape, outside).width));
     CHECK(cropOf(landscape, fitted).height == Approx(cropOf(landscape, outside).height));
 
-    CHECK_THROWS_AS(fittedCrop(landscape, explicitCrop({0.0, 0.0, 1.0, 1.0}, CropRatio{3.0})),
-                    std::invalid_argument);
+    // A rectangle off its locked aspect is rewritten to the snapped box, consistent from then on.
+    const GeometrySettings off = explicitCrop({0.0, 0.0, 1.0, 1.0}, CropRatio{3.0});
+    const GeometrySettings snapped = fittedCrop(landscape, off);
+    CHECK_FALSE(snapped == off);
+    requireSound(landscape, snapped);
+    CHECK(cropOf(landscape, snapped).width / cropOf(landscape, snapped).height == Approx(3.0));
+    CHECK(fittedCrop(landscape, snapped) == snapped);
 }
 
 TEST_CASE("A frame matches the engine's plan", "[cropgeometry]") {

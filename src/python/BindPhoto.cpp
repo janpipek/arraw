@@ -406,8 +406,8 @@ void bindPhoto(nb::module_& m) {
         [](const ImageMetadata& metadata) { return defaultStateFor(metadata.encoding); },
         "metadata"_a,
         "The state a photograph of this kind starts from: colour noise reduction 25 for a RAW, "
-        "the neutral DevelopState() for anything else. What open() gives a photograph with no "
-        "sidecar.");
+        "otherwise neutral, with the original crop aspect locked for any kind. What open() gives "
+        "a photograph with no sidecar.");
     m.def(
         "default_state",
         [](const ImageBuffer& buffer) { return defaultStateFor(buffer.encoding()); }, "buffer"_a,
@@ -483,8 +483,11 @@ void bindPhoto(nb::module_& m) {
              "which edit the "
              "settings of the state. `rating` and "
              "`label` change the marks instead (label=None clears it). Applies no rules: each "
-             "keyword is assigned as it is, so a turn leaves the crop where it was. `edited` "
-             "applies the rules of the editing frontends.")
+             "keyword is assigned as it is, so a turn leaves the crop where it was, and a "
+             "crop_rectangle keeps the crop aspect, which by default is locked to the original: a "
+             "rectangle off that ratio is trimmed to it when developed, unless crop_aspect is "
+             "FreeCropAspect(). `edited` applies the rules of the editing frontends, where a crop "
+             "rectangle frees the aspect.")
         .def(
             "edited",
             [](const Photo& photo, const nb::kwargs& keywords) {

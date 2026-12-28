@@ -542,7 +542,7 @@ TEST_CASE("ignore-settings reads no sidecar and ignores the open shot's document
         CHECK_FALSE(spec.filter.isActive());
         CHECK_FALSE(spec.snapshot.has_value());
     }
-    SECTION("ignore-settings opens a JPEG, PNG or TIFF at the identity") {
+    SECTION("ignore-settings opens a JPEG, PNG or TIFF at its kind's defaults") {
         const fs::path picture = directory.file("frame.png");
         fs::copy_file(test::fixture("testcard-61x41-srgb8.png"), picture);
         {
@@ -551,7 +551,6 @@ TEST_CASE("ignore-settings reads no sidecar and ignores the open shot's document
             session.save();
         }
         const ToolFrameInput bare = openFrame(FrameMode::IgnoreSettings, picture, std::nullopt);
-        CHECK(bare.photo.state() == DevelopState{});
         CHECK(bare.photo.state() == defaultStateFor(bare.photo.metadata().encoding));
     }
     SECTION("linear uses the active state or the open shot's document and reads the EXIF") {

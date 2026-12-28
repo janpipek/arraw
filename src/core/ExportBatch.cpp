@@ -1,5 +1,6 @@
 #include "PathKeys.h"
 
+#include <CropGeometry.h>
 #include <ExportBatch.h>
 #include <ImageImport.h>
 
@@ -206,6 +207,15 @@ ExportFileResult exportPhoto(const ExportItem& item, const ExportSpec& spec, Ren
         if (spec.request.rendering == Rendering::LinearCamera &&
             !std::holds_alternative<CameraNative>(source->encoding())) {
             throw Stop(ExportProblem::NeedsRaw, "a linear export needs a RAW");
+        }
+
+        // Said once per photograph, here rather than where the plan is made, which runs for
+        // every render: a stored crop off its locked aspect is narrowed (ADR 014).
+        if (const auto snap = cropSnapFor(shapeOf(*source), photo.state().settings.geometry)) {
+            general.record({.notice = Notice::CropSnapped,
+                            .severity = Severity::Warning,
+                            .subject = item.input,
+                            .values = {snap->stored, snap->locked}});
         }
 
         const RenderOutcome developed =

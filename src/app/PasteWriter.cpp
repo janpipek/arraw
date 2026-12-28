@@ -1,5 +1,6 @@
 #include "PasteWriter.h"
 
+#include "SettingsDeletion.h"
 #include "ShotModel.h"
 
 #include <Sidecar.h>
@@ -82,8 +83,16 @@ void PasteWriter::carryOut(Request request) {
             hook(request.photo);
         }
         const PasteJob& job = *request.job;
-        result.outcome =
-            pasteToSidecar(request.photo, job.copiedSettings, job.sections, job.lensDatabase);
+        if (job.deletion) {
+            result.outcome = SidecarPaste{
+                .status = deleteShotSettings(request.photo, *job.deletion) == ShotDeletion::Deleted
+                              ? SidecarPasteStatus::Written
+                              : SidecarPasteStatus::Unchanged,
+                .skipped = {}};
+        } else {
+            result.outcome =
+                pasteToSidecar(request.photo, job.copiedSettings, job.sections, job.lensDatabase);
+        }
         if (result.outcome->status == SidecarPasteStatus::Written) {
             try {
                 result.stamp = fileStamp(sidecarPath(request.photo));

@@ -1765,6 +1765,10 @@ struct Document {
     QDomDocument dom;                      ///< Its latest content.
     std::vector<QDomElement> descriptions; ///< Its `rdf:Description`s.
     QDomElement home;                      ///< The one arraw's attributes go on.
+    /// Value of `arraw:activeStatePresent` to stamp instead of the writer's own rule, if set.
+    std::optional<bool> presence;
+    /// Whether the file is deleted instead of written: the change left nothing in it.
+    bool erase = false;
 };
 
 /// @brief What a sidecar says about whether it records develop settings, before a write.
@@ -1886,9 +1890,21 @@ void updateSidecar(const std::filesystem::path& photo, bool activeWrite,
     if (!change(document)) {
         return;
     }
+    if (document.erase) {
+        std::error_code removed;
+        std::filesystem::remove(path, removed);
+        if (removed) {
+            throw std::runtime_error("cannot delete sidecar " + path.string() + ": " +
+                                     removed.message());
+        }
+        return;
+    }
     setProperty(descriptions, document.home, arrawProperty("version"),
                 QString::number(sidecarVersion));
-    if (activeWrite) {
+    if (document.presence) {
+        setProperty(descriptions, document.home, arrawProperty("activeStatePresent"),
+                    *document.presence ? "True"_L1 : "False"_L1);
+    } else if (activeWrite) {
         setProperty(descriptions, document.home, arrawProperty("activeStatePresent"), "True"_L1);
     } else if (before.version < 2) {
         // An upgrade, or a new file: keep what the old rule said. A file of version 2 or later
@@ -2047,6 +2063,65 @@ void setProvenance(Document& document, const Provenance& provenance,
     }
     list.appendChild(bag);
     home.appendChild(list);
+}
+
+/// @brief Whether a key of the `arraw:` namespace is one arraw writes about the photograph's
+/// development, in the part a deletion of the given scope removes.
+///
+/// `arraw:version` and `arraw:activeStatePresent` only describe the file and are not owned.
+bool isOwnedKey(std::string_view key, SettingsDeletion scope) {
+    if (findDescriptor(key) != nullptr || isLocalAdjustmentProperty(key) || isSpotProperty(key)) {
+        return true;
+    }
+    return scope == SettingsDeletion::Everything &&
+           (isNegativeProperty(key) || (isSnapshotProperty(key) && key != "activeStatePresent"));
+}
+
+/// @brief Whether the document holds anything that is not arraw's: a mark, another tool's
+/// content in or around the descriptions, an attribute without a namespace, or an `arraw:` key
+/// other than the version and the marker (and, when @p ignoreCounters, the snapshot counters).
+bool holdsOtherContent(const Document& document, bool ignoreCounters) {
+    const QString ns = arrawProperty("").ns;
+    const QDomElement root = document.dom.documentElement();
+    if (!isNamed(root, rdfNamespace, "RDF"_L1)) {
+        for (QDomElement child = root.firstChildElement(); !child.isNull();
+             child = child.nextSiblingElement()) {
+            if (!isNamed(child, rdfNamespace, "RDF"_L1)) {
+                return true;
+            }
+        }
+    }
+    for (const QDomElement& packet : packetsOf(document.dom)) {
+        for (QDomElement child = packet.firstChildElement(); !child.isNull();
+             child = child.nextSiblingElement()) {
+            if (!isNamed(child, rdfNamespace, "Description"_L1)) {
+                return true;
+            }
+        }
+    }
+    for (const QDomElement& description : document.descriptions) {
+        const QDomNamedNodeMap attributes = description.attributes();
+        for (int i = 0; i < attributes.size(); ++i) {
+            if (splitName(attributes.item(i).nodeName()).first.isEmpty()) {
+                return true;
+            }
+        }
+        for (const Resolved& property : propertiesOf(description)) {
+            if (property.ns == QString(rdfNamespace) && property.local == "about"_L1) {
+                continue;
+            }
+            if (property.ns != ns) {
+                return true;
+            }
+            if (property.local == "version"_L1 || property.local == "activeStatePresent"_L1 ||
+                (ignoreCounters && (property.local == "snapshotNextId"_L1 ||
+                                    property.local == "snapshotRevision"_L1))) {
+                continue;
+            }
+            return true;
+        }
+    }
+    return false;
 }
 
 /// @brief Names every mark of a set.
@@ -2229,6 +2304,58 @@ MarkChanges arraw::changedMarks(const PhotoMarks& from, const PhotoMarks& to) {
         changes.label = to.label;
     }
     return changes;
+}
+
+bool arraw::deleteDevelopSettings(const std::filesystem::path& photo, SettingsDeletion scope) {
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(sidecarPath(photo), error)) {
+        return false;
+    }
+    bool changed = false;
+    updateSidecar(photo, false, [&](Document& document) {
+        const std::vector<QDomElement>& descriptions = document.descriptions;
+        const QString ns = arrawProperty("").ns;
+        std::vector<std::string> keys;
+        for (const QDomElement& description : descriptions) {
+            for (const Resolved& property : propertiesOf(description)) {
+                std::string key = property.local.toStdString();
+                if (property.ns == ns && isOwnedKey(key, scope)) {
+                    keys.push_back(std::move(key));
+                }
+            }
+        }
+        if (keys.empty() && !presenceBefore(descriptions).present) {
+            return false; // None of it is there; the file stays as it is.
+        }
+        // Counters of the snapshot list stay when the file does, the revision raised, so that a
+        // session in another process holding the old revision is refused and no id is reused
+        // (as discardUnreadableSnapshots does).
+        const bool everything = scope == SettingsDeletion::Everything;
+        const SnapshotRead before =
+            readSnapshotsIn(descriptions, discardedDiagnostics(), document.path);
+        const bool hadList =
+            !before.collection.entries.empty() ||
+            !occurrencesOf(descriptions, arrawProperty("snapshotRevision")).empty() ||
+            !occurrencesOf(descriptions, arrawProperty("snapshotNextId")).empty();
+        std::erase_if(keys, [&](const std::string& key) {
+            return everything && (key == "snapshotRevision" || key == "snapshotNextId");
+        });
+        for (const std::string& key : keys) {
+            setProperty(descriptions, document.home, arrawProperty(key), std::nullopt);
+        }
+        changed = true;
+        // No state is recorded any more (ADR 056), whatever the file said before.
+        document.presence = false;
+        document.erase = !holdsOtherContent(document, everything);
+        if (everything && hadList && !document.erase) {
+            setProperty(descriptions, document.home, arrawProperty("snapshotRevision"),
+                        QString::number(before.collection.revision + 1));
+            setProperty(descriptions, document.home, arrawProperty("snapshotNextId"),
+                        QString::number(before.collection.nextId));
+        }
+        return true;
+    });
+    return changed;
 }
 
 void arraw::writeSidecarMarks(const std::filesystem::path& photo, const PhotoMarks& marks) {

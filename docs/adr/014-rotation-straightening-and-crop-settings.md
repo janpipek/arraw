@@ -50,8 +50,28 @@ At neutral geometry, free automatic framing is the full image.
 An explicit full-frame rectangle is distinct from absence: it represents a
 user selection and follows the preservation rule below. Resetting the crop
 rectangle returns to automatic framing while retaining its aspect constraint;
-resetting all crop settings also returns the aspect to free. Resetting all
-geometry restores every field's default.
+resetting all crop settings also returns the aspect to the photograph's
+default, which is Original (the neutral `CropSettings` default, which a
+sidecar that omits the aspect decodes to, stays free).
+
+**A rectangle that disagrees with its locked aspect is snapped, not refused.**
+*Updated 2026-12-27: snapped, not refused; Original is the default aspect.*
+A frame may decode at a slightly different size than it was drawn on, leaving
+the stored rectangle off its ratio. The plan shrinks it about its centre to the
+ratio, inscribed in the stored rectangle, and then fits it to valid content.
+The stored edges stay as they are until the next crop edit rewrites them.
+*Updated 2026-12-27: the snap is reported.* `cropSnapFor` is the plan's own test
+as a cheap query; a caller raises `Notice::CropSnapped` (a warning on the
+photograph, carrying the stored and the locked ratio) once per photograph, not
+per render, since `geometryPlanFor` runs on every render and never logs. The app
+checks against the decoded frame, when a decode lands, after its sidecar is read
+again from disk and after a paste that changes the geometry, and says so in the
+status bar; `export` prints the warning on stderr. Ratios are named as the
+Develop panel names them (`2:3`, not `3:2`), from one shared table. A snap that
+trims less than one source pixel is made but not reported: the declared and the
+decoded frame may differ by such noise, and a warning on every open would be
+worse than none.
+Resetting all geometry restores every field's default.
 
 **Crops always stay inside valid image content.** There is no allow-empty-corners
 switch or canvas background setting. A rotated image's bounding rectangle
@@ -136,10 +156,10 @@ and a portable preset needs no transfer data beyond the settings.
 Straighten and all coordinates must be finite; straighten is within its named
 limits, ratios are positive and finite, enum values are recognised, and edges
 satisfy `0 <= left < right <= 1` and `0 <= top < bottom <= 1`.
-Actual-content containment and aspect agreement require resolved geometry.
+Actual-content containment requires resolved geometry.
 Nonfinite, unordered or out-of-range direct input is rejected per ADR 008.
-Explicit rectangles must agree with a locked aspect to a relative tolerance
-of 1e-6. A finite out-of-range straighten
+An explicit rectangle that disagrees with a locked aspect beyond a relative
+tolerance of 1e-6 is snapped to it, not rejected (see above). A finite out-of-range straighten
 loaded from storage may be clamped with a warning. An unusable crop (nonfinite,
 empty or inverted) falls back to automatic framing with a warning; an invalid
 aspect falls back to free. A usable rectangle that falls outside valid content

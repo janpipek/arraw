@@ -127,6 +127,12 @@ heavy edits don't collapse saturated colours early in the chain. Practically:
 - **Reset All** (Edit menu, Ctrl+Shift+R, or the button above the develop tabs) returns the open
   image to its defaults after a confirmation: settings, masks, spots and negative, as one undoable step.
 - **Batch paste and batch export** across a multi-selection.
+- **Delete Settings…** (film strip context menu, one shot or the selection) takes a shot back to
+  unedited, after a confirmation: either the active settings only (settings, masks and spots), or
+  everything arraw wrote (also snapshots and the demosaic and lens choices). Rating, colour label
+  and other programs' data stay; the old sidecar goes to the trash first.
+- **Copy Path** (film strip context menu) puts the file path of the shot, or one per line for a
+  selection, on the clipboard.
 - **Export presets** — named, whole export settings (format, profile, size, quality,
   metadata), kept in one file that the app, the command line and Python all read. Pick one in
   the export dialog, or from **Export with Preset** in the film strip and the File menu to export

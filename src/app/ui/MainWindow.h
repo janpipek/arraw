@@ -212,6 +212,24 @@ public:
         pastePrompts_ = std::move(prompts);
     }
 
+    /// @brief The question deleteSettingsOnShots asks, which a test may answer without a dialog.
+    ///
+    /// A member left empty is the real dialog.
+    struct DeletePrompts {
+        /// Tells what to delete, or nothing to cancel; receives the number of shots, the file name
+        /// of the first, and the file name of the open photograph when the deletion discards its
+        /// unsaved edits (else empty).
+        std::function<std::optional<SettingsDeletion>(std::size_t count, const QString& name,
+                                                      const QString& discardsEdits)>
+            choose;
+    };
+
+    /// @brief Replaces the dialog of deleteSettingsOnShots; for tests.
+    /// @param prompts Answers; a member left empty keeps the real dialog.
+    void setDeletePrompts(DeletePrompts prompts) {
+        deletePrompts_ = std::move(prompts);
+    }
+
     /// @brief Sets a function called on the paste writer's thread before each shot; for tests.
     /// @param hook Function, or an empty one for none.
     void setPasteWriteHook(std::function<void(const std::filesystem::path&)> hook) {
@@ -784,6 +802,22 @@ private:
     /// @param primaries Primary files of the shots.
     void pasteSettingsOntoShots(const QStringList& primaries);
 
+    /// @brief Deletes the arraw settings of shots, after asking what to delete.
+    ///
+    /// Every sidecar is first copied to the trash and then changed by the paste writer's thread
+    /// (::arraw::app::deleteShotSettings); a shot whose backup fails is left as it was and counted.
+    /// The open photograph is done at once and then shows what the sidecar holds, its unsaved
+    /// edits and its history gone.
+    /// @param primaries Primary files of the shots.
+    void deleteSettingsOnShots(const QStringList& primaries);
+
+    /// @brief Makes a document read from disk the open photograph's session, keeping the view.
+    /// @param document What the sidecar holds now.
+    /// @param sidecarUnreadable Whether the sidecar could not be read, so that the document lacks
+    /// the edits saved in it.
+    /// @throws std::exception if the session cannot be made.
+    void adoptReadDocument(OpenDocument&& document, bool sidecarUnreadable);
+
     /// @brief Asks which sections to copy and holds the copied settings for pasting.
     /// @param copiedSettings Settings to hold.
     void chooseCopy(const CopiedSettings& copiedSettings);
@@ -894,6 +928,10 @@ private:
     /// @param sidecarUnreadable Whether its sidecar could not be read, so that the document lacks
     /// the edits saved in it.
     void showPhoto(OpenDocument document, bool sidecarUnreadable);
+    /// @brief Warns, once per open session, that the stored crop is narrowed to its locked aspect.
+    /// @param shape Frame the photograph is planned against: the decoded one.
+    /// @param preface Message shown before the warning, so that it does not replace it.
+    void noteCropSnap(SourceShape shape, const QString& preface = {});
 
     /// @brief Takes the pixels of the photograph being opened, or of a re-decode, or reports why
     /// there are none.
@@ -1044,6 +1082,9 @@ private:
         /// Whether the sidecar could not be read when the photograph was opened, or last reloaded
         /// from it, so that the session lacks the edits saved there; the export refuses then.
         bool sidecarUnreadable = false;
+
+        /// Whether the crop's snapping to its aspect has been reported for this session.
+        bool cropSnapNoticed = false;
     };
 
     DebugLog& debugLog_;
@@ -1156,12 +1197,14 @@ private:
 
     /// What one paste onto shots has done so far.
     struct PasteBatch {
-        PasteTally tally;     ///< Counts for the summary.
-        std::size_t owed = 0; ///< Results the writer still owes.
-        QStringList details;  ///< Failures, for the summary's tooltip.
+        PasteTally tally;      ///< Counts for the summary.
+        std::size_t owed = 0;  ///< Results the writer still owes.
+        QStringList details;   ///< Failures, for the summary's tooltip.
+        bool deletion = false; ///< Whether the batch deletes settings rather than pastes them.
     };
     std::map<std::uint64_t, PasteBatch> pasteBatches_; ///< Batches not finished, by number.
     PastePrompts pastePrompts_;                        ///< Answer that replaces the question.
+    DeletePrompts deletePrompts_;                      ///< Answer that replaces the question.
     QAction* exportAction_ = nullptr;
     QMenu* exportPresetMenu_ = nullptr; ///< File > Export with Preset.
     QShortcut* cancelPickShortcut_ = nullptr;

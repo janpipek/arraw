@@ -6,6 +6,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <stdexcept>
+#include <variant>
 
 using namespace arraw;
 
@@ -64,7 +65,7 @@ TEST_CASE("Developing a photograph differently keeps its file and marks", "[stat
     REQUIRE(other.path() == original.path());
     REQUIRE(other.metadata() == original.metadata());
     REQUIRE(other.marks() == original.marks());
-    REQUIRE(original.state() == DevelopState{});
+    REQUIRE(original.state() == defaultStateFor(original.metadata().encoding));
 }
 
 TEST_CASE("A session replaces the state of its photograph", "[state][session]") {
@@ -77,7 +78,7 @@ TEST_CASE("A session replaces the state of its photograph", "[state][session]") 
 
     REQUIRE(session.photo().state() == brighter);
     REQUIRE(session.photo().path() == original.path());
-    REQUIRE(original.state() == DevelopState{});
+    REQUIRE(original.state() == defaultStateFor(original.metadata().encoding));
 }
 
 TEST_CASE("Resetting gives the defaults of the kind and keeps the id counter", "[state]") {
@@ -92,6 +93,7 @@ TEST_CASE("Resetting gives the defaults of the kind and keeps the id counter", "
     CHECK(raw.nextLocalAdjustmentId.value == 3);
 
     const DevelopState other = resetState(edited, ColorEncoding{});
-    CHECK(other.settings == DevelopSettings{});
+    CHECK(other.settings == defaultStateFor(ColorEncoding{}).settings);
+    CHECK(std::holds_alternative<OriginalCropAspect>(other.settings.geometry.crop.aspect));
     CHECK(other.nextLocalAdjustmentId.value == 3);
 }

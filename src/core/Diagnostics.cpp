@@ -1,5 +1,7 @@
 #include "Diagnostics.h"
 
+#include <CropGeometry.h>
+
 #include <format>
 #include <utility>
 
@@ -18,6 +20,19 @@ std::string text(const DiagnosticValue& value) {
 /// @brief Reads one detail, or an empty one when it was not supplied.
 std::string valueAt(const Diagnostic& diagnostic, std::size_t index) {
     return index < diagnostic.values.size() ? text(diagnostic.values[index]) : std::string{};
+}
+
+/// @brief Reads one detail that is a width-over-height ratio, in words.
+std::string ratioAt(const Diagnostic& diagnostic, std::size_t index) {
+    if (index < diagnostic.values.size()) {
+        if (const auto* ratio = std::get_if<double>(&diagnostic.values[index])) {
+            // Named ratios keep their digits: a stored 1.5009 is not the locked 3:2.
+            const std::string name = aspectName(*ratio);
+            return name.find('.') == std::string::npos ? std::format("{} ({:.4f})", name, *ratio)
+                                                       : std::format("{:.4f}", *ratio);
+        }
+    }
+    return valueAt(diagnostic, index);
 }
 
 /// @brief A log with nowhere to put anything.
@@ -124,6 +139,11 @@ std::string arraw::describe(const Diagnostic& diagnostic) {
     case Notice::BaseLookUnknown:
         return "the base look '" + valueAt(diagnostic, 0) + "' is not one this arraw knows, so '" +
                valueAt(diagnostic, 1) + "' is used instead; the id is kept";
+    case Notice::CropSnapped:
+        return "the stored crop (" + ratioAt(diagnostic, 0) + ") no longer matched its locked " +
+               ratioAt(diagnostic, 1) +
+               " aspect, so it was narrowed to that aspect; the stored crop is kept until it is "
+               "next edited";
     case Notice::SidecarUnreadable:
         return valueAt(diagnostic, 0) + "; opened with default settings and no marks";
     case Notice::ExifUnreadable:

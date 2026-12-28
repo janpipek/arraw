@@ -1,6 +1,6 @@
 Name:           arraw
 # A snapshot is a post-release build: the caret sorts it above the release it follows.
-%global base_version 0.6.0
+%global base_version 0.6.1
 Version:        %{base_version}%{?snapshot:^%{snapshot}}
 Release:        1%{?dist}
 Summary:        RAW photo editor with a GPU preview
@@ -85,6 +85,11 @@ appstreamcli validate --no-net \
 %{_datadir}/icons/hicolor/scalable/apps/io.github.janpipek.arraw.svg
 
 %changelog
+* Sun Dec 27 2026 Jan Pipek <janpipek@users.noreply.github.com> - 0.6.1-1
+- Fix photos that could not be edited because their crop no longer matched its locked aspect; such a crop is now trimmed to the ratio, with a warning
+- New photos start with the crop locked to the Original aspect
+- Add Copy Path and Delete Settings to the film strip's context menu; a backup of each sidecar goes to the trash first
+
 * Sat Dec 19 2026 Jan Pipek <janpipek@users.noreply.github.com> - 0.6.0-1
 - Add the Base Look: a baseline exposure and tone curve under the tone controls; new RAW photos start with Standard, Linear is the former rendering
 - Blown RAW areas stay white

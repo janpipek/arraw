@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(arraw VERSION 0.6.0 LANGUAGES CXX)
+project(arraw VERSION 0.6.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -661,6 +661,8 @@ add_library(arraw-app-core STATIC
         src/app/SnapshotModel.h
         src/app/PasteWriter.cpp
         src/app/PasteWriter.h
+        src/app/SettingsDeletion.cpp
+        src/app/SettingsDeletion.h
         src/app/SnapshotWriter.cpp
         src/app/SnapshotWriter.h
         src/app/SettingPresentation.cpp
@@ -698,6 +700,8 @@ add_library(arraw-app-ui STATIC
         src/app/ui/DebugWindow.h
         src/app/ui/DevelopPanel.cpp
         src/app/ui/DevelopPanel.h
+        src/app/ui/DeleteSettingsDialog.cpp
+        src/app/ui/DeleteSettingsDialog.h
         src/app/ui/ExportDialog.cpp
         src/app/ui/ExportDialog.h
         src/app/ui/ExternalToolRunDialog.cpp

@@ -126,3 +126,14 @@ TEST_CASE("The spot notices name the spot, and the key or the reason", "[diagnos
     CHECK(describe(ignored) ==
           "spot 2 (id 3) has 'blur', which is not a field of a spot, so it was ignored");
 }
+
+TEST_CASE("A snapped crop's text keeps the digits that tell the ratios apart", "[diagnostics]") {
+    const Diagnostic snapped{.notice = Notice::CropSnapped,
+                             .severity = Severity::Warning,
+                             .subject = "a.dng",
+                             .values = {1.5009, 1.5}};
+    const std::string text = describe(snapped);
+    CHECK_THAT(text, ContainsSubstring("(1.5009)"));
+    CHECK_THAT(text, ContainsSubstring("(1.5000)"));
+    CHECK_THAT(text, ContainsSubstring("2:3"));
+}

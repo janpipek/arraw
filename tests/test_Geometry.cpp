@@ -4,7 +4,10 @@
 #include "support/RowBandLimit.h"
 #include "support/TempDir.h"
 
+#include <CropGeometry.h>
 #include <Develop.h>
+#include <DevelopState.h>
+#include <Edits.h>
 #include <ImageImport.h>
 
 #include <QImage>
@@ -163,6 +166,117 @@ TEST_CASE("Locked crop aspects use physical dimensions and the camera orientatio
     requireValidCrop(landscape);
 }
 
+TEST_CASE("A rectangle off its locked aspect is snapped inside it, not refused",
+          "[geometry][crop]") {
+    // Exactly 3:2 on 6272x4168, as a sidecar recorded it; other decodes of the frame are off.
+    const UprightCropRect rectangle{0.010243091993658316, 0, 0.980449569050684, 0.9733101446099911};
+    for (const ImageSize size : {ImageSize{6244, 4168}, ImageSize{6192, 4128}}) {
+        CAPTURE(size.width, size.height);
+        GeometrySettings settings;
+        settings.crop = {rectangle, CropRatio{1.5}};
+        const GeometryPlan plan = geometryPlanFor(size, ImageOrientation::Normal, settings);
+        const UprightBox crop = plan.crop();
+        CHECK(std::abs(crop.width / crop.height - 1.5) < 1e-9);
+        const double left = rectangle.left * plan.uprightWidth;
+        const double top = rectangle.top * plan.uprightHeight;
+        const double width = (rectangle.right - rectangle.left) * plan.uprightWidth;
+        const double height = (rectangle.bottom - rectangle.top) * plan.uprightHeight;
+        CHECK(crop.left >= left - 1e-9);
+        CHECK(crop.top >= top - 1e-9);
+        CHECK(crop.left + crop.width <= left + width + 1e-9);
+        CHECK(crop.top + crop.height <= top + height + 1e-9);
+        CHECK(crop.left + crop.width / 2 == Catch::Approx(left + width / 2));
+        CHECK(crop.top + crop.height / 2 == Catch::Approx(top + height / 2));
+        // The plan is the same every time.
+        CHECK(geometryPlanFor(size, ImageOrientation::Normal, settings) == plan);
+    }
+}
+
+TEST_CASE("A rectangle off the Original aspect is snapped to it", "[geometry][crop]") {
+    GeometrySettings settings;
+    settings.crop = {UprightCropRect{0.1, 0.1, 0.9, 0.7}, OriginalCropAspect{}};
+    const GeometryPlan plan = geometryPlanFor({300, 200}, ImageOrientation::Normal, settings);
+    const UprightBox crop = plan.crop();
+    CHECK(crop.width / crop.height == Catch::Approx(1.5).epsilon(1e-9));
+    CHECK(crop.left + crop.width / 2 == Catch::Approx(150.0));
+    CHECK(crop.top + crop.height / 2 == Catch::Approx(80.0));
+    CHECK(crop.height == Catch::Approx(120.0));
+    // A malformed ratio or rectangle still throws.
+    settings.crop = {UprightCropRect{0.1, 0.1, 0.9, 0.7}, CropRatio{-1.0}};
+    CHECK_THROWS_AS(geometryPlanFor({300, 200}, ImageOrientation::Normal, settings),
+                    std::invalid_argument);
+    settings.crop = {UprightCropRect{0.9, 0.1, 0.1, 0.7}, OriginalCropAspect{}};
+    CHECK_THROWS_AS(geometryPlanFor({300, 200}, ImageOrientation::Normal, settings),
+                    std::invalid_argument);
+}
+
+TEST_CASE("Snapping holds under orientation, rotation, flips and straightening",
+          "[geometry][crop]") {
+    const UprightCropRect rectangle{0.1, 0.1, 0.9, 0.7};
+    for (const ImageOrientation orientation :
+         {ImageOrientation::Normal, ImageOrientation::Rotate90}) {
+        for (const QuarterTurn turn : {QuarterTurn::None, QuarterTurn::Clockwise90}) {
+            for (const bool flip : {false, true}) {
+                for (const double straighten : {0.0, 4.0}) {
+                    GeometrySettings settings;
+                    settings.rotation = turn;
+                    settings.flipHorizontal = flip;
+                    settings.flipVertical = flip;
+                    settings.straighten = straighten;
+                    settings.crop = {rectangle, OriginalCropAspect{}};
+                    const GeometryPlan plan = geometryPlanFor({300, 200}, orientation, settings);
+                    const UprightBox crop = plan.crop();
+                    CAPTURE(static_cast<int>(orientation), static_cast<int>(turn), flip,
+                            straighten);
+                    // The original ratio, turned once by the camera and once by the user.
+                    const bool swapped = (orientation == ImageOrientation::Rotate90) !=
+                                         (turn == QuarterTurn::Clockwise90);
+                    CHECK(crop.width / crop.height ==
+                          Catch::Approx(swapped ? 200.0 / 300.0 : 1.5).epsilon(1e-9));
+                    CHECK(geometryPlanFor({300, 200}, orientation, settings) == plan);
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE("A snapped box at the content edge is still shrunk or moved inside it",
+          "[geometry][crop]") {
+    GeometrySettings settings;
+    settings.straighten = 20;
+    settings.crop = {UprightCropRect{0.0, 0.0, 1.0, 0.9}, OriginalCropAspect{}};
+    const GeometryPlan plan = geometryPlanFor({300, 200}, ImageOrientation::Normal, settings);
+    const UprightBox crop = plan.crop();
+    CHECK(crop.width / crop.height == Catch::Approx(1.5).epsilon(1e-6));
+    CHECK(crop.width < 300.0);
+    CHECK(isInsideContent(plan, crop));
+}
+
+TEST_CASE("A photograph whose frame decoded off the drawn size stays editable",
+          "[geometry][crop][edits]") {
+    // The recorded state from a 6272x4168 frame, applied to a frame that decodes narrower.
+    DevelopState state;
+    state.settings.geometry.crop = {
+        UprightCropRect{0.010243091993658316, 0, 0.980449569050684, 0.9733101446099911},
+        CropRatio{1.5}};
+    const ImageMetadata photo{ImageSize{6244, 4168}, workingEncoding};
+    CHECK_NOTHROW(withValue(photo, state, "exposure", 0.5));
+    DevelopState straightened;
+    CHECK_NOTHROW(straightened = withDisplayedStraighten(photo, state, 2.0));
+    const GeometryPlan plan =
+        geometryPlanFor(photo.size, photo.orientation, straightened.settings.geometry);
+    CHECK(plan.crop().width / plan.crop().height == Catch::Approx(1.5).epsilon(1e-9));
+}
+
+TEST_CASE("An unedited straightened photograph auto-crops at the original ratio",
+          "[geometry][crop]") {
+    DevelopState state = defaultStateFor(ColorEncoding{});
+    state.settings.geometry.straighten = 5.0;
+    const GeometryPlan plan =
+        geometryPlanFor({300, 200}, ImageOrientation::Normal, state.settings.geometry);
+    CHECK(plan.width / plan.height == Catch::Approx(1.5).epsilon(1e-9));
+}
+
 TEST_CASE("Explicit crops shrink about their centre and move only when necessary", "[geometry]") {
     GeometrySettings settings;
     settings.straighten = 30;
@@ -277,10 +391,10 @@ TEST_CASE("Invalid geometry cannot reach sampling", "[geometry]") {
         REQUIRE_THROWS_AS(develop(source, DevelopState{settings}, LensCorrection{}),
                           std::invalid_argument);
     }
+    // A rectangle off its ratio is snapped, not refused.
     settings.geometry.crop.aspect = CropRatio{1};
     settings.geometry.crop.rectangle = UprightCropRect{};
-    REQUIRE_THROWS_AS(develop(source, DevelopState{settings}, LensCorrection{}),
-                      std::invalid_argument);
+    REQUIRE_NOTHROW(develop(source, DevelopState{settings}, LensCorrection{}));
 }
 
 TEST_CASE("A RAW camera orientation survives decoding and is applied once", "[geometry][raw]") {
@@ -423,4 +537,72 @@ TEST_CASE("Straightening is bit-identical on any number of threads", "[geometry]
     REQUIRE(banded.size() == plan.outputSize);
     REQUIRE(banded.byteSize() == single.byteSize());
     REQUIRE(std::memcmp(banded.bytes().data(), single.bytes().data(), single.byteSize()) == 0);
+}
+
+TEST_CASE("The snap query agrees with the plan about which rectangles are snapped",
+          "[geometry][crop]") {
+    const UprightCropRect rectangle{0.010243091993658316, 0, 0.980449569050684, 0.9733101446099911};
+    GeometrySettings settings;
+    settings.crop = {rectangle, CropRatio{1.5}};
+
+    SECTION("a frame that decodes off the drawn size is snapped") {
+        const auto snap = cropSnapFor({{6244, 4168}}, settings);
+        REQUIRE(snap);
+        const GeometryPlan plan = geometryPlanFor({6244, 4168}, ImageOrientation::Normal, settings);
+        CHECK(plan.width / plan.height == Catch::Approx(1.5).epsilon(1e-6));
+        CHECK(snap->locked == 1.5);
+        CHECK(snap->stored == Catch::Approx(1.5).margin(0.01));
+        CHECK(snap->trimmed > 10.0);
+        CHECK(snap->stored != Catch::Approx(1.5).epsilon(1e-6));
+    }
+    SECTION("the frame it was drawn on is not") {
+        CHECK_FALSE(cropSnapFor({{6272, 4168}}, settings));
+        const GeometryPlan plan = geometryPlanFor({6272, 4168}, ImageOrientation::Normal, settings);
+        CHECK(plan.left == Catch::Approx(0.010243091993658316 * 6272));
+    }
+    SECTION("Original snaps against the photograph's own ratio") {
+        settings.crop.aspect = OriginalCropAspect{};
+        // An exact 3:2 is not the photograph's 1.5048.
+        const auto snap = cropSnapFor({{6272, 4168}}, settings);
+        REQUIRE(snap);
+        CHECK(snap->locked == Catch::Approx(6272.0 / 4168.0));
+        const auto turned = cropSnapFor({{4168, 6272}}, settings);
+        REQUIRE(turned);
+        CHECK(turned->locked == Catch::Approx(4168.0 / 6272.0));
+        // A rectangle of the frame's own proportions agrees.
+        settings.crop.rectangle = UprightCropRect{0.1, 0.1, 0.6, 0.6};
+        CHECK_FALSE(cropSnapFor({{6272, 4168}}, settings));
+    }
+    SECTION("a free crop, or none, is never snapped") {
+        settings.crop.aspect = FreeCropAspect{};
+        CHECK_FALSE(cropSnapFor({{6244, 4168}}, settings));
+        settings.crop = {std::nullopt, CropRatio{1.5}};
+        CHECK_FALSE(cropSnapFor({{6244, 4168}}, settings));
+    }
+    SECTION("a trim of less than a pixel is snapped but not reported") {
+        // 0.5 px too wide at 2:3 on 6000x4000: 3000.5 x 2000.
+        settings.crop.rectangle = UprightCropRect{0.25, 0.25, 0.25 + 3000.5 / 6000.0, 0.75};
+        CHECK_FALSE(cropSnapFor({{6000, 4000}}, settings));
+        const GeometryPlan plan = geometryPlanFor({6000, 4000}, ImageOrientation::Normal, settings);
+        CHECK(plan.width / plan.height == Catch::Approx(1.5).epsilon(1e-9));
+        // 2 px too wide is reported, with the trim.
+        settings.crop.rectangle = UprightCropRect{0.25, 0.25, 0.25 + 3002.0 / 6000.0, 0.75};
+        const auto snap = cropSnapFor({{6000, 4000}}, settings);
+        REQUIRE(snap);
+        CHECK(snap->trimmed == Catch::Approx(2.0));
+    }
+    SECTION("invalid geometry throws as the plan does") {
+        settings.crop.rectangle = UprightCropRect{0.5, 0, 0.1, 1};
+        CHECK_THROWS_AS(cropSnapFor({{6244, 4168}}, settings), std::invalid_argument);
+    }
+}
+
+TEST_CASE("Aspect ratios are named as the Develop panel names them", "[geometry][crop]") {
+    CHECK(aspectName(1.5) == "2:3");
+    CHECK(aspectName(1.0 / 1.5) == "2:3");
+    CHECK(aspectName(1.25) == "4:5");
+    CHECK(aspectName(4.0 / 3.0) == "4:3");
+    CHECK(aspectName(1.0) == "1:1");
+    CHECK(aspectName(1.7) == "1.70:1");
+    CHECK(aspectName(1.0 / 1.7) == "1:1.70");
 }

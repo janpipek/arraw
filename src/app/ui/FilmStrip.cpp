@@ -5,9 +5,13 @@
 #include <QAbstractItemView>
 #include <QAction>
 #include <QActionGroup>
+#include <QClipboard>
 #include <QComboBox>
 #include <QContextMenuEvent>
 #include <QDesktopServices>
+#include <QDir>
+#include <QFileInfo>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QItemSelection>
 #include <QItemSelectionModel>
@@ -1276,10 +1280,24 @@ void FilmStrip::showContextMenu(const QPoint& position) {
     pasteAction->setEnabled(pasteEnabled_);
     connect(pasteAction, &QAction::triggered, this,
             [this, primaries] { emit pasteSettingsRequested(primaries); });
+    QAction* deleteAction = menu.addAction(tr("Delete Settings…"));
+    deleteAction->setObjectName(QStringLiteral("filmStripDeleteSettingsAction"));
+    connect(deleteAction, &QAction::triggered, this,
+            [this, primaries] { emit deleteSettingsRequested(primaries); });
     menu.addSeparator();
     // Opens the folder; selecting the file in it is not portable (Linux has no standard way).
     connect(menu.addAction(tr("Show in File Manager")), &QAction::triggered, this, [clicked] {
         QDesktopServices::openUrl(QUrl::fromLocalFile(toQString(clicked.parent_path())));
+    });
+    // The absolute paths of the primaries, as the system writes them, one per line.
+    QAction* copyPathAction = menu.addAction(shots.size() > 1 ? tr("Copy Paths") : tr("Copy Path"));
+    copyPathAction->setObjectName(QStringLiteral("filmStripCopyPathAction"));
+    connect(copyPathAction, &QAction::triggered, this, [primaries] {
+        QStringList lines;
+        for (const QString& primary : primaries) {
+            lines << QDir::toNativeSeparators(QFileInfo(primary).absoluteFilePath());
+        }
+        QGuiApplication::clipboard()->setText(lines.join('\n'));
     });
     // The window runs the export; the strip only says which shots.
     QAction* exportAction = menu.addAction(tr("Export…"));

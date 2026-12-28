@@ -8,6 +8,9 @@
 
 namespace arraw {
 
+/// Relative tolerance within which a rectangle agrees with its locked aspect.
+inline constexpr double kAspectTolerance = 1e-6;
+
 /// @brief Position in decoded image edge units, before camera orientation.
 struct SourcePoint {
     double x = 0.0;
@@ -68,7 +71,12 @@ struct GeometryPlan {
 };
 
 /// @brief Resolves orientation, straighten, flips and valid crop framing.
-/// @throws std::invalid_argument if geometry values or constraints are invalid.
+///
+/// An explicit rectangle that disagrees with its locked aspect (beyond 1e-6 relative), as when
+/// the frame decodes at a slightly different size than it was drawn on, is snapped: it shrinks
+/// about its centre to the ratio, inside the rectangle stored, and is then fitted to content.
+/// @throws std::invalid_argument if geometry values or constraints are invalid, such as a
+/// rectangle or ratio that is not well formed.
 [[nodiscard]] GeometryPlan geometryPlanFor(ImageSize sourceSize, ImageOrientation orientation,
                                            const GeometrySettings& settings);
 
